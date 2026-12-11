@@ -106,6 +106,15 @@ describe("secretRequestReasonParts", () => {
     expect(
       secretRequestReasonParts({ url: "https://a.dev/keys", reason: "to create checkouts " }),
     ).toMatchObject({ before: "to create checkouts ", after: "" });
+    expect(
+      secretRequestReasonParts({
+        url: "https://a.dev",
+        reason: "Not https://a.dev-old or https://a.dev.io: open https://a.dev, then paste.",
+      }),
+    ).toMatchObject({
+      before: "Not https://a.dev-old or https://a.dev.io: open ",
+      after: ", then paste.",
+    });
     expect(secretRequestReasonParts({ reason: "Paste the code." })).toEqual({
       before: "Paste the code.",
       link: null,
