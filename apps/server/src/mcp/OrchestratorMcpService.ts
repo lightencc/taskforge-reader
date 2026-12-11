@@ -96,6 +96,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -3897,6 +3898,33 @@ const make = Effect.gen(function* () {
         ...(input.reason === undefined ? {} : { reason: input.reason }),
         clientRequestId: batchItemKey(key, `cancel:${taskId}`),
       });
+      // A task in a linked environment stops through the link, beside the local batch, so a link
+      // that does not answer holds up no local stop.
+      const remoteStops = yield* Effect.forEach(
+        taskIds,
+        (taskId) => {
+          const task = owned.get(taskId);
+          if (task?.childThreadId !== null) return Effect.undefined;
+          return settleBatchItem(
+            remoteDelegation.cancel(scope, task, itemInput(taskId)).pipe(
+              Effect.timeoutOption(Duration.millis(DEFAULT_WAIT_TIMEOUT_MS)),
+              Effect.flatMap(
+                Option.match({
+                  onSome: Effect.succeed,
+                  onNone: () =>
+                    Effect.fail(
+                      failure(
+                        "task_not_cancellable",
+                        `${task.remoteChild?.label ?? "The linked environment"} did not answer the stop of task ${taskId} within ${DEFAULT_WAIT_TIMEOUT_MS / 1_000} seconds, so it may still run there.`,
+                      ),
+                    ),
+                }),
+              ),
+            ),
+          );
+        },
+        { concurrency: BULK_CANCEL_CONCURRENCY },
+      ).pipe(Effect.forkChild);
       // Every check a single `task_cancel` makes, per task and outside any lock.
       const planned = yield* Effect.forEach(
         taskIds,
@@ -3909,14 +3937,9 @@ const make = Effect.gen(function* () {
               message: `No delegated task with id ${taskId} exists on this thread.`,
             });
           }
+          if (task.childThreadId === null) return Effect.undefined;
           return settleBatchItem(
             Effect.gen(function* () {
-              if (task.childThreadId === null) {
-                // A task in a linked environment stops through the link.
-                return {
-                  done: yield* remoteDelegation.cancel(scope, task, itemInput(taskId)),
-                } satisfies PlannedTaskCancel as PlannedTaskCancel;
-              }
               const current = yield* readTask(scope, taskId);
               if (current.childThreadId === null) return yield* taskNotFound(scope, taskId);
               return yield* planLocalCancel(
@@ -3937,7 +3960,7 @@ const make = Effect.gen(function* () {
         { concurrency: BULK_CANCEL_CONCURRENCY },
       );
       const stops = planned.flatMap((outcome) =>
-        outcome.ok && "stop" in outcome.value ? [outcome.value] : [],
+        outcome?.ok === true && "stop" in outcome.value ? [outcome.value] : [],
       );
       // One hold of this thread's lock records every cancel and drops their deliveries.
       const stopped = yield* threadManagement.cancelDelegatedTasks({
@@ -3984,14 +4007,17 @@ const make = Effect.gen(function* () {
         },
         { concurrency: BULK_CANCEL_CONCURRENCY },
       );
+      const remote = yield* Fiber.join(remoteStops);
       const settledByTask = new Map(stops.map(({ stop }, index) => [stop.taskId, settled[index]!]));
       const outcomes = planned.map(
         (outcome, index): BatchItemOutcome<OrchestratorMcpTaskCancelResult> =>
-          !outcome.ok
-            ? outcome
-            : "done" in outcome.value
-              ? { ok: true, value: outcome.value.done }
-              : settledByTask.get(taskIds[index]!)!,
+          outcome === undefined
+            ? remote[index]!
+            : !outcome.ok
+              ? outcome
+              : "done" in outcome.value
+                ? { ok: true, value: outcome.value.done }
+                : settledByTask.get(taskIds[index]!)!,
       );
       const result = {
         matched: taskIds.length,

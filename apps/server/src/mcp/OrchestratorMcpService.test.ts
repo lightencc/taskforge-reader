@@ -4614,6 +4614,8 @@ describe("OrchestratorMcpService bulk task control", () => {
     delivery?: "pending" | "disposed";
     /** Runs in a linked environment. */
     readonly remote?: true;
+    /** Its linked environment never answers the stop. */
+    readonly stalls?: true;
   }
 
   const linkedEnvironmentId = EnvironmentId.make("environment:mcp-bulk-linked");
@@ -4773,15 +4775,17 @@ describe("OrchestratorMcpService bulk task control", () => {
         Layer.mock(RemoteDelegation.RemoteDelegation)({
           runStatus: () => Effect.succeed("running"),
           cancel: (_scope, task, { clientRequestId }) =>
-            Ref.update(remoteStops, (ids) => [...ids, task.id]).pipe(
-              Effect.tap(() => Effect.sync(() => remoteStopKeys.push(clientRequestId))),
-              Effect.andThen(
-                Effect.sync(() => {
-                  tasks.get(task.id)!.status = "cancelled";
-                }),
-              ),
-              Effect.as({ taskId: task.id, status: "cancel_requested" as const }),
-            ),
+            tasks.get(task.id)?.stalls === true
+              ? Effect.never
+              : Ref.update(remoteStops, (ids) => [...ids, task.id]).pipe(
+                  Effect.tap(() => Effect.sync(() => remoteStopKeys.push(clientRequestId))),
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      tasks.get(task.id)!.status = "cancelled";
+                    }),
+                  ),
+                  Effect.as({ taskId: task.id, status: "cancel_requested" as const }),
+                ),
         }),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
@@ -4948,6 +4952,29 @@ describe("OrchestratorMcpService bulk task control", () => {
       );
       assert.deepEqual(yield* stoppedThreads, [childOf("local")]);
       assert.deepEqual(yield* Ref.get(remoteStops), [taskOf("far")]);
+    }),
+  );
+
+  it.effect("stops local tasks while a linked environment does not answer its stop", () =>
+    Effect.gen(function* () {
+      const { scope, stoppedThreads, run } = yield* harness([
+        { name: "local", status: "running" },
+        { name: "far", status: "running", remote: true, stalls: true },
+      ]);
+      const result = yield* run((service) =>
+        Effect.gen(function* () {
+          const stopping = yield* service.cancelTasks(scope, { all: true }).pipe(Effect.forkChild);
+          yield* TestClock.adjust(Duration.seconds(29));
+          assert.deepEqual(yield* stoppedThreads, [childOf("local")]);
+          yield* TestClock.adjust(Duration.seconds(1));
+          return yield* Fiber.join(stopping);
+        }),
+      );
+      assert.include(result, { matched: 2, cancelRequested: 1 });
+      assert.deepEqual(
+        result.failed.map(({ taskId, code }) => ({ taskId, code })),
+        [{ taskId: taskOf("far"), code: "task_not_cancellable" }],
+      );
     }),
   );
 
