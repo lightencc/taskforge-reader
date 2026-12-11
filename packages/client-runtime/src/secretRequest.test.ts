@@ -115,6 +115,9 @@ describe("secretRequestReasonParts", () => {
       before: "Not https://a.dev-old or https://a.dev.io: open ",
       after: ", then paste.",
     });
+    expect(
+      secretRequestReasonParts({ reason: "Did you open https://a.dev? Paste it." }),
+    ).toMatchObject({ before: "Did you open ", after: "? Paste it." });
     expect(secretRequestReasonParts({ reason: "Paste the code." })).toEqual({
       before: "Paste the code.",
       link: null,
