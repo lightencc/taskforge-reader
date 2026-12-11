@@ -131,6 +131,19 @@ function wholeLinkStart(reason: string, candidate: string) {
   return start;
 }
 
+/** A markdown link around the match, target or label, goes whole: its syntax is not text. */
+function markdownLinkSpan(reason: string, start: number, end: number) {
+  if (reason.slice(start - 2, start) === "](" && reason[end] === ")") {
+    const open = reason.lastIndexOf("[", start - 2);
+    if (open !== -1) return { start: open, end: end + 1 };
+  }
+  if (reason[start - 1] === "[" && reason.slice(end, end + 2) === "](") {
+    const close = reason.indexOf(")", end + 2);
+    if (close !== -1) return { start: start - 1, end: close + 1 };
+  }
+  return { start, end };
+}
+
 /** The reason split around its link, so the card names the link once; a link it lacks goes last. */
 export function secretRequestReasonParts(item: Pick<SecretRequestItem, "url" | "reason">) {
   const reason = item.reason.trim();
@@ -139,11 +152,8 @@ export function secretRequestReasonParts(item: Pick<SecretRequestItem, "url" | "
   for (const candidate of [item.url, link.href, link.href.replace(/\/$/u, "")]) {
     const start = candidate === undefined ? -1 : wholeLinkStart(reason, candidate);
     if (candidate !== undefined && start !== -1) {
-      return {
-        before: reason.slice(0, start),
-        link,
-        after: reason.slice(start + candidate.length),
-      };
+      const span = markdownLinkSpan(reason, start, start + candidate.length);
+      return { before: reason.slice(0, span.start), link, after: reason.slice(span.end) };
     }
   }
   return { before: reason === "" ? "" : `${reason} `, link, after: "" };
