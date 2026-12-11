@@ -714,11 +714,14 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           `;
           while (true) {
             const prioritized = livePrioritizedThreads(DateTime.toEpochMillis(now));
-            const rows =
-              prioritized.length === 0 || priorityClaimsInARow >= MAX_PRIORITY_CLAIMS_IN_A_ROW
-                ? []
-                : yield* claimStatement(prioritized).pipe(Effect.withTracerEnabled(false));
-            priorityClaimsInARow = rows[0] === undefined ? 0 : priorityClaimsInARow + 1;
+            // Workers claim concurrently, so the slot is taken before the claim yields.
+            const takesPriority =
+              prioritized.length > 0 && priorityClaimsInARow < MAX_PRIORITY_CLAIMS_IN_A_ROW;
+            if (takesPriority) priorityClaimsInARow += 1;
+            const rows = takesPriority
+              ? yield* claimStatement(prioritized).pipe(Effect.withTracerEnabled(false))
+              : [];
+            if (rows[0] === undefined) priorityClaimsInARow = 0;
             const row =
               rows[0] ??
               (yield* claimStatement(undefined).pipe(Effect.withTracerEnabled(false)))[0];

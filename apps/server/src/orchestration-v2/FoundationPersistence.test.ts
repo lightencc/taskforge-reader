@@ -2506,13 +2506,29 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       yield* outbox.enqueue(hot.map(effect));
       yield* Effect.forEach(hot, (name) => outbox.prioritizeThread(thread(name)));
 
-      const claimed = yield* Effect.forEach(hot.slice(0, 9), () =>
-        Effect.map(outbox.claimNext({ workerId }), (next) =>
-          Option.getOrUndefined(next)?.id.replace("effect:foundation-priority-streak:", ""),
-        ),
-      );
-      assert.deepEqual(claimed, [...hot.slice(0, 8), "backlog"]);
-    }).pipe(Effect.provide(Layer.fresh(layerEffectOutboxProvided))),
+      // Workers queued behind a busy writer must not all take the last prioritized slot.
+      const sql = yield* SqlClient.SqlClient;
+      const held = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const writer = yield* sql
+        .withTransaction(
+          Deferred.succeed(held, undefined).pipe(Effect.andThen(Deferred.await(release))),
+        )
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(held);
+      const claims = yield* Effect.forEach(
+        hot.slice(0, 9),
+        () =>
+          Effect.map(outbox.claimNext({ workerId }), (next) =>
+            Option.getOrUndefined(next)?.id.replace("effect:foundation-priority-streak:", ""),
+          ),
+        { concurrency: "unbounded" },
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(writer);
+      assert.sameMembers(yield* Fiber.join(claims), [...hot.slice(0, 8), "backlog"]);
+    }).pipe(Effect.provide(layerIsolatedOutbox)),
   );
 
   it.effect("runs distinct threads concurrently while serializing effects within a thread", () =>

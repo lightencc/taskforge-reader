@@ -102,7 +102,7 @@ it("stamps authoritative provenance on commands that create threads or messages"
 });
 
 const layerReceiptsTest = CommandReceiptStore.layer.pipe(
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
 );
 
 const layerDispatchChokepointTest =
@@ -174,6 +174,37 @@ it.effect(
       expect(dispatched).toEqual([]);
     }).pipe(Effect.provide(layerTest));
   },
+);
+
+it.effect("overlapping selections under one command id both return the first one stored", () =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const select = (ids: ReadonlyArray<string>) =>
+      threads.recordSelection({
+        commandId: CommandId.make("command:thread-management:selection-race"),
+        threadId: ThreadId.make("thread:thread-management:chokepoint"),
+        ids,
+        candidates: ["a", "b", "c"],
+      });
+    // Both calls queue behind a busy writer, as a retry overlapping its first call can.
+    const sql = yield* SqlClient.SqlClient;
+    const held = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const writer = yield* sql
+      .withTransaction(
+        Deferred.succeed(held, undefined).pipe(Effect.andThen(Deferred.await(release))),
+      )
+      .pipe(Effect.forkChild);
+    yield* Deferred.await(held);
+    const selections = yield* Effect.all([select(["a", "b"]), select(["c"])], {
+      concurrency: "unbounded",
+    }).pipe(Effect.forkChild);
+    yield* Effect.yieldNow;
+    yield* Deferred.succeed(release, undefined);
+    yield* Fiber.join(writer);
+    const [first, second] = yield* Fiber.join(selections);
+    expect(second).toEqual(first);
+  }).pipe(Effect.provide(layerDispatchChokepointTest(ServerSettings.layerTest())([]))),
 );
 
 it.effect(

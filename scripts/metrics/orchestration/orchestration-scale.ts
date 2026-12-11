@@ -1067,7 +1067,9 @@ const runCase = Effect.fn("orchestrationScale.runCase")(function* (
     return stat;
   }).pipe(Effect.ignore);
   yield* sampleOnce.pipe(Effect.delay(Duration.seconds(1)), Effect.forever, Effect.forkScoped);
-  const cpuNow = Effect.map(procStat(server.pid), (stat) => stat.cpuSeconds).pipe(
+  // Read `server` per sample: a restart replaces it.
+  const cpuNow = Effect.suspend(() => procStat(server.pid)).pipe(
+    Effect.map((stat) => stat.cpuSeconds),
     Effect.orElseSucceed(() => 0),
   );
   const cpuStart = yield* cpuNow;

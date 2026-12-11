@@ -2841,16 +2841,31 @@ const make = Effect.gen(function* () {
         !parentMessageIds.has(run.userMessageId)
       )
         continue;
-      yield* threadManagement.dispatch({
-        type: "queued-run.cancel",
-        commandId: stableCommandId({
-          scope: cancel.scope,
-          requestKey: cancel.key,
-          operation: `cancel-task-queued-run:${run.id}`,
-        }),
-        threadId: cancel.childThreadId,
-        runId: run.id,
-      });
+      yield* threadManagement
+        .dispatch({
+          type: "queued-run.cancel",
+          commandId: stableCommandId({
+            scope: cancel.scope,
+            requestKey: cancel.key,
+            operation: `cancel-task-queued-run:${run.id}`,
+          }),
+          threadId: cancel.childThreadId,
+          runId: run.id,
+        })
+        .pipe(
+          // Tasks sharing a child thread in one bulk stop race to cancel the parent's queued run.
+          Effect.catch((error) =>
+            threadManagement
+              .getThreadRecords(cancel.childThreadId, ["runs"], { runStatuses: ["queued"] })
+              .pipe(
+                Effect.flatMap(({ runs: stillQueued }) =>
+                  stillQueued.some((queuedRun) => queuedRun.id === run.id)
+                    ? Effect.fail(error)
+                    : Effect.void,
+                ),
+              ),
+          ),
+        );
     }
   }, Effect.mapError(threadManagementFailure));
 

@@ -265,14 +265,19 @@ async function handleRequest(message: JsonRpcMessage): Promise<unknown> {
         stopReason: null,
       };
       prompts.push(record);
-      await announce(sessionId);
       let stopReason = "end_turn";
+      // Registered before announcing, so a cancel sent meanwhile still ends the hold.
+      let held: Promise<string> | undefined;
       if (text.includes("[[hold]]")) {
         holding = sessionId;
-        stopReason = await new Promise<string>((resolve) => {
+        held = new Promise<string>((resolve) => {
           session.release = () => resolve("end_turn");
           (session as { cancel?: () => void }).cancel = () => resolve("cancelled");
         });
+      }
+      await announce(sessionId);
+      if (held !== undefined) {
+        stopReason = await held;
         holding = null;
         session.release = undefined;
       }

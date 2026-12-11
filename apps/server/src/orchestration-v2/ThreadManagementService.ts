@@ -707,6 +707,8 @@ const make = Effect.gen(function* () {
       Effect.map(Option.isSome),
     );
 
+  // A retry that overlaps its first call waits for it and returns the selection it stored.
+  const selectionLock = yield* Semaphore.make(1);
   const recordSelection: ThreadManagementServiceShape["recordSelection"] = Effect.fn(
     "ThreadManagementService.recordSelection",
   )(function* <Id extends string>(input: {
@@ -734,7 +736,7 @@ const make = Effect.gen(function* () {
     yield* Effect.forEach(input.ids, (id) => receipt(marker(id)), { discard: true });
     yield* receipt(input.commandId);
     return input.ids;
-  });
+  }, selectionLock.withPermits(1));
 
   const ensureLegacyTranscript = Effect.fn(
     "orchestrationV2.threadManagement.ensureLegacyTranscript",
