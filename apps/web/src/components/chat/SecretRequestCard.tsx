@@ -264,7 +264,7 @@ function PendingSecretRequestForm(props: {
       </span>
       <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5">
         {reason.before !== "" || reason.link !== null ? (
-          <p className="min-w-0 px-1 text-sm wrap-anywhere text-muted-foreground">
+          <p className="min-w-0 px-1 text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">
             {reason.before}
             {reason.link !== null ? (
               <HostLink href={reason.link.href} host={reason.link.host} />
