@@ -1387,6 +1387,7 @@ const runCase = Effect.fn("orchestrationScale.runCase")(function* (
 
   // 7 (optional). Restart with the held children open.
   let restart: ScaleCase["restart"];
+  let cpuBeforeRestart = 0;
   if (workload.restart) {
     yield* agent.release;
     yield* Console.error("  restarting the server with open tasks");
@@ -1394,6 +1395,7 @@ const runCase = Effect.fn("orchestrationScale.runCase")(function* (
     const openBefore = yield* db.activeRuns(parentThread);
     const openThreads = yield* db.activeRunThreads(parentThread);
     yield* Scope.close(clientScope, Exit.void);
+    cpuBeforeRestart = (yield* cpuNow) - cpuStart;
     yield* server.stop;
     const restartScope = yield* Scope.make();
     yield* Effect.addFinalizer(() => Scope.close(restartScope, Exit.void));
@@ -1660,7 +1662,7 @@ const runCase = Effect.fn("orchestrationScale.runCase")(function* (
       rssPeakMB: Math.round(samples.rssPeakKB / 1024),
       rssEndMB: Math.round(endStat.rssKB / 1024),
       heapAfterGcMB: Option.getOrNull(yield* server.cdp.heapAfterGc.pipe(Effect.option)),
-      cpuSeconds: round(endStat.cpuSeconds - (workload.restart ? 0 : cpuStart), 1),
+      cpuSeconds: round(endStat.cpuSeconds + (workload.restart ? cpuBeforeRestart : -cpuStart), 1),
       fdsPeak: samples.fdsPeak,
       agentProcessesPeak: samples.agentsPeak,
       agentRssKB: samples.agentRssKB,
