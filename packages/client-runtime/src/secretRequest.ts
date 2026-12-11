@@ -119,13 +119,13 @@ export function secretRequestLink(item: Pick<SecretRequestItem, "url" | "reason"
   return url === null ? null : { href: url.href, host: url.host };
 }
 
-/** Text that continues an address, so a match right before it is only the start of another one. */
-const CONTINUES_LINK = /^(?:[-\w~/%#?=&@+]|[.:](?=\w))/u;
+/** After a whole address, its token holds only trailing punctuation or emphasis. */
+const ENDS_LINK = /^[.,;:!?)*_]*(?:$|[\s<>"'`[\]])/u;
 
 /** Where `candidate` stands in `reason` as a whole address, not as the start of a longer one. */
 function wholeLinkStart(reason: string, candidate: string) {
   let start = reason.indexOf(candidate);
-  while (start !== -1 && CONTINUES_LINK.test(reason.slice(start + candidate.length))) {
+  while (start !== -1 && !ENDS_LINK.test(reason.slice(start + candidate.length))) {
     start = reason.indexOf(candidate, start + 1);
   }
   return start;
