@@ -48,7 +48,9 @@ const handlers = {
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       const { taskId, taskIds, all, list, reason, clientRequestId } = input;
       if (list === true) return yield* service.listTasks(scope, input);
-      return taskId !== undefined && taskIds === undefined && all === undefined
+      const listOnly =
+        input.status !== undefined || input.cursor !== undefined || input.limit !== undefined;
+      return taskId !== undefined && taskIds === undefined && all === undefined && !listOnly
         ? yield* service.cancelTask(scope, { taskId, reason, clientRequestId })
         : yield* service.cancelTasks(scope, input);
     }),

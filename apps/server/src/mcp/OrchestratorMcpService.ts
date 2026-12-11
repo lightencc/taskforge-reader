@@ -994,12 +994,15 @@ const settleBatchItem = <A>(
     Effect.catch((error) =>
       Effect.succeed<BatchItemOutcome<A>>({ ok: false, code: error.code, message: error.message }),
     ),
+    // A defect can carry a raw payload, so its text stays in the server log.
     Effect.catchDefect((defect) =>
-      Effect.succeed<BatchItemOutcome<A>>({
-        ok: false,
-        code: "orchestration_error",
-        message: errorMessage(defect),
-      }),
+      Effect.logWarning("orchestrator-mcp.batch-item.defect", { cause: defect }).pipe(
+        Effect.as<BatchItemOutcome<A>>({
+          ok: false,
+          code: "orchestration_error",
+          message: "The server hit an unexpected error on this task.",
+        }),
+      ),
     ),
   );
 
@@ -3853,6 +3856,12 @@ const make = Effect.gen(function* () {
     cancelTasks: Effect.fn("OrchestratorMcpService.cancelTasks")(function* (callerScope, input) {
       yield* requireCapability(callerScope);
       const scope = yield* requireThreadScope(callerScope, "task_cancel");
+      if (input.status !== undefined || input.cursor !== undefined || input.limit !== undefined) {
+        return yield* failure(
+          "invalid_request",
+          "`status`, `cursor` and `limit` only shape a list. Pass them with `list: true`, or leave them out to stop tasks.",
+        );
+      }
       if (
         input.taskId !== undefined ||
         input.list !== undefined ||

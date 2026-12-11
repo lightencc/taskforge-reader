@@ -1388,6 +1388,7 @@ const runCase = Effect.fn("orchestrationScale.runCase")(function* (
   // 7 (optional). Restart with the held children open.
   let restart: ScaleCase["restart"];
   let cpuBeforeRestart = 0;
+  let stderrBeforeRestart = "";
   if (workload.restart) {
     yield* agent.release;
     yield* Console.error("  restarting the server with open tasks");
@@ -1396,6 +1397,7 @@ const runCase = Effect.fn("orchestrationScale.runCase")(function* (
     const openThreads = yield* db.activeRunThreads(parentThread);
     yield* Scope.close(clientScope, Exit.void);
     cpuBeforeRestart = (yield* cpuNow) - cpuStart;
+    stderrBeforeRestart = yield* server.stderr;
     yield* server.stop;
     const restartScope = yield* Scope.make();
     yield* Effect.addFinalizer(() => Scope.close(restartScope, Exit.void));
@@ -1609,7 +1611,7 @@ const runCase = Effect.fn("orchestrationScale.runCase")(function* (
   }
 
   // 6. Resources.
-  const stderr = yield* server.stderr;
+  const stderr = stderrBeforeRestart + (yield* server.stderr);
   const errorLines = stderr.split("\n").filter((line) => ERROR_LINE.test(line));
   const runs = yield* db.latestRuns;
   const stuckRuns = [...runs.values()].filter((status) => ACTIVE_RUN.includes(status)).length;
