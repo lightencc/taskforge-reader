@@ -1,9 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as KeepAwake from "./KeepAwake.ts";
 
 describe("KeepAwake.holdWhileWanted", () => {
@@ -35,43 +37,55 @@ describe("KeepAwake.holdWhileWanted", () => {
   );
 });
 
-describe("KeepAwake.followActiveRuns", () => {
-  it.effect("follows active runs and asks the database only when the last one ends", () =>
+it.effect(
+  "pull request watches keep the machine awake only while checks run on a live thread",
+  () =>
     Effect.gen(function* () {
-      const database = new Set(["run-a"]);
-      let reads = 0;
-      const readActiveRunIds = Effect.sync(() => {
-        reads++;
-        return new Set(database);
-      });
-      const changes = yield* Queue.unbounded<{ readonly id: string; readonly status: string }>();
-      const wanted = yield* Queue.unbounded<boolean>();
-      yield* KeepAwake.followActiveRuns(readActiveRunIds, Stream.fromQueue(changes)).pipe(
-        Stream.runForEach((value) => Queue.offer(wanted, value)),
-        Effect.forkScoped,
-      );
-      const change = (id: string, status: string) =>
-        Effect.gen(function* () {
-          if (["preparing", "starting", "running"].includes(status)) database.add(id);
-          else database.delete(id);
-          yield* Queue.offer(changes, { id, status });
-          return yield* Queue.take(wanted);
-        });
+      const sql = yield* SqlClient.SqlClient;
+      const at = "2026-09-01T00:00:00.000Z";
+      const insertThread = (
+        id: string,
+        watch: object | undefined,
+        options: { source?: string; archived?: boolean; deleted?: boolean } = {},
+      ) =>
+        sql`
+          INSERT INTO orchestration_v2_projection_threads (
+            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+            created_at, updated_at, archived_at, deleted_at, payload_json
+          ) VALUES (
+            ${id}, 'project-1', ${id}, 'codex', 'full-access', 'default', ${at}, ${at},
+            ${options.archived ? at : null}, ${options.deleted ? at : null},
+            ${JSON.stringify({
+              pullRequests: [
+                {
+                  host: "github.com",
+                  repository: "acme/web",
+                  number: 7,
+                  source: options.source ?? "manual",
+                  ...(watch === undefined ? {} : { watch }),
+                },
+              ],
+            })}
+          )
+        `;
 
-      expect(yield* Queue.take(wanted)).toBe(true);
-      expect(yield* change("run-b", "preparing")).toBe(true);
-      expect(yield* change("run-b", "running")).toBe(true);
-      expect(yield* change("run-a", "completed")).toBe(true);
-      expect(yield* change("run-c", "queued")).toBe(true);
-      expect(reads).toBe(1);
-      expect(yield* change("run-b", "cancelled")).toBe(false);
-      expect(reads).toBe(2);
+      yield* insertThread("unwatched", undefined);
+      yield* insertThread("waiting-on-review", { checksPending: false });
+      yield* insertThread("archived", { checksPending: true }, { archived: true });
+      yield* insertThread("deleted", { checksPending: true }, { deleted: true });
+      yield* insertThread("dismissed", { checksPending: true }, { source: "stack-dismissed" });
+      yield* sql`INSERT INTO orchestration_v2_projection_threads (
+        thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+        created_at, updated_at, payload_json
+      ) VALUES ('not-json', 'project-1', 'not-json', 'codex', 'full-access', 'default',
+        ${at}, ${at}, 'not json')`;
+      expect(yield* KeepAwake.hasActiveWork).toBe(false);
 
-      // A run the stream never reported active is still found when the set empties.
-      database.add("run-hidden");
-      expect(yield* change("run-d", "starting")).toBe(true);
-      expect(yield* change("run-d", "failed")).toBe(true);
-      expect(yield* change("run-hidden", "completed")).toBe(false);
-    }),
-  );
-});
+      yield* insertThread("checks-unread", {});
+      expect(yield* KeepAwake.hasActiveWork).toBe(true);
+      yield* sql`DELETE FROM orchestration_v2_projection_threads WHERE thread_id = 'checks-unread'`;
+
+      yield* insertThread("checks-running", { checksPending: true });
+      expect(yield* KeepAwake.hasActiveWork).toBe(true);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);

@@ -4,7 +4,6 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
-import * as Result from "effect/Result";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schedule from "effect/Schedule";
@@ -12,7 +11,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
@@ -21,6 +22,20 @@ import * as Settings from "../serverSettings.ts";
 
 // Bridges gaps between back-to-back runs, so a long-idle machine does not sleep mid-queue.
 const RELEASE_GRACE = Duration.seconds(60);
+
+// Events that can change whether any run or checks-pending watch is holding work.
+const workEvents: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
+  "run.created",
+  "run.updated",
+  "thread.pull-request-synced",
+  "thread.pull-request-link-updated",
+  // Carries a pull request unlink made through `thread.metadata.update`.
+  "thread.metadata-updated",
+  "thread.archived",
+  "thread.unarchived",
+  "thread.settled",
+  "thread.deleted",
+]);
 
 // ES_CONTINUOUS | ES_SYSTEM_REQUIRED, held by the calling thread until the script ends.
 const WINDOWS_HOLD_SCRIPT = `$t = Add-Type -Name Power -Namespace T3 -PassThru -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'; [void]$t::SetThreadExecutionState([uint32]2147483649); [Console]::Out.WriteLine()`;
@@ -115,38 +130,6 @@ export const holdWhileWanted = <E, R>(
     Stream.runDrain,
   );
 
-const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set(["preparing", "starting", "running"]);
-
-/**
- * Whether any run is active, from a snapshot and the run changes after it. A run update carries
- * its status, so only the change that empties the set asks the database again: a fan-out of
- * many runs costs no query per update, and the database still decides when the machine may sleep.
- */
-export const followActiveRuns = <E, R, E2, R2>(
-  readActiveRunIds: Effect.Effect<ReadonlySet<string>, E, R>,
-  runChanges: Stream.Stream<{ readonly id: string; readonly status: string }, E2, R2>,
-): Stream.Stream<boolean, E | E2, R | R2> =>
-  Stream.unwrap(
-    Effect.map(readActiveRunIds, (snapshot) => {
-      let active = new Set(snapshot);
-      return Stream.concat(
-        Stream.succeed(active.size > 0),
-        runChanges.pipe(
-          Stream.mapEffect((run) => {
-            if (ACTIVE_RUN_STATUSES.has(run.status)) active.add(run.id);
-            else if (active.delete(run.id) && active.size === 0) {
-              return Effect.map(readActiveRunIds, (ids) => {
-                active = new Set(ids);
-                return active.size > 0;
-              });
-            }
-            return Effect.succeed(active.size > 0);
-          }),
-        ),
-      );
-    }),
-  );
-
 // Reads, the event subscription and the inhibitor retry until they succeed; the cap keeps a
 // host without an inhibitor (e.g. no logind) from retrying and warning constantly.
 const backoff = Schedule.exponential("5 seconds").pipe(
@@ -172,6 +155,40 @@ class KeepAwakeInhibitorExited extends Schema.TaggedError<KeepAwakeInhibitorExit
   }
 }
 
+// An active run, or a pull request watch with checks running (or unanswered after a push), which
+// resumes its thread with no run in between. One waiting on a person must not hold: it can stay
+// open for days. The payload filter is the pull request index's; json_each throws on a payload
+// that is not JSON, which would stop run detection too.
+export const hasActiveWork = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly active: number }>`
+    SELECT (
+      EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_runs
+        WHERE status IN ('preparing', 'starting', 'running')
+      )
+      OR EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_threads AS thread
+        WHERE thread.deleted_at IS NULL
+          AND thread.archived_at IS NULL
+          AND (CASE WHEN json_valid(thread.payload_json)
+               THEN json_type(thread.payload_json, '$.pullRequests[0]')
+               END) IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM json_each(
+              CASE WHEN json_valid(thread.payload_json) THEN thread.payload_json ELSE '{}' END,
+              '$.pullRequests'
+            ) AS link
+            WHERE json_type(link.value, '$.watch') = 'object'
+              AND json_extract(link.value, '$.source') IS NOT 'stack-dismissed'
+              AND IFNULL(json_extract(link.value, '$.watch.checksPending'), 1) = 1
+          )
+      )
+    ) AS active
+  `.pipe(NodeSqliteClient.readOnly);
+  return rows[0]?.active === 1;
+});
+
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const platform = yield* HostProcess.Platform;
@@ -190,38 +207,29 @@ export const layer = Layer.effectDiscard(
     const sql = yield* SqlClient.SqlClient;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-    const readActiveRunIds = sql<{ readonly run_id: string }>`
-      SELECT run_id FROM orchestration_v2_projection_runs
-      WHERE status IN ('preparing', 'starting', 'running')
-    `.pipe(
-      Effect.map((rows) => new Set(rows.map((row) => row.run_id))),
-      retryWithBackoff("keep-awake could not read active runs"),
+    const hasWork = hasActiveWork.pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      retryWithBackoff("keep-awake could not read active work"),
     );
     // Read the cursor before the snapshot so a run changing in between is replayed, not missed.
     const active = Stream.unwrap(
       events.latestApplicationSequence.pipe(
         retryWithBackoff("keep-awake could not read the event cursor"),
         Effect.map((afterSequence) =>
-          followActiveRuns(
-            readActiveRunIds,
+          Stream.concat(
+            Stream.succeed(undefined),
             events
               .streamApplicationEvents({ afterSequence })
               .pipe(
-                Stream.filterMap((stored) =>
-                  "event" in stored &&
-                  (stored.event.type === "run.created" || stored.event.type === "run.updated")
-                    ? Result.succeed(stored.event.payload)
-                    : Result.failVoid,
-                ),
+                Stream.filter((stored) => "event" in stored && workEvents.has(stored.event.type)),
               ),
           ),
         ),
       ),
     ).pipe(
+      Stream.mapEffect(() => hasWork),
       // A failed subscription resubscribes, which re-reads the cursor and the snapshot.
-      Stream.tapCause((cause) =>
-        Effect.logWarning("keep-awake run event stream failed", { cause }),
-      ),
+      Stream.tapCause((cause) => Effect.logWarning("keep-awake event stream failed", { cause })),
       Stream.retry(backoff),
     );
     const enabled = Stream.unwrap(
