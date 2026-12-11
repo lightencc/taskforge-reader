@@ -122,10 +122,17 @@ export function secretRequestLink(item: Pick<SecretRequestItem, "url" | "reason"
 /** After a whole address, its token holds only trailing punctuation or emphasis. */
 const ENDS_LINK = /^[.,;:!?)*_]*(?:$|[\s<>"'`[\]])/u;
 
-/** Where `candidate` stands in `reason` as a whole address, not as the start of a longer one. */
+/** Before a whole address: the start of the text, a space, or an opening mark. */
+const STARTS_LINK = /(?:^|[\s<>"'`([*_])$/u;
+
+function isWholeLink(reason: string, start: number, end: number) {
+  return STARTS_LINK.test(reason.slice(0, start)) && ENDS_LINK.test(reason.slice(end));
+}
+
+/** Where `candidate` stands in `reason` as a whole address, not as part of a longer one. */
 function wholeLinkStart(reason: string, candidate: string) {
   let start = reason.indexOf(candidate);
-  while (start !== -1 && !ENDS_LINK.test(reason.slice(start + candidate.length))) {
+  while (start !== -1 && !isWholeLink(reason, start, start + candidate.length)) {
     start = reason.indexOf(candidate, start + 1);
   }
   return start;
