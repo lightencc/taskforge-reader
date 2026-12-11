@@ -119,13 +119,25 @@ export function secretRequestLink(item: Pick<SecretRequestItem, "url" | "reason"
   return url === null ? null : { href: url.href, host: url.host };
 }
 
+/** Text that continues an address, so a match right before it is only the start of another one. */
+const CONTINUES_LINK = /^(?:[-\w~/%#?=&@+]|[.:](?=\w))/u;
+
+/** Where `candidate` stands in `reason` as a whole address, not as the start of a longer one. */
+function wholeLinkStart(reason: string, candidate: string) {
+  let start = reason.indexOf(candidate);
+  while (start !== -1 && CONTINUES_LINK.test(reason.slice(start + candidate.length))) {
+    start = reason.indexOf(candidate, start + 1);
+  }
+  return start;
+}
+
 /** The reason split around its link, so the card names the link once; a link it lacks goes last. */
 export function secretRequestReasonParts(item: Pick<SecretRequestItem, "url" | "reason">) {
   const reason = item.reason.trim();
   const link = secretRequestLink(item);
   if (link === null) return { before: reason, link, after: "" };
   for (const candidate of [item.url, link.href, link.href.replace(/\/$/u, "")]) {
-    const start = candidate === undefined ? -1 : reason.indexOf(candidate);
+    const start = candidate === undefined ? -1 : wholeLinkStart(reason, candidate);
     if (candidate !== undefined && start !== -1) {
       return {
         before: reason.slice(0, start),
