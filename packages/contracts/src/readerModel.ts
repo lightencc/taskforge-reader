@@ -1,7 +1,10 @@
 import * as Schema from "effect/Schema";
 import { ProjectId, ThreadId } from "./baseSchemas.ts";
 
-export const ReaderModelInput = Schema.Struct({ projectId: ProjectId, threadId: ThreadId });
+export const ReaderModelInput = Schema.Struct({
+  projectId: ProjectId,
+  threadId: Schema.optionalKey(ThreadId),
+});
 export type ReaderModelInput = typeof ReaderModelInput.Type;
 
 export const ReaderModelNodeInput = Schema.Struct({

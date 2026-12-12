@@ -20,11 +20,13 @@ export type StageExecutors = Readonly<
   >
 >;
 interface StageResult {
+  scope?: NonNullable<ReaderJobSnapshot["scope"]>;
+  commit?: () => void;
   status?: "done" | "warning" | "skipped";
   detail?: string;
   result?: unknown;
 }
-type Filter = { jobId?: string; projectId?: string };
+type Filter = { jobId?: string; projectId?: string; repoRoot?: string; latestOnly?: boolean };
 type Listener = (snapshot: ReaderJobSnapshot) => void;
 
 export class ReaderJobRunner {
@@ -51,7 +53,8 @@ export class ReaderJobRunner {
       if (
         (!filter.jobId || s.jobId === filter.jobId) &&
         (!filter.projectId || s.projectId === filter.projectId) &&
-        s.sequence > (sequences.get(s.jobId) ?? -1)
+        s.sequence > (sequences.get(s.jobId) ?? -1) &&
+        (!filter.repoRoot || this.store.getJob(s.jobId)?.repoRoot === filter.repoRoot)
       ) {
         sequences.set(s.jobId, s.sequence);
         listener(structuredClone(s));
@@ -59,7 +62,12 @@ export class ReaderJobRunner {
     };
     this.listeners.add(deliver);
     try {
-      for (const s of this.listJobs(filter.projectId)) deliver(s);
+      const jobs = this.store.listJobs(
+        filter.projectId,
+        filter.repoRoot,
+        filter.latestOnly ? 1 : -1,
+      );
+      for (const s of jobs) deliver(s);
     } catch (error) {
       this.listeners.delete(deliver);
       throw error;
@@ -124,6 +132,13 @@ export class ReaderJobRunner {
     for (const s of this.listJobs())
       if ((s.phase === "queued" || s.phase === "running") && !this.active.has(s.jobId))
         this.advance(s.jobId, { type: "interrupt" });
+  }
+  interruptAll() {
+    for (const [id, controller] of this.active) {
+      controller.abort();
+      const phase = this.getJob(id)?.phase;
+      if (phase === "running" || phase === "queued") this.advance(id, { type: "interrupt" });
+    }
   }
   startJob(
     input: Pick<ReaderJobSnapshot, "projectId" | "kind" | "scope"> &
@@ -212,10 +227,11 @@ export class ReaderJobRunner {
             open = false;
           }
           if (signal.aborted || !this.store.isOpen) return;
-          const { status = "done", detail = "", result } = output ?? {};
-          advance({ type: "finish", stage, status, detail }, () =>
-            this.store.cacheStage(id, stage, result, status),
-          );
+          const { status = "done", detail = "", result, scope, commit } = output ?? {};
+          advance({ type: "finish", stage, status, detail, ...(scope && { scope }) }, () => {
+            commit?.();
+            this.store.cacheStage(id, stage, result, status);
+          });
         }
       }
     } catch (error) {

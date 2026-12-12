@@ -4,6 +4,8 @@ import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { MessageId, ProjectId, ThreadId } from "./baseSchemas.ts";
+import { READER_JOB_METHODS, readerJobRpcs } from "./readerJobs.ts";
+export * from "./readerJobs.ts";
 
 import {
   ReaderProjectionInput,
@@ -32,6 +34,7 @@ export const READER_WS_METHODS = {
   getModel: "reader.getModel",
   getModelNode: "reader.getModelNode",
   reviewModelNode: "reader.reviewModelNode",
+  ...READER_JOB_METHODS,
   getCodeRefs: "reader.getCodeRefs",
   resolveCodeRef: "reader.resolveCodeRef",
   checkAnchors: "reader.checkAnchors",
@@ -265,6 +268,7 @@ export const ReaderRpcGroup = RpcGroup.make(
     success: Schema.Void,
     error: ReaderRpcFailure,
   }),
+  ...readerJobRpcs,
   WsReaderGetCodeRefsRpc,
   WsReaderResolveCodeRefRpc,
   WsReaderCheckAnchorsRpc,

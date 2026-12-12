@@ -275,12 +275,12 @@ export class ReaderSqliteStore {
       }
     );
   }
-  listJobs(projectId?: string, repoRoot?: string): ReaderJobSnapshot[] {
+  listJobs(projectId?: string, repoRoot?: string, limit = -1): ReaderJobSnapshot[] {
     return this.db
       .prepare(
-        "SELECT snapshot_json FROM jobs WHERE (? IS NULL OR project_id=?) AND (? IS NULL OR repo_root=?) ORDER BY updated_at DESC,rowid DESC",
+        "SELECT snapshot_json FROM jobs WHERE (? IS NULL OR project_id=?) AND (? IS NULL OR repo_root=?) ORDER BY updated_at DESC,rowid DESC LIMIT ?",
       )
-      .all(projectId ?? null, projectId ?? null, repoRoot ?? null, repoRoot ?? null)
+      .all(projectId ?? null, projectId ?? null, repoRoot ?? null, repoRoot ?? null, limit)
       .map((row) => JSON.parse(String(row.snapshot_json)));
   }
   deleteJob(id: string) {

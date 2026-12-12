@@ -1315,6 +1315,9 @@ importers:
       '@taskforge-reader/core':
         specifier: workspace:*
         version: link:../../packages/reader-core
+      '@taskforge-reader/mcp':
+        specifier: workspace:*
+        version: link:../../packages/reader-mcp
       '@taskforge/reader-relocation':
         specifier: workspace:*
         version: link:../../packages/reader-relocation

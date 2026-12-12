@@ -50,7 +50,10 @@ export const reviewCommand = createEnvironmentRpcCommand(connectionAtomRuntime, 
       registry.refresh(
         indexQuery({
           environmentId,
-          input: { threadId: input.threadId, projectId: input.projectId },
+          input: {
+            ...(input.threadId ? { threadId: input.threadId } : {}),
+            projectId: input.projectId,
+          },
         }),
       ),
     ),
@@ -58,7 +61,13 @@ export const reviewCommand = createEnvironmentRpcCommand(connectionAtomRuntime, 
 
 export function target(workspace: Workspace) {
   const { threadId, environmentId } = workspace.threadRef;
-  return { environmentId, input: { threadId, projectId: workspace.projectId } };
+  return {
+    environmentId,
+    input: {
+      ...(typeof workspace.draftTarget === "string" ? {} : { threadId }),
+      projectId: workspace.projectId,
+    },
+  };
 }
 export function useModel(workspace: Workspace) {
   return useEnvironmentQuery(indexQuery(target(workspace)), useMessages());

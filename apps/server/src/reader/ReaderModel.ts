@@ -8,6 +8,7 @@ import {
   type Anchor,
   type ReaderNode,
 } from "@taskforge-reader/core";
+import type { ReaderSqliteStore } from "@taskforge-reader/mcp";
 import { computeSnippetHash, extractSymbols } from "@taskforge/reader-relocation";
 import {
   type ReaderModel,
@@ -85,25 +86,40 @@ function rowFor({ node, source }: Entry, evidence: readonly ReaderModelEvidence[
   };
 }
 
-export const makeReaderModel = Effect.gen(function* () {
+export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
+  drafts: ReaderSqliteStore | undefined,
+) {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
   const runner = yield* ProcessRunner.ProcessRunner;
   const fs = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
   const files = yield* makeModelFiles;
+  const load = Effect.fnUntraced(function* (root: string) {
+    const pages = yield* Effect.try({
+      try: () => drafts?.listDrafts(root) ?? [],
+      catch: mapFailure,
+    });
+    return yield* files.load(root, pages);
+  });
   const snapshots = new Map<
     string,
     { root: string; head: string | null; entries: Map<string, Entry> }
   >();
 
   const workspace = Effect.fnUntraced(function* (input: ReaderModelInput) {
-    const shell = yield* threads.getThreadShell(input.threadId).pipe(Effect.mapError(unavailable));
-    if (!shell || shell.projectId !== input.projectId) return yield* unavailable();
+    const shell = input.threadId
+      ? yield* threads.getThreadShell(input.threadId).pipe(Effect.mapError(unavailable))
+      : null;
+    if (
+      input.threadId &&
+      (!shell || shell.deletedAt != null || shell.projectId !== input.projectId)
+    )
+      return yield* unavailable();
     const project = yield* projects.getById(input.projectId).pipe(Effect.mapError(unavailable));
     if (Option.isNone(project)) return yield* unavailable();
     const root = yield* fs
-      .realPath(shell.worktreePath ?? project.value.workspaceRoot)
+      .realPath(shell?.worktreePath ?? project.value.workspaceRoot)
       .pipe(Effect.mapError(unavailable));
     return { root, project: project.value.title };
   });
@@ -209,7 +225,7 @@ export const makeReaderModel = Effect.gen(function* () {
 
   const getModel = Effect.fn("ReaderService.getModel")(function* (input: ReaderModelInput) {
     const { root, project } = yield* workspace(input);
-    const { entries, corrections: _, ...graph } = yield* files.load(root);
+    const { entries, corrections: _, ...graph } = yield* load(root);
     const head = yield* resolveHeadCommit(runner, root);
     const branch = yield* runGit(runner, root, ["symbolic-ref", "--short", "-q", "HEAD"]);
     const evaluate = assess(root, head);
@@ -243,7 +259,7 @@ export const makeReaderModel = Effect.gen(function* () {
       cache?.root === root
         ? cache
         : {
-            entries: (yield* files.load(root)).entries,
+            entries: (yield* load(root)).entries,
             head: yield* resolveHeadCommit(runner, root),
           };
     const entry = entries.get(input.nodeId);
@@ -255,7 +271,7 @@ export const makeReaderModel = Effect.gen(function* () {
     function* (input: ReaderModelReviewInput) {
       const { root } = yield* workspace(input);
       yield* files.lock(root);
-      const { entries, corrections } = yield* files.load(root);
+      const { entries, corrections } = yield* load(root);
       const entry = entries.get(input.nodeId);
       if (!entry || entry.source) return yield* stale();
       const { node } = entry;
@@ -421,6 +437,9 @@ export const makeReaderModel = Effect.gen(function* () {
             );
         }),
       );
+      if (fromCache && drafts) {
+        yield* Effect.try({ try: () => drafts.deleteDraft(root, node.id), catch: mapFailure });
+      }
       for (const [key, snapshot] of snapshots) if (snapshot.root === root) snapshots.delete(key);
     },
     Effect.scoped,
@@ -428,4 +447,4 @@ export const makeReaderModel = Effect.gen(function* () {
   );
 
   return { getModel, getModelNode, reviewModelNode } satisfies ReaderModelMethods;
-}).pipe(Effect.provide(SecureRandom.layerWebCrypto));
+}, Effect.provide(SecureRandom.layerWebCrypto));

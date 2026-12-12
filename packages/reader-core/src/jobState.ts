@@ -47,7 +47,13 @@ export function createReaderJob(
 export type ReaderJobEvent =
   | { type: "start"; stage: string }
   | { type: "progress"; stage: string; percent: number | null; detail: string }
-  | { type: "finish"; stage: string; status?: "done" | "warning" | "skipped"; detail?: string }
+  | {
+      type: "finish";
+      stage: string;
+      scope?: NonNullable<ReaderJobSnapshot["scope"]>;
+      status?: "done" | "warning" | "skipped";
+      detail?: string;
+    }
   | { type: "fail"; error: string }
   | { type: "cancel" | "interrupt" | "resume" }
   | { type: "retry"; mode: "from-failed" | "from-start" };
@@ -70,7 +76,7 @@ export function advanceReaderJob(
   switch (event.type) {
     case "start":
       requireState(active && event.stage === current.id && current.status === "pending");
-      stages[i] = { ...current, status: "running" };
+      stages[i] = { ...current, status: "running", startedAt: at };
       phase = "running";
       break;
     case "progress":
@@ -91,6 +97,7 @@ export function advanceReaderJob(
       stages[i] = {
         ...current,
         status: event.status ?? "done",
+        endedAt: at,
         percent: 100,
         detail: event.detail ?? current.detail,
       };
@@ -103,17 +110,22 @@ export function advanceReaderJob(
     case "cancel":
     case "interrupt":
       requireState(active);
+      if (current.status === "running") stages[i] = { ...current, endedAt: at };
       phase = event.type === "cancel" ? "cancelled" : "interrupted";
       break;
     case "fail":
       requireState(phase === "running" && current.status === "running");
-      stages[i] = { ...current, status: "failed", error: event.error };
+      stages[i] = { ...current, status: "failed", endedAt: at, error: event.error };
       phase = "failed";
       detail = event.error;
       break;
     case "resume":
     case "retry":
-      requireState(event.type === "resume" ? phase === "interrupted" : phase === "failed");
+      requireState(
+        event.type === "resume"
+          ? phase === "interrupted"
+          : phase === "failed" || phase === "cancelled",
+      );
       if (event.type === "retry" && event.mode === "from-start") {
         stages.splice(0, stages.length, ...stages.map((s) => pending(s.id)));
         stageId = stages[0]!.id;
@@ -145,6 +157,7 @@ export function advanceReaderJob(
       : null;
   return {
     ...job,
+    ...(event.type === "finish" && event.scope && { scope: event.scope }),
     sequence: job.sequence + 1,
     phase,
     currentStage: stageId,
