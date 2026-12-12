@@ -23,6 +23,7 @@ import {
   antigravityUserSkillDirectories,
   resolveAntigravityUserHome,
 } from "./Drivers/AntigravitySkills.ts";
+import { seedReadOnlyAntigravityCredentialsIfMissing } from "../reader/officialCredentials.ts";
 
 export const ANTIGRAVITY_AUTH_STDOUT_PREFIX =
   "Open the following link to authenticate the ACP server: ";
@@ -562,6 +563,9 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
         );
     }
   }
+  yield* seedReadOnlyAntigravityCredentialsIfMissing(geminiHome).pipe(
+    Effect.provideService(HostProcess.Platform, platform),
+  );
   yield* fs
     .writeFileString(path.join(acpDirectory, "settings.json"), antigravityProfileSettings(auth))
     .pipe(

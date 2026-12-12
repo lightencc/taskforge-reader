@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
+import { readOfficialSecret } from "../reader/officialCredentials.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
 const secretStoreErrorContext = {
@@ -191,7 +192,7 @@ export const make = Effect.gen(function* () {
   const isMissingOrNonEmpty = (secret: Option.Option<Uint8Array>) =>
     Option.isNone(secret) || secret.value.byteLength > 0;
 
-  const get: ServerSecretStore["Service"]["get"] = (name) =>
+  const getLocal: ServerSecretStore["Service"]["get"] = (name) =>
     resolveSecretPath(name).pipe(
       Effect.flatMap((secretPath) =>
         fileSystem.readFile(secretPath).pipe(
@@ -206,6 +207,16 @@ export const make = Effect.gen(function* () {
                   }),
                 ),
           ),
+        ),
+      ),
+    );
+
+  const get: ServerSecretStore["Service"]["get"] = (name) =>
+    getLocal(name).pipe(
+      Effect.filterOrElse(Option.isSome, () =>
+        readOfficialSecret(name, serverConfig.stateDir).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
         ),
       ),
       Effect.withSpan("ServerSecretStore.get", { attributes: routineSpan }),
@@ -291,13 +302,13 @@ export const make = Effect.gen(function* () {
     );
 
   const getOrCreateRandom: ServerSecretStore["Service"]["getOrCreateRandom"] = (name, bytes) =>
-    get(name).pipe(
+    getLocal(name).pipe(
       // Older builds could persist a 0-byte secret, which is never a usable key. Re-read under
       // the permit, and keep it until an interrupted removal settles, so a caller that saw the
       // empty file cannot remove a key another caller created.
       Effect.filterOrElse(isMissingOrNonEmpty, () =>
         emptySecretRepair.withPermits(1)(
-          get(name).pipe(
+          getLocal(name).pipe(
             Effect.filterOrElse(isMissingOrNonEmpty, () =>
               remove(name).pipe(Effect.as(Option.none<Uint8Array>())),
             ),
@@ -322,7 +333,7 @@ export const make = Effect.gen(function* () {
                   Effect.as(Uint8Array.from(generated)),
                   Effect.catchIf(isSecretStoreError, (error) =>
                     isSecretAlreadyExistsError(error)
-                      ? get(name).pipe(
+                      ? getLocal(name).pipe(
                           Effect.flatMap(
                             Option.match({
                               onSome: Effect.succeed,
