@@ -4,6 +4,12 @@ import {
   parseReaderYaml,
   stringifyReaderYaml,
 } from "@taskforge-reader/core";
+// oxlint-disable effecttsgo/node-builtin-import -- synthetic Wiki jobs run in disposable Git repositories.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { git as readerGit } from "@taskforge-reader/analyzer";
+import { ReaderSqliteStore } from "@taskforge-reader/mcp";
 import { computeSnippetHash, normalizeSnippet } from "@taskforge/reader-relocation";
 import {
   AuthAccessReadScope,
@@ -11,6 +17,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthFilesystemWriteScope,
   AuthOrchestrationReadScope,
+  type ReaderJobSnapshot,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -1094,6 +1101,14 @@ describe("RefResolver & ReaderService", () => {
           },
         }).pipe(Effect.flip);
         assert.strictEqual(denied._tag, "EnvironmentAuthorizationError");
+        const jobDenied = yield* authorizedClient[READER_WS_METHODS.startJob]({
+          projectId: ProjectId.make("project:reader-test"),
+          workspaceRoot: repoDir,
+          kind: "wiki-full",
+        }).pipe(Effect.flip);
+        assert.strictEqual(jobDenied._tag, "EnvironmentAuthorizationError");
+        if (jobDenied._tag === "EnvironmentAuthorizationError")
+          assert.strictEqual(jobDenied.requiredPermission, AuthOrchestrationOperateScope);
         const resolved = yield* authorizedClient[READER_WS_METHODS.resolveCodeRef]({
           cwd: repoDir,
           path: "hello.ts",
@@ -1148,5 +1163,182 @@ describe("RefResolver & ReaderService", () => {
           assert.deepStrictEqual(listed.codeRefs[0]!.resolvedRange, [1, 140]);
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("Reader Wiki jobs", () => {
+  const projectId = ProjectId.make("reader:test");
+  function fixture() {
+    const dir = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "wiki-jobs-")),
+    );
+    const root = NodePath.join(dir, "repo");
+    const home = NodePath.join(dir, "state");
+    NodeFS.mkdirSync(root);
+    const git = (...args: string[]) => readerGit(root, args).trim();
+    const write = (path: string, text: string) => {
+      NodeFS.mkdirSync(NodePath.dirname(NodePath.join(root, path)), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(root, path), text);
+    };
+    const commit = () => {
+      git("add", "-A");
+      git(
+        "-c",
+        "user.name=Reader",
+        "-c",
+        "user.email=test@example.test",
+        "commit",
+        "-qm",
+        "fixture",
+      );
+      return git("rev-parse", "HEAD");
+    };
+    git("init", "-q");
+    write("invariants.md", "# Constraints\n- Only the owner can approve.\n");
+    write("api/index.ts", "export function run() { return 1; }\n");
+    write("lib/index.ts", "export function unchanged() { return 2; }\n");
+    const head = commit();
+    const deps = makeTestLayer({
+      projectId,
+      workspaceRoot: root,
+      dbPath: NodePath.join(home, "reader.sqlite"),
+    });
+    const db = new ReaderSqliteStore({ homeDir: home });
+    return {
+      db,
+      deps,
+      root,
+      home,
+      write,
+      commit,
+      head,
+      input: { projectId, workspaceRoot: root },
+      [Symbol.dispose]() {
+        db.close();
+        NodeFS.rmSync(dir, { recursive: true, force: true });
+      },
+    };
+  }
+
+  const waitFor = (
+    stream: Stream.Stream<ReaderJobSnapshot | null, Error>,
+    phase: ReaderJobSnapshot["phase"],
+  ) =>
+    stream.pipe(
+      Stream.filter((s): s is ReaderJobSnapshot => s?.phase === phase || s?.phase === "failed"),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+
+  it.live("runs real analysis, streams scoped snapshots and republishes only affected drafts", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      yield* Effect.gen(function* () {
+        const jobs = yield* ReaderService.ReaderService;
+        const watch = jobs[READER_WS_METHODS.subscribeJobs](f.input);
+        assert.deepStrictEqual(yield* Stream.runHead(watch), Option.some(null));
+        const start = yield* jobs[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+        const denied = yield* jobs[READER_WS_METHODS.getJob]({
+          ...f.input,
+          workspaceRoot: f.home,
+          jobId: start.jobId,
+        }).pipe(Effect.flip);
+        assert.strictEqual(denied.code, "workspace");
+        const concurrent = yield* jobs[READER_WS_METHODS.startJob]({
+          ...f.input,
+          kind: "wiki-full",
+        }).pipe(Effect.flip);
+        assert.strictEqual(concurrent.code, "active");
+        const snapshots = yield* watch.pipe(
+          Stream.takeUntil((s) => s?.phase === "done" || s?.phase === "failed"),
+          Stream.runCollect,
+        );
+        const done = snapshots.at(-1)!;
+        assert.strictEqual(done.phase, "done", JSON.stringify(done));
+        for (let i = 1; i < snapshots.length; i++) {
+          assert.isAbove(snapshots[i]!.sequence, snapshots[i - 1]!.sequence);
+          assert.isAtLeast(snapshots[i]!.percent, snapshots[i - 1]!.percent);
+        }
+        assert.strictEqual(done.stages.find((s) => s.id === "behavior")?.status, "skipped");
+        assert.strictEqual(done.percent, 100);
+        assert.deepStrictEqual(yield* Stream.runHead(watch), Option.some(done));
+        const drafts = f.db.listDrafts(f.root);
+        assert.lengthOf(drafts, 3);
+        const model = yield* jobs.getModel({ projectId: f.input.projectId });
+        assert.sameMembers(
+          model.nodes.filter((n) => n.status === "draft").map((n) => n.id),
+          drafts.map((d) => d.id),
+        );
+        assert.isFalse(NodeFS.existsSync(NodePath.join(f.root, ".reader")));
+        const intent = drafts.find((d) => d.layer === "L1")!;
+        const edited = {
+          ...intent,
+          body: "Edited by the reader",
+          provenance: { ...intent.provenance, author: "human" as const },
+        };
+        f.db.saveDraft(f.root, edited, { passed: true, rules: [], violations: [] });
+        f.write("invariants.md", "# Constraints\n- Only the owner can approve.\n\nMore context.\n");
+        f.write("api/index.ts", "export function updated() { return 3; }\n");
+        f.commit();
+        yield* jobs[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-incremental" });
+        const updated = yield* waitFor(watch, "done");
+        assert.strictEqual(updated.phase, "done", JSON.stringify(updated));
+        assert.deepStrictEqual(updated.scope, { sinceCommit: f.head, changedFiles: 2 });
+        const next = f.db.listDrafts(f.root);
+        assert.deepStrictEqual(
+          next.find((d) => d.id === intent.id),
+          edited,
+        );
+        assert.deepStrictEqual(
+          next.find((d) => d.title === "lib"),
+          drafts.find((d) => d.title === "lib"),
+        );
+        assert.strictEqual(next.find((d) => d.title === "api")?.summary, "updated");
+        yield* jobs[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-incremental" });
+        const unchanged = yield* waitFor(watch, "done");
+        assert.strictEqual(unchanged.scope?.changedFiles, 0);
+        assert.deepStrictEqual(f.db.listDrafts(f.root), next);
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
+
+  it.live(
+    "cancels, restores interruption and retries a real parse failure at its cached stage",
+    () =>
+      Effect.gen(function* () {
+        using f = fixture();
+        f.write(".reader/structure/architecture.yaml", "modules: [");
+        const target = yield* Effect.gen(function* () {
+          const jobs = yield* ReaderService.ReaderService;
+          const started = yield* jobs[READER_WS_METHODS.startJob]({
+            ...f.input,
+            kind: "wiki-full",
+          });
+          const input = { ...f.input, jobId: started.jobId };
+          const cancelled = yield* jobs[READER_WS_METHODS.cancelJob](input);
+          assert.strictEqual(cancelled.phase, "cancelled");
+          assert.isEmpty(f.db.listDrafts(f.root));
+          yield* jobs[READER_WS_METHODS.retryJob]({ ...input, mode: "from-failed" });
+          const failure = yield* waitFor(jobs[READER_WS_METHODS.subscribeJobs](input), "failed");
+          assert.strictEqual(failure.currentStage, "dependencies", JSON.stringify(failure));
+          f.write(".reader/structure/architecture.yaml", "modules: []\nrules: []\n");
+          const retried = yield* jobs[READER_WS_METHODS.retryJob]({
+            ...input,
+            mode: "from-failed",
+          });
+          assert.strictEqual(retried.currentStage, "dependencies");
+          assert.deepStrictEqual(retried.stages[0], failure.stages[0]);
+          return input;
+        }).pipe(Effect.scoped, Effect.provide(f.deps));
+        yield* Effect.gen(function* () {
+          const jobs = yield* ReaderService.ReaderService;
+          const interrupted = yield* jobs[READER_WS_METHODS.getJob](target);
+          assert.strictEqual(interrupted.phase, "interrupted");
+          yield* jobs[READER_WS_METHODS.retryJob]({ ...target, mode: "resume" });
+          const result = yield* waitFor(jobs[READER_WS_METHODS.subscribeJobs](target), "done");
+          assert.strictEqual(result.phase, "done", JSON.stringify(result));
+          assert.deepStrictEqual(result.stages[0], interrupted.stages[0]);
+        }).pipe(Effect.scoped, Effect.provide(f.deps));
+      }),
   );
 });

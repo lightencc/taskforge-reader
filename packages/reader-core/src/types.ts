@@ -63,7 +63,7 @@ export type NodeKind =
 export type ModelLayer = "L0" | "L1" | "L2" | "L3" | "L4" | "L5";
 export type NodeActor = "ai" | "human";
 export interface NodeProvenance {
-  author: NodeActor;
+  author: NodeActor | "analyzer";
   model?: string;
   confirmedBy?: string;
   confirmedAt?: string;
@@ -212,6 +212,8 @@ export type ReaderJobStageStatus =
   | "warning"
   | "failed";
 export interface ReaderJobStage {
+  startedAt?: string;
+  endedAt?: string;
   id: string;
   status: ReaderJobStageStatus;
   percent: number | null;

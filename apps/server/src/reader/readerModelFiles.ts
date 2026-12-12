@@ -147,7 +147,7 @@ export const makeModelFiles = Effect.gen(function* () {
     });
   });
 
-  const load = Effect.fn("ReaderModel.load")(function* (root: string) {
+  const load = Effect.fn("ReaderModel.load")(function* (root: string, drafts: readonly unknown[]) {
     const entries = new Map<string, Entry>();
     const sources: Entry[] = [];
     const config = yield* parse(root, "reader.yaml");
@@ -222,12 +222,11 @@ export const makeModelFiles = Effect.gen(function* () {
       history.filter((r) => "action" in r && r.action === "reject").map((r) => r.nodeId),
     );
     const facts = yield* parse(root, factsFile);
-    if (record(facts) && Array.isArray(facts.drafts)) {
-      for (const raw of facts.drafts) {
-        if (!isNode(raw) || raw.status !== "draft") return yield* invalid();
-        if (!entries.has(raw.id) && !rejected.has(raw.id))
-          entries.set(raw.id, { file: factsFile, node: raw as ReaderNode });
-      }
+    const cached = record(facts) && Array.isArray(facts.drafts) ? facts.drafts : [];
+    for (const raw of [...drafts, ...cached]) {
+      if (!isNode(raw) || raw.status !== "draft") return yield* invalid();
+      if (!entries.has(raw.id) && !rejected.has(raw.id))
+        entries.set(raw.id, { file: factsFile, node: raw as ReaderNode });
     }
     const nodes = Array.from(entries.values(), (e) => e.node);
     const validation = validateReaderModel(nodes);

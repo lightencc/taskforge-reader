@@ -68,6 +68,7 @@ export class ReaderDatabase extends Context.Service<
     readonly listCards: (
       threadId: ThreadId,
     ) => Effect.Effect<readonly ReaderCard[], ReaderDatabaseError>;
+    readonly stateDir: string | undefined;
     readonly upsertCodeRefs: (
       refs: ReadonlyArray<ReaderStoredCodeRef>,
     ) => Effect.Effect<void, ReaderDatabaseError>;
@@ -290,6 +291,7 @@ const makeForFilename = Effect.fn("ReaderDatabase.makeForFilename")(function* (f
   return ReaderDatabase.of({
     saveCard,
     listCards,
+    stateDir: filename === ":memory:" ? undefined : path.dirname(filename),
     upsertCodeRefs,
     listCodeRefs,
     deleteThreadData,
