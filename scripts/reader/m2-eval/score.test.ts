@@ -1,3 +1,8 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { Command } from "effect/cli";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import { command } from "./replay.ts";
 import { expect, it } from "vite-plus/test";
 import { scoreComparison, scoreRanking } from "./score.ts";
 
@@ -101,4 +106,26 @@ it("比较三组总差值，任何一项增加均不通过", () => {
     expect(() => scoreComparison(sheet(invalid))).toThrow();
   }
   expect(() => scoreComparison({ rows: sheet(diff).rows.slice(1) })).toThrow();
+});
+
+it("拒绝将回放材料写入试点或指向试点的符号链接", async () => {
+  await Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    const repo = dir + "/pilot";
+    yield* fs.makeDirectory(repo);
+    yield* fs.symlink(repo, dir + "/alias");
+    const run = Command.runWith(command, { version: "1" });
+    for (const target of [repo, dir + "/alias"]) {
+      const result = yield* run([
+        "--repo",
+        repo,
+        "--out",
+        target + "/pack",
+        "--read-only-repo",
+      ]).pipe(Effect.flip);
+      expect(result).toBe("Choose a new output directory outside the pilot.");
+    }
+    expect(yield* fs.readDirectory(repo)).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.runPromise);
 });
