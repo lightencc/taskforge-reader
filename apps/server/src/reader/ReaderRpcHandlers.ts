@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
+import * as ProjectionService from "./ProjectionService.ts";
 import * as ReaderService from "./ReaderService.ts";
 
 export type ReaderWsRpc = {
@@ -17,8 +18,13 @@ export const ReaderServerRpcGroup =
   ReaderRpcGroup.middleware(RpcScopeAuthorization).middleware(RpcInstrumentation);
 
 export const makeHandlers = Effect.gen(function* () {
+  const projections = yield* ProjectionService.ProjectionService;
   const readerService = yield* ReaderService.ReaderService;
   return yield* ReaderServerRpcGroup.toHandlers({
+    [READER_WS_METHODS.getProjection]: projections.get,
+    [READER_WS_METHODS.projectionRisk]: projections.risk,
+    [READER_WS_METHODS.projectionDiff]: projections.diff,
+    [READER_WS_METHODS.narrateProjection]: projections.narrate,
     [READER_WS_METHODS.getCodeRefs]: (input) => readerService.getCodeRefs(input),
     [READER_WS_METHODS.resolveCodeRef]: (input) => readerService.resolveCodeRef(input),
     [READER_WS_METHODS.checkAnchors]: (input) => readerService.checkAnchors(input),

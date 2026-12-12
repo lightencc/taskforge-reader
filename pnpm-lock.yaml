@@ -1309,6 +1309,9 @@ importers:
       '@t3tools/web':
         specifier: workspace:*
         version: link:../web
+      '@taskforge-reader/analyzer':
+        specifier: workspace:*
+        version: link:../../packages/reader-analyzer
       '@taskforge-reader/core':
         specifier: workspace:*
         version: link:../../packages/reader-core

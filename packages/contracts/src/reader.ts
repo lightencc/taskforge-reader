@@ -5,7 +5,20 @@ import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { MessageId, ProjectId, ThreadId } from "./baseSchemas.ts";
 
+import {
+  ReaderProjectionInput,
+  ReaderProjectionReport,
+  ReaderProjectionDiffInput,
+  ReaderRiskLevel,
+  ReaderNarrativeInput,
+} from "./readerProjection.ts";
+export * from "./readerProjection.ts";
+
 export const READER_WS_METHODS = {
+  getProjection: "reader.getProjection",
+  projectionRisk: "reader.projectionRisk",
+  projectionDiff: "reader.projectionDiff",
+  narrateProjection: "reader.narrateProjection",
   getCodeRefs: "reader.getCodeRefs",
   resolveCodeRef: "reader.resolveCodeRef",
   checkAnchors: "reader.checkAnchors",
@@ -181,6 +194,26 @@ const WsReaderSubscribeCodeRefsRpc = Rpc.make(READER_WS_METHODS.subscribeCodeRef
 });
 
 export const ReaderRpcGroup = RpcGroup.make(
+  Rpc.make(READER_WS_METHODS.getProjection, {
+    payload: ReaderProjectionInput,
+    success: ReaderProjectionReport,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.projectionRisk, {
+    payload: ReaderProjectionInput,
+    success: ReaderRiskLevel,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.projectionDiff, {
+    payload: ReaderProjectionDiffInput,
+    success: Schema.String,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.narrateProjection, {
+    payload: ReaderNarrativeInput,
+    success: Schema.String,
+    error: ReaderRpcFailure,
+  }),
   WsReaderGetCodeRefsRpc,
   WsReaderResolveCodeRefRpc,
   WsReaderCheckAnchorsRpc,

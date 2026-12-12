@@ -235,6 +235,7 @@ import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
+import * as ProjectionService from "./reader/ProjectionService.ts"; // reader-seam: S6
 import * as ReaderService from "./reader/ReaderService.ts"; // reader-seam: S6
 import {
   layerWsRpc,
@@ -1705,6 +1706,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(LayoutCommandApprovalWrites.LayoutCommandApprovalWrites)({}),
   Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({}),
   Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),
+  Layer.mock(ProjectionService.ProjectionService)({}), // reader-seam: S6
   Layer.mock(ReaderService.ReaderService)({}), // reader-seam: S6
   FeatureFlags.layerTest(),
 );

@@ -1,6 +1,8 @@
 import { computeSnippetHash, normalizeSnippet } from "@taskforge/reader-relocation";
 import {
   AuthAccessReadScope,
+  AuthFilesystemReadScope,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   CheckpointId,
   CheckpointRef,
@@ -40,6 +42,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ReaderDatabase from "./ReaderDatabase.ts";
 import * as ReaderRpc from "./ReaderRpcHandlers.ts";
+import * as ProjectionService from "./ProjectionService.ts";
 import * as ReaderService from "./ReaderService.ts";
 import { extractMarkdownCodeRefLinks, resolveMessageCodeRefs } from "./RefResolver.ts";
 import * as RefResolverReactor from "./RefResolverReactor.ts";
@@ -84,6 +87,11 @@ const commitAll = Effect.fn("ReaderServiceTest.commitAll")(function* (
   return yield* runGit(cwd, ["rev-parse", "HEAD"]);
 });
 
+const projectionFor = (root: string) =>
+  ProjectionService.make(
+    () => Effect.succeed(root),
+    () => Effect.die("Unsolicited model invocation"),
+  );
 function makeTestLayer(input: {
   readonly workspaceRoot: string;
   readonly projectId?: ProjectId;
@@ -158,6 +166,83 @@ function makeTestLayer(input: {
   const reactorLayer = RefResolverReactor.layer.pipe(Layer.provideMerge(readerServiceLayer));
   return reactorLayer.pipe(Layer.provideMerge(NodeServices.layer));
 }
+
+describe("ProjectionService", () => {
+  it.live("flags a forbidden dependency and an invariant touch on independent PR heads", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "reader-projection-" }),
+      );
+      const projectId = ProjectId.make("project:projection");
+      const write = (file: string, source: string) =>
+        fs.writeFileString(path.join(root, file), source + "\n");
+      yield* initGitRepo(root);
+      for (const dir of ["ui", "api", ".reader/structure", ".reader/intent"]) {
+        yield* fs.makeDirectory(path.join(root, dir), { recursive: true });
+      }
+      yield* write(
+        ".reader/structure/architecture.yaml",
+        `modules:
+  - {id: ui, paths: ["ui/**"]}
+  - {id: api, paths: ["api/**"]}
+rules: [{forbid: "ui -> api"}]`,
+      );
+      yield* write(
+        ".reader/intent/invariants.yaml",
+        `- id: invariant.owner
+  title: Single owner
+  anchors: [{type: code, path: api/owner.ts}]`,
+      );
+      yield* write("api/owner.ts", "export const owner = 1;");
+      yield* write("ui/start.ts", "export const version = 1;");
+      const base = yield* commitAll(root, "base");
+      yield* runGit(root, ["switch", "-c", "forbidden"]);
+      yield* write("ui/start.ts", 'import { owner } from "../api/owner";');
+      const forbidden = yield* commitAll(root, "add forbidden import");
+      yield* runGit(root, ["switch", "-c", "touch", base]);
+      yield* write("api/owner.ts", "export const owner = 2;");
+      const head = yield* commitAll(root, "change owner");
+      yield* write("api/owner.ts", "export const owner = 3;");
+      const service = yield* projectionFor(root);
+      const violation = yield* service.get({
+        projectId,
+        base,
+        head: "forbidden",
+        mergeBase: true,
+      });
+      assert.strictEqual(violation.head, forbidden);
+      assert.strictEqual(violation.added.length, 1);
+      assert.isTrue(!!violation.added[0]?.violatedRule);
+      assert.deepStrictEqual(violation.added[0]?.paths, ["ui/start.ts"]);
+      assert.isEmpty(violation.invariants);
+      assert.strictEqual(yield* service.risk({ projectId, base, head: forbidden }), "high");
+      const touch = yield* service.get({ projectId, base: "", head, ranking: false });
+      assert.strictEqual(touch.base, base);
+      assert.isEmpty(touch.added);
+      assert.deepStrictEqual(touch.invariants, [
+        { id: "invariant.owner", title: "Single owner", paths: ["api/owner.ts"] },
+      ]);
+      assert.isNull(touch.level);
+      assert.isNull(touch.files[0]?.score);
+      const patch = yield* service.diff({ projectId, base, head, path: "api/owner.ts" });
+      assert.include(patch, "+export const owner = 2;");
+      assert.notInclude(patch, "owner = 3");
+      assert.strictEqual(
+        (yield* service.diff({ projectId, base, head, path: "../escape" }).pipe(Effect.flip)).code,
+        "invalid_path",
+      );
+      assert.strictEqual(
+        (yield* service.get({ projectId, base, head: "--help" }).pipe(Effect.flip)).code,
+        "invalid_revision",
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+    ),
+  );
+});
 
 describe("extractMarkdownCodeRefLinks", () => {
   it("extracts markdown, inline code, #L, and file:// links in exact order while skipping fences and traversal", () => {
@@ -698,7 +783,10 @@ describe("RefResolver & ReaderService", () => {
 
       const threadId = ThreadId.make("thread:rpc-auth");
       const baseLayer = makeTestLayer({ workspaceRoot: repoDir, threadId });
-      const handlerLayer = ReaderRpc.layerReaderRpcHandlers.pipe(Layer.provide(baseLayer));
+      const handlerLayer = ReaderRpc.layerReaderRpcHandlers.pipe(
+        Layer.provide(Layer.effect(ProjectionService.ProjectionService, projectionFor(repoDir))),
+        Layer.provide(baseLayer),
+      );
 
       const unauthorizedLayer = Layer.mergeAll(
         handlerLayer,
@@ -707,6 +795,21 @@ describe("RefResolver & ReaderService", () => {
       );
       yield* Effect.gen(function* () {
         const unauthorizedClient = yield* RpcTest.makeClient(ReaderRpc.ReaderServerRpcGroup);
+        const projectId = ProjectId.make("project:rpc-auth");
+        const pinned = { projectId, base: "a".repeat(40), head: "b".repeat(40) };
+        const projection = yield* unauthorizedClient[READER_WS_METHODS.getProjection](pinned).pipe(
+          Effect.flip,
+        );
+        assert.strictEqual(projection._tag, "EnvironmentAuthorizationError");
+        if (projection._tag === "EnvironmentAuthorizationError")
+          assert.strictEqual(projection.requiredPermission, AuthFilesystemReadScope);
+        const narration = yield* unauthorizedClient[READER_WS_METHODS.narrateProjection]({
+          ...pinned,
+          description: "",
+        }).pipe(Effect.flip);
+        assert.strictEqual(narration._tag, "EnvironmentAuthorizationError");
+        if (narration._tag === "EnvironmentAuthorizationError")
+          assert.strictEqual(narration.requiredPermission, AuthOrchestrationOperateScope);
         const denied = yield* unauthorizedClient[READER_WS_METHODS.getCodeRefs]({ threadId }).pipe(
           Effect.flip,
         );
