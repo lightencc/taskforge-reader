@@ -12,10 +12,7 @@ export type CodeRefAskHandler = (
   target: ComposerThreadTarget,
 ) => void;
 
-export function defaultCodeRefAskHandler(
-  record: UnknownContextRecord,
-  target: ComposerThreadTarget,
-) {
+function defaultCodeRefAskHandler(record: UnknownContextRecord, target: ComposerThreadTarget) {
   const payload = parseReaderCodeRefPayload(record.payload);
   if (payload) {
     attachReaderCodeRefToComposer(target, payload);

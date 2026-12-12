@@ -49,18 +49,18 @@ const STATUS_META = {
   }
 >;
 
-export function formatCodeRefRangeLabel(startLine: number, endLine?: number): string {
+function formatCodeRefRangeLabel(startLine: number, endLine?: number): string {
   return endLine !== undefined && endLine !== startLine
     ? `L${startLine}–${endLine}`
     : `L${startLine}`;
 }
 
-export function formatCodeRefChipLabel(path: string, startLine: number, endLine?: number): string {
+function formatCodeRefChipLabel(path: string, startLine: number, endLine?: number): string {
   const basename = path.split(/[/\\]/).at(-1) || path;
   return `${basename}:${formatCodeRefRangeLabel(startLine, endLine)}`;
 }
 
-export function formatCodeRefRevLabel(rev: ReaderCodeRef["rev"] | null | undefined): string | null {
+function formatCodeRefRevLabel(rev: ReaderCodeRef["rev"] | null | undefined): string | null {
   if (!rev) return null;
   const commit = rev.commit ? rev.commit.slice(0, 7) : null;
   if (commit) {
@@ -69,7 +69,7 @@ export function formatCodeRefRevLabel(rev: ReaderCodeRef["rev"] | null | undefin
   return rev.dirtyHash ? "dirty" : null;
 }
 
-export function formatCodeRefSnippetPreview(snippet: string | null | undefined): string | null {
+function formatCodeRefSnippetPreview(snippet: string | null | undefined): string | null {
   if (!snippet) return null;
   const trimmed = snippet.trimEnd();
   if (trimmed.length === 0) return null;

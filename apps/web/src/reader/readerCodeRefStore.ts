@@ -61,7 +61,7 @@ interface ReaderCodeRefStoreState {
   readonly reset: () => void;
 }
 
-export function normalizeCodeRefPath(path: string): string {
+function normalizeCodeRefPath(path: string): string {
   return path.replaceAll("\\", "/").replace(/^(?:\.\/)+/, "");
 }
 
@@ -69,7 +69,7 @@ export function codeRefMessageLinkKey(messageId: MessageId, linkIndex: number): 
   return `${messageId}\u0000${linkIndex}`;
 }
 
-export function codeRefPathRangeKey(path: string, startLine: number, endLine: number): string {
+function codeRefPathRangeKey(path: string, startLine: number, endLine: number): string {
   return `${normalizeCodeRefPath(path)}\u0000${startLine}\u0000${endLine}`;
 }
 
