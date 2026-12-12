@@ -1,10 +1,12 @@
 import { use } from "react";
+import { readingKey, useReaderLayout } from "../useReaderLayout";
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
 import { useReaderCommands } from "../useReaderCommands";
 import { saveReaderCard, useReaderCards } from "../cardEvents";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
-  ReaderContentRef,
+  type ReaderContentRef,
+  ReaderReading as Reading,
   ReaderCard,
   type ProjectId,
   type ScopedThreadRef,
@@ -19,22 +21,10 @@ export type { ReaderCard } from "@t3tools/contracts";
 const Cards = Schema.Array(ReaderCard);
 const empty: readonly ReaderCard[] = [];
 
-const Reading = Schema.NullOr(
-  Schema.Struct({
-    cardId: Schema.String,
-    stack: Schema.NonEmptyArray(ReaderContentRef),
-    index: Schema.Number,
-    offsetWithinRow: Schema.optionalKey(Schema.Number),
-  }),
-);
 export type Reading = NonNullable<typeof Reading.Type>;
 
 function cardsKey(threadKey: string) {
   return `reader.cards.v1:${threadKey}`;
-}
-
-function readingKey(threadKey: string) {
-  return `reader.reading.v1:${threadKey}`;
 }
 
 export function useReaderChat(
@@ -45,6 +35,7 @@ export function useReaderChat(
 ) {
   const background = use(BackgroundThreadContext);
   const live = background || typeof draftTarget === "string" ? null : threadRef;
+  useReaderLayout(live);
   useReaderCommands(live);
   useReaderCards(live, restoreCards);
   const [cards] = useLocalStorage(

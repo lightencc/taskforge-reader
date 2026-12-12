@@ -1,4 +1,5 @@
 import {
+  type ReaderLayout,
   type ReaderCard,
   type ReaderContentRef,
   type ReaderOpenLocation,
@@ -31,6 +32,44 @@ export const make = Effect.fn("ReaderEvents.make")(function* (
   }>();
   const commands = yield* PubSub.unbounded<{ threadId: ThreadId; command: ReaderUiCommand }>();
   const viewers = new Map<ThreadId, number>();
+
+  const getLayout = Effect.fn("ReaderService.getLayout")(function* (
+    threadId: ThreadId,
+    clientId: string,
+  ) {
+    return yield* db.getLayout(threadId, clientId).pipe(
+      Effect.tapError((cause) => Effect.logWarning("Reader layout storage failed", { cause })),
+      Effect.mapError(
+        () =>
+          new ReaderRpcError({
+            code: "storage_error",
+            message: "Could not read the reading layout.",
+          }),
+      ),
+    );
+  });
+  const saveLayout = Effect.fn("ReaderService.saveLayout")(function* (
+    threadId: ThreadId,
+    clientId: string,
+    layout: ReaderLayout,
+  ) {
+    if (!(yield* resolveThreadWorkspaceRoot(threadId))) {
+      return yield* new ReaderRpcError({
+        code: "workspace_not_found",
+        message: "No workspace found for this conversation.",
+      });
+    }
+    yield* db.saveLayout(threadId, clientId, layout).pipe(
+      Effect.tapError((cause) => Effect.logWarning("Reader layout storage failed", { cause })),
+      Effect.mapError(
+        () =>
+          new ReaderRpcError({
+            code: "storage_error",
+            message: "Could not save the reading layout.",
+          }),
+      ),
+    );
+  });
 
   const listCards = Effect.fn("ReaderService.listCards")(function* (threadId: ThreadId) {
     return yield* db.listCards(threadId).pipe(
@@ -147,5 +186,14 @@ export const make = Effect.fn("ReaderEvents.make")(function* (
     return { requestId, delivered };
   });
 
-  return { listCards, saveCard, showCard, subscribeCards, subscribeUiCommands, openLocation };
+  return {
+    getLayout,
+    saveLayout,
+    listCards,
+    saveCard,
+    showCard,
+    subscribeCards,
+    subscribeUiCommands,
+    openLocation,
+  };
 });

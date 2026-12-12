@@ -1,4 +1,4 @@
-import { MessageId, ReaderCard, ThreadId } from "@t3tools/contracts";
+import { MessageId, ReaderCard, ReaderLayout, ThreadId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -63,6 +63,15 @@ interface ReaderCodeRefRow {
 export class ReaderDatabase extends Context.Service<
   ReaderDatabase,
   {
+    readonly saveLayout: (
+      threadId: ThreadId,
+      clientId: string,
+      layout: ReaderLayout,
+    ) => Effect.Effect<void, ReaderDatabaseError>;
+    readonly getLayout: (
+      threadId: ThreadId,
+      clientId: string,
+    ) => Effect.Effect<ReaderLayout | null, ReaderDatabaseError>;
     readonly saveCard: (
       threadId: ThreadId,
       card: ReaderCard,
@@ -129,6 +138,14 @@ const makeForFilename = Effect.fn("ReaderDatabase.makeForFilename")(function* (f
       yield* sql`PRAGMA synchronous = NORMAL;`;
     }
     yield* sql`
+      CREATE TABLE IF NOT EXISTS reader_layouts (
+        thread_id TEXT NOT NULL,
+        client_id TEXT NOT NULL,
+        record TEXT NOT NULL,
+        PRIMARY KEY (thread_id, client_id)
+      );
+    `;
+    yield* sql`
       CREATE TABLE IF NOT EXISTS reader_cards (
         thread_id TEXT NOT NULL,
         card_id TEXT NOT NULL,
@@ -161,6 +178,26 @@ const makeForFilename = Effect.fn("ReaderDatabase.makeForFilename")(function* (f
         ON reader_code_refs (thread_id);
     `;
   }).pipe(Effect.mapError((cause) => new ReaderDatabaseError({ operation: "init", cause })));
+
+  const layoutJson = Schema.fromJsonString(ReaderLayout);
+  const saveLayout = Effect.fn("ReaderDatabase.saveLayout")(
+    function* (threadId: ThreadId, clientId: string, layout: ReaderLayout) {
+      const record = yield* Schema.encodeEffect(layoutJson)(layout);
+      yield* sql`INSERT INTO reader_layouts(thread_id,client_id,record)
+    VALUES (${threadId},${clientId},${record})
+    ON CONFLICT(thread_id,client_id) DO UPDATE SET record=excluded.record`;
+    },
+    Effect.mapError((cause) => new ReaderDatabaseError({ operation: "upsert", cause })),
+  );
+  const getLayout = Effect.fn("ReaderDatabase.getLayout")(
+    function* (threadId: ThreadId, clientId: string) {
+      const [row] = yield* sql<{
+        record: string;
+      }>`SELECT record FROM reader_layouts WHERE thread_id=${threadId} AND client_id=${clientId}`;
+      return row ? yield* Schema.decodeEffect(layoutJson)(row.record) : null;
+    },
+    Effect.mapError((cause) => new ReaderDatabaseError({ operation: "list", cause })),
+  );
 
   const cardJson = Schema.fromJsonString(ReaderCard);
   const encodeCard = Schema.encodeEffect(cardJson);
@@ -285,8 +322,10 @@ const makeForFilename = Effect.fn("ReaderDatabase.makeForFilename")(function* (f
       .withTransaction(
         Effect.gen(function* () {
           yield* sql`DELETE FROM reader_code_refs WHERE thread_id = ${threadId};`;
-          if (reason === "thread.deleted")
+          if (reason === "thread.deleted") {
+            yield* sql`DELETE FROM reader_layouts WHERE thread_id = ${threadId};`;
             yield* sql`DELETE FROM reader_cards WHERE thread_id = ${threadId};`;
+          }
         }),
       )
       .pipe(Effect.mapError((cause) => new ReaderDatabaseError({ operation: "delete", cause })));
@@ -299,6 +338,8 @@ const makeForFilename = Effect.fn("ReaderDatabase.makeForFilename")(function* (f
     Effect.mapError((cause) => new ReaderDatabaseError({ operation: "init", cause })),
   );
   return ReaderDatabase.of({
+    saveLayout,
+    getLayout,
     saveCard,
     listCards,
     stateDir: filename === ":memory:" ? undefined : path.dirname(filename),
