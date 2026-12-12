@@ -186,3 +186,5 @@ export const ReaderRpcGroup = RpcGroup.make(
   WsReaderCheckAnchorsRpc,
   WsReaderSubscribeCodeRefsRpc,
 );
+
+export * from "./readerContent.ts";
