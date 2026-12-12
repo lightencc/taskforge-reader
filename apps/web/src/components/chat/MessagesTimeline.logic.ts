@@ -567,6 +567,7 @@ function timelineEntryHistoryOrdinal(entry: TimelineEntry | undefined): number |
 }
 
 type MessagesTimelineRowContent =
+  | import("~/reader/cards/readerRows").ReaderCardRow // reader-seam: S12
   | {
       kind: "worktree-setup";
       id: string;
@@ -3047,6 +3048,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
   if (a.kind !== b.kind || a.id !== b.id || a.continuesWorkLog !== b.continuesWorkLog) return false;
 
   switch (a.kind) {
+    case "reader-card":
+      return b.kind === "reader-card" && a.workspace === b.workspace && a.card === b.card;
     case "working":
       return (
         a.createdAt === (b as typeof a).createdAt && a.compacting === (b as typeof a).compacting
