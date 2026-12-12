@@ -1,4 +1,8 @@
 import { git, readSource } from "./git.ts";
+export function sourceComplexity(source: string) {
+  const lines = source.split(/\r?\n/);
+  return lines.length + lines.reduce((max, l) => Math.max(max, l.match(/^[ \t]*/)![0].length), 0);
+}
 export function analyzeHotspots(
   root: string,
   paths: readonly string[],
@@ -46,9 +50,7 @@ export function analyzeHotspots(
   }
   for (const [path, n] of frequency) {
     try {
-      const lines = readSource(root, path).split(/\r?\n/);
-      const complexity =
-        lines.length + lines.reduce((max, l) => Math.max(max, l.match(/^[ \t]*/)![0].length), 0);
+      const complexity = sourceComplexity(readSource(root, path));
       hotspots.push({ path, frequency: n, complexity, score: n * complexity });
     } catch (error) {
       warnings.push(path + ": " + String(error));

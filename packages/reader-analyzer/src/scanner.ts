@@ -41,6 +41,12 @@ function ignored(path: string, pattern: string) {
     );
   });
 }
+export function ignoredByReader(path: string, patterns: readonly string[]) {
+  let skip = false;
+  for (const pattern of patterns)
+    if (ignored(path, pattern.replace(/^!/, ""))) skip = !pattern.startsWith("!");
+  return skip;
+}
 export function scanRepository(
   root: string,
   patterns: readonly string[] = [],
@@ -62,10 +68,7 @@ export function scanRepository(
       /(^|\/)(?:\.git|node_modules|target|dist)(\/|$)|^\.reader\/\.cache\//.test(path)
     )
       return [];
-    let skip = false;
-    for (const pattern of patterns)
-      if (ignored(path, pattern.replace(/^!/, ""))) skip = !pattern.startsWith("!");
-    if (skip) return [];
+    if (ignoredByReader(path, patterns)) return [];
     try {
       sourcePath(root, path);
       return [{ path, language: detectLanguage(path) }];
