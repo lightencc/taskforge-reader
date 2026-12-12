@@ -1,9 +1,17 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type {
+  ReaderResolveCodeRefInput,
+  ReaderResolveCodeRefResult,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { VirtualizedFile, type SelectedLineRange } from "@pierre/diffs";
 import { File, Virtualizer } from "@pierre/diffs/react";
 import { msg, useMessages, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
-import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";
+import {
+  getProjectFileQueryAtom,
+  useProjectFileQuery,
+} from "~/components/files/projectFilesQueryState";
 import { resolveCenteredFileLineScrollTop } from "~/components/files/fileLineReveal";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -11,13 +19,22 @@ import type { ComposerThreadTarget } from "~/composerDraftStore";
 import { useTheme } from "~/hooks/useTheme";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { CodeRefSelectionPopover } from "./CodeRefSelectionPopover";
 import type { CodeRefAskHandler } from "./codeRefAskHandler";
+import { resolveCodeRefViaRpc } from "./readerCodeRefStore";
 import type { ReaderSurface } from "./readerSurface";
 
 export interface CodeRefResolution extends Pick<
   ReaderSurface,
-  "startLine" | "endLine" | "path" | "status" | "commitUnreachable" | "relocationReason"
+  | "startLine"
+  | "endLine"
+  | "path"
+  | "status"
+  | "commitUnreachable"
+  | "relocationReason"
+  | "snippet"
+  | "sym"
 > {
   contents?: string;
   truncated?: boolean;
@@ -28,8 +45,99 @@ export interface CodeRefPanelProps {
   threadRef: ScopedThreadRef;
   workspaceRoot?: string | undefined;
   draftTarget?: ComposerThreadTarget;
-  loadCodeRef?: (surface: ReaderSurface, threadRef: ScopedThreadRef) => Promise<CodeRefResolution>;
+  loadCodeRef?: (
+    surface: ReaderSurface,
+    threadRef: ScopedThreadRef,
+    workspaceRoot?: string,
+  ) => Promise<CodeRefResolution>;
   onAskSelection?: CodeRefAskHandler;
+}
+
+function resolutionFromRpcResult(
+  result: ReaderResolveCodeRefResult,
+  surface: ReaderSurface,
+): CodeRefResolution {
+  const { codeRef, fileContent, oldSnippet } = result;
+  const resolvedStart = codeRef.resolvedRange?.[0] ?? codeRef.startLine;
+  const resolvedEnd = codeRef.resolvedRange?.[1] ?? codeRef.endLine;
+  const resolvedSnippet =
+    oldSnippet ?? (codeRef.snippet.length > 0 ? codeRef.snippet : (surface.snippet ?? undefined));
+  return {
+    path: codeRef.resolvedPath ?? codeRef.path,
+    startLine: resolvedStart,
+    endLine: resolvedEnd,
+    status: codeRef.status,
+    ...(codeRef.reason !== undefined ? { relocationReason: codeRef.reason } : {}),
+    ...(codeRef.commitUnreachable !== undefined
+      ? { commitUnreachable: codeRef.commitUnreachable }
+      : {}),
+    ...(codeRef.sym !== undefined ? { sym: codeRef.sym } : {}),
+    ...(resolvedSnippet !== undefined ? { snippet: resolvedSnippet } : {}),
+    ...(fileContent !== null ? { contents: fileContent } : {}),
+  };
+}
+
+export async function resolveReaderCodeRef(
+  surface: ReaderSurface,
+  threadRef: ScopedThreadRef,
+  workspaceRoot?: string,
+): Promise<CodeRefResolution> {
+  if (!surface.path) {
+    throw new Error("File path unavailable.");
+  }
+  const input: ReaderResolveCodeRefInput = {
+    threadId: threadRef.threadId,
+    ...(workspaceRoot ? { cwd: workspaceRoot } : {}),
+    path: surface.path,
+    startLine: surface.startLine ?? 1,
+    ...(surface.endLine !== undefined ? { endLine: surface.endLine } : {}),
+    ...(surface.rev ? { rev: surface.rev } : {}),
+    ...(surface.snippetHash ? { snippetHash: surface.snippetHash } : {}),
+    ...(surface.snippet ? { snippet: surface.snippet } : {}),
+    ...(surface.sym ? { sym: surface.sym } : {}),
+  };
+
+  let rpcResult: ReaderResolveCodeRefResult | null = null;
+  let rpcError: unknown;
+  try {
+    rpcResult = await resolveCodeRefViaRpc(threadRef.environmentId, input);
+  } catch (error) {
+    rpcError = error;
+  }
+
+  if (
+    rpcResult !== null &&
+    (rpcResult.fileContent !== null || rpcResult.codeRef.status === "lost")
+  ) {
+    return resolutionFromRpcResult(rpcResult, surface);
+  }
+
+  if (workspaceRoot) {
+    const fallback = await executeAtomQuery(
+      appAtomRegistry,
+      getProjectFileQueryAtom(threadRef.environmentId, workspaceRoot, surface.path),
+      { reportFailure: false },
+    );
+    if (fallback._tag === "Success" && fallback.value.exists !== false) {
+      const base = rpcResult !== null ? resolutionFromRpcResult(rpcResult, surface) : {};
+      return {
+        ...base,
+        contents: fallback.value.contents,
+        truncated: fallback.value.truncated,
+      };
+    }
+    if (rpcResult !== null) {
+      return resolutionFromRpcResult(rpcResult, surface);
+    }
+    if (fallback._tag === "Failure") {
+      throw squashAtomCommandFailure(fallback);
+    }
+  }
+
+  if (rpcResult !== null) {
+    return resolutionFromRpcResult(rpcResult, surface);
+  }
+  throw rpcError instanceof Error ? rpcError : new Error(String(rpcError));
 }
 
 export function CodeRefPanel(props: CodeRefPanelProps) {
@@ -63,7 +171,7 @@ function WorkspaceCodeRef(props: CodeRefPanelProps) {
 function ResolvedCodeRef(
   props: CodeRefPanelProps & Required<Pick<CodeRefPanelProps, "loadCodeRef">>,
 ) {
-  const { surface, threadRef, loadCodeRef } = props;
+  const { surface, threadRef, workspaceRoot, loadCodeRef } = props;
   const [loaded, setLoaded] = useState<{
     surface: ReaderSurface;
     result?: CodeRefResolution;
@@ -72,7 +180,7 @@ function ResolvedCodeRef(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- load the resolved anchor and discard replies after navigation
   useEffect(() => {
     let active = true;
-    void loadCodeRef(surface, threadRef).then(
+    void loadCodeRef(surface, threadRef, workspaceRoot).then(
       (result) => {
         if (active) setLoaded({ surface, result });
       },
@@ -84,7 +192,7 @@ function ResolvedCodeRef(
     return () => {
       active = false;
     };
-  }, [surface, threadRef, loadCodeRef]);
+  }, [surface, threadRef, workspaceRoot, loadCodeRef]);
   return (
     <CodeRefView
       {...props}
