@@ -61,6 +61,7 @@ import {
   isModelSelectionProviderEnabled,
 } from "@t3tools/shared/serverSettings";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
+import { readOfficialAntigravityEnabledFallback } from "./reader/officialCredentials.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
@@ -943,7 +944,7 @@ function foldLegacyProjectSettings(
 }
 
 const make = Effect.gen(function* () {
-  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const { settingsPath, stateDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
@@ -1203,7 +1204,30 @@ const make = Effect.gen(function* () {
         yield* secretStore.remove(move.from).pipe(Effect.ignore);
       }
     }
-    return { settings: migrated, parseFailure };
+    const officialAntigravityEnabled = yield* readOfficialAntigravityEnabledFallback(stateDir).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, pathService),
+    );
+    const antigravityInstanceId = ProviderInstanceId.make("antigravity");
+    const existingAntigravity = migrated.providerInstances[antigravityInstanceId];
+    const effective =
+      Option.isSome(officialAntigravityEnabled) &&
+      officialAntigravityEnabled.value &&
+      existingAntigravity?.enabled === undefined
+        ? {
+            ...migrated,
+            providerInstances: {
+              ...migrated.providerInstances,
+              [antigravityInstanceId]: {
+                driver: ProviderDriverKind.make("antigravity"),
+                config: {},
+                ...existingAntigravity,
+                enabled: true,
+              } satisfies ProviderInstanceConfig,
+            },
+          }
+        : migrated;
+    return { settings: effective, parseFailure };
   });
 
   const settingsCache = yield* Cache.makeWith((_key: typeof cacheKey) => loadSettingsFromDisk, {
