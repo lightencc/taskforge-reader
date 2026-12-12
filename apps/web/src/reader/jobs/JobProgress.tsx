@@ -299,7 +299,7 @@ export function JobProgressView({
                       ) : running ? (
                         <LiveDuration startedAt={stage.startedAt} />
                       ) : null)}
-                    {m(statuses[status])}
+                    <span>{m(statuses[status])}</span>
                   </span>
                 </li>
               );

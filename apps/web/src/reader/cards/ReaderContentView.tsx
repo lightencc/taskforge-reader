@@ -36,7 +36,7 @@ export function useReaderLabel(content: ReaderContentRef) {
           : `${content.base} … ${content.head}`,
       };
     case "job":
-      return { typeLabel: gt`Generation progress`, title: content.jobId };
+      return { typeLabel: gt`Generation progress`, title: gt`Wiki generation` };
     case "review":
       return { typeLabel: gt`Wiki`, title: gt`Review queue` };
     case "notes":

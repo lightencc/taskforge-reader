@@ -277,9 +277,7 @@ function Breadcrumb({
     ? noteSource(note.anchor)
     : (content.kind === "wiki-page" || content.kind === "diagram") && data
       ? (findNode(data, content.nodeId)?.title ?? fallback)
-      : content.kind === "job"
-        ? gt`Wiki generation`
-        : fallback;
+      : fallback;
   const openPanel = () =>
     note
       ? openNoteTab(workspace.threadRef, note.id, title)

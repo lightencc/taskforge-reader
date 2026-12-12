@@ -37,7 +37,7 @@ export function useReaderCommands(threadRef: ScopedThreadRef | null) {
       disconnect = appAtomRegistry.subscribe(
         commands({ environmentId, input: { threadId } }),
         (result) => {
-          if (!AsyncResult.isSuccess(result) || result.waiting || document.hidden) return;
+          if (!AsyncResult.isSuccess(result) || document.hidden) return;
           const { requestId, path, startLine, endLine } = result.value;
           if (requestId === lastRequestId) return;
           lastRequestId = requestId;

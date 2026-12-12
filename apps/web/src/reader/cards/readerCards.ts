@@ -91,7 +91,7 @@ function restoreCards(
     (cards) => {
       const byId = new Map(cards.map((c) => [c.cardId, c]));
       for (const card of incoming) byId.set(card.cardId, card);
-      return Array.from(byId.values());
+      return byId.size === cards.length ? cards : Array.from(byId.values());
     },
     empty,
     Cards,

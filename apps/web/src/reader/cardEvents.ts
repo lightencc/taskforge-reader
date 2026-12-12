@@ -47,7 +47,7 @@ export function useReaderCards(
     return appAtomRegistry.subscribe(
       cards({ environmentId, input: { threadId } }),
       (result) => {
-        if (!AsyncResult.isSuccess(result) || result.waiting) return;
+        if (!AsyncResult.isSuccess(result)) return;
         restore(
           { environmentId, threadId },
           result.value.cards,

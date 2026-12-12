@@ -27,7 +27,7 @@ function ReaderCardPreview({ workspace, content, open }: ReaderContentProps) {
         content.kind === "pr-report"
           ? gt`Compare ${{ base: content.base }} with ${{ head: content.head }}.`
           : content.kind === "job"
-            ? gt`Wiki generation`
+            ? workspace.workspaceRoot.split(/[\\/]/).at(-1) || workspace.workspaceRoot
             : content.kind === "path"
               ? gt`Reading path`
               : gt`Guided tour`
