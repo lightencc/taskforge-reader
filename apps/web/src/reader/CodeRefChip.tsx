@@ -103,6 +103,8 @@ export function openCodeRefInRightPanel(
       ...(codeRef.sym !== undefined ? { sym: codeRef.sym } : {}),
       snippetHash: codeRef.snippetHash,
       snippet: codeRef.snippet,
+      ...(codeRef.contextBefore !== undefined ? { contextBefore: codeRef.contextBefore } : {}),
+      ...(codeRef.contextAfter !== undefined ? { contextAfter: codeRef.contextAfter } : {}),
       ...(codeRef.nodeId !== undefined ? { nodeId: codeRef.nodeId } : {}),
       ...(codeRef.reason !== undefined ? { relocationReason: codeRef.reason } : {}),
       ...(codeRef.commitUnreachable !== undefined

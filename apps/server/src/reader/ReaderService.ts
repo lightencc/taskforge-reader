@@ -340,9 +340,11 @@ const make = Effect.gen(function* () {
           );
         } else {
           effectiveSnippet = extracted.snippet;
-          effectiveSnippetHash = computeSnippetHash(
-            normalizeSnippet(extracted.snippet, params.relPath),
-          );
+          const fullSnippet = currentContent
+            .split(/\r\n?|\n/)
+            .slice(params.startLine - 1, params.endLine)
+            .join("\n");
+          effectiveSnippetHash = computeSnippetHash(normalizeSnippet(fullSnippet, params.relPath));
           if (effectiveContextBefore === null && extracted.contextBefore.length > 0) {
             effectiveContextBefore = extracted.contextBefore;
           }

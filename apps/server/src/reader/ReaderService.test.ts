@@ -170,6 +170,7 @@ describe("extractMarkdownCodeRefLinks", () => {
       "// `src/ignored.ts:1-2` and [nope](src/ignored.ts:3)",
       "```",
       "Finally `src/e.ts:7`.",
+      "And label ranges [`ws.ts:1226-1233`](apps/server/src/ws.ts) and [L10–20](src/f.ts).",
     ].join("\n");
 
     const links = extractMarkdownCodeRefLinks(markdown, cwd, cwd);
@@ -179,6 +180,8 @@ describe("extractMarkdownCodeRefLinks", () => {
       { linkIndex: 2, path: "src/c.ts", startLine: 3, endLine: 3 },
       { linkIndex: 3, path: "src/d.ts", startLine: 2, endLine: 4 },
       { linkIndex: 4, path: "src/e.ts", startLine: 7, endLine: 7 },
+      { linkIndex: 5, path: "apps/server/src/ws.ts", startLine: 1226, endLine: 1233 },
+      { linkIndex: 6, path: "src/f.ts", startLine: 10, endLine: 20 },
     ]);
   });
 });
@@ -736,5 +739,43 @@ describe("RefResolver & ReaderService", () => {
         assert.strictEqual(snapshots[0]!.sequence, 0);
       }).pipe(Effect.scoped, Effect.provide(authorizedLayer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "hashes full untruncated range for spans longer than the 4000-char display snippet",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const repoDir = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-reader-long-" }),
+        );
+        const longLines = Array.from(
+          { length: 140 },
+          (_, i) => `export const lineValue${i + 1} = "payload_${String(i + 1).padStart(4, "0")}";`,
+        );
+        yield* fs.writeFileString(path.join(repoDir, "long.ts"), `${longLines.join("\n")}\n`);
+
+        const threadId = ThreadId.make("thread:long-span");
+        const messageId = MessageId.make("msg:long-span");
+        const layer = makeTestLayer({ workspaceRoot: repoDir, threadId });
+
+        yield* Effect.gen(function* () {
+          const stored = yield* resolveMessageCodeRefs({
+            threadId,
+            messageId,
+            markdown: "See [long span](long.ts:1-140).",
+            cwd: repoDir,
+          });
+          assert.strictEqual(stored.length, 1);
+          assert.strictEqual(stored[0]!.snippet.length, 4000);
+
+          const service = yield* ReaderService.ReaderService;
+          const listed = yield* service.getCodeRefs({ threadId });
+          assert.strictEqual(listed.codeRefs.length, 1);
+          assert.strictEqual(listed.codeRefs[0]!.status, "exact");
+          assert.deepStrictEqual(listed.codeRefs[0]!.resolvedRange, [1, 140]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

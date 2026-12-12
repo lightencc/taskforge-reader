@@ -272,6 +272,8 @@ describe("CodeRefChip", () => {
       startLine: 2,
       endLine: 4,
       rev: { commit: "abcdef1234567890", dirtyHash: "dirty99" },
+      contextBefore: "const a = 0;",
+      contextAfter: "const e = 4;",
       sym: "create",
       nodeId: "create-node",
     };
@@ -304,6 +306,8 @@ describe("CodeRefChip", () => {
         path: "src/create.ts",
         startLine: 2,
         endLine: 4,
+        contextBefore: "const a = 0;",
+        contextAfter: "const e = 4;",
       }),
     );
 

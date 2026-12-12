@@ -12,6 +12,7 @@ import type { MessageId, ThreadId } from "@t3tools/contracts";
 import {
   inlineCodeFilePathCandidate,
   markdownLinkDestinationScanner,
+  parseMarkdownFileLink,
   resolveMarkdownFileLink,
 } from "@t3tools/shared/markdownLinks";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
@@ -110,6 +111,42 @@ function normalizeRelativeWorkspacePath(
   return isPathWithinWorkspace(cwd, normalized) ? normalized : null;
 }
 
+const LABEL_LINE_RANGE_PATTERN = /^L?(\d+)(?:\s*[-–—]\s*L?(\d+))?$/i;
+
+function extractLineRangeFromLabel(
+  label: string,
+  relPath: string,
+): { readonly startLine: number; readonly endLine: number } | null {
+  const trimmed = label
+    .trim()
+    .replace(/^`+([\s\S]*?)`+$/, "$1")
+    .trim();
+  if (trimmed.length === 0 || trimmed.includes("\n")) return null;
+  const direct = LABEL_LINE_RANGE_PATTERN.exec(trimmed);
+  if (direct) {
+    const startLine = Number(direct[1]);
+    const endLine = direct[2] !== undefined ? Number(direct[2]) : startLine;
+    if (Number.isSafeInteger(startLine) && startLine >= 1 && endLine >= startLine) {
+      return { startLine, endLine };
+    }
+    return null;
+  }
+  const normalizedLabel = trimmed.replace(/(?<=[:#L]\d+)\s*[–—]\s*(?=L?\d+)/gi, "-");
+  const parsed = parseMarkdownFileLink(normalizedLabel);
+  if (!parsed || parsed.line === undefined) return null;
+  const parsedPath = parsed.path.replaceAll("\\", "/").replace(/^(?:\.\/)+/, "");
+  const relBase = relPath.split("/").at(-1);
+  const parsedBase = parsedPath.split("/").at(-1);
+  const pathCompatible =
+    relPath === parsedPath ||
+    relPath.endsWith(`/${parsedPath}`) ||
+    (relBase !== undefined && relBase === parsedBase);
+  if (!pathCompatible) return null;
+  const startLine = parsed.line;
+  const endLine = parsed.endLine ?? startLine;
+  return endLine >= startLine ? { startLine, endLine } : null;
+}
+
 export function extractMarkdownCodeRefLinks(
   markdown: string,
   cwd: string,
@@ -119,13 +156,17 @@ export function extractMarkdownCodeRefLinks(
   const scanDestination = markdownLinkDestinationScanner(source);
   const links: ExtractedCodeRefLink[] = [];
 
-  const pushCandidate = (href: string) => {
+  const pushCandidate = (href: string, label?: string) => {
     const resolved = resolveMarkdownFileLink(href, cwd, cwd);
     if (!resolved) return;
     const relPath = normalizeRelativeWorkspacePath(resolved.position.path, cwd, realCwd);
     if (relPath === null) return;
-    const startLine = resolved.position.line ?? 1;
-    const endLine = resolved.position.endLine ?? startLine;
+    const labelRange =
+      resolved.position.line === undefined && label !== undefined
+        ? extractLineRangeFromLabel(label, relPath)
+        : null;
+    const startLine = resolved.position.line ?? labelRange?.startLine ?? 1;
+    const endLine = resolved.position.endLine ?? labelRange?.endLine ?? startLine;
     links.push({
       linkIndex: links.length,
       path: relPath,
@@ -177,7 +218,8 @@ export function extractMarkdownCodeRefLinks(
         const dest = scanDestination(closeBracket + 1);
         if (dest !== null) {
           const href = source.slice(dest.hrefStart, dest.hrefEnd);
-          pushCandidate(href);
+          const label = source.slice(i + 1, closeBracket);
+          pushCandidate(href, label);
           i = dest.end - 1;
           continue;
         }
@@ -300,7 +342,14 @@ export const resolveMessageCodeRefs = Effect.fn("RefResolver.resolveMessageCodeR
 
     const extracted = extractSnippetFromContent(file.content, link.startLine, link.endLine);
     const snippet = extracted?.snippet ?? "";
-    const snippetHash = computeSnippetHash(normalizeSnippet(snippet, link.path));
+    const fullSnippet =
+      extracted === null
+        ? ""
+        : file.content
+            .split(/\r\n?|\n/)
+            .slice(link.startLine - 1, link.endLine)
+            .join("\n");
+    const snippetHash = computeSnippetHash(normalizeSnippet(fullSnippet, link.path));
     let symbols = symbolCache.get(link.path);
     if (symbols === undefined) {
       symbols = extractSymbols(file.content, link.path);

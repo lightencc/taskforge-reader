@@ -13,6 +13,19 @@ it.each([
 );
 it("keeps identifier changes observable", () =>
   expect(normalizeSnippet("newName();", "ts")).not.toBe(normalizeSnippet("oldName();", "ts")));
+it("does not let JS/TS regex literals with backticks or comments leak into subsequent lines", () => {
+  const source = [
+    "const TOKEN_PATTERN =",
+    "  /(^```[\\s\\S]*?^```)|(`([^`\\n]+)`)/gm;",
+    "export function nextLine() {",
+    "  return 1;",
+    "}",
+  ].join("\n");
+  const normalized = normalizeSnippet(source, "src/chatMarkdownCodeRef.tsx");
+  expect(normalized).toContain("export function nextLine()");
+  const divSource = "const x = a / b / c;\nconst y = <div>a</div><div>b</div>;\n";
+  expect(normalizeSnippet(divSource, "src/app.tsx")).toContain("<div>a</div><div>b</div>;");
+});
 it.each([
   ["", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],
   ["abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"],
