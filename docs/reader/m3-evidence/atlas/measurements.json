@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-13",
+  "client": "Local Chromium, 1280x800 CSS pixels, isolated Reader home",
+  "scan": "Three direct local Git snapshot scans each. Counts and timings only. No user filenames or source.",
+  "repositories": [
+    {
+      "commits": 970,
+      "candidates": 1212,
+      "sources": 1196,
+      "modules": 32,
+      "counts": {
+        "document": 58,
+        "config": 3,
+        "decision": 17,
+        "source": 747,
+        "test": 371
+      },
+      "elapsedMs": [365, 258, 209],
+      "bytes": 934560
+    },
+    {
+      "commits": 1929,
+      "candidates": 1117,
+      "sources": 1107,
+      "modules": 26,
+      "counts": {
+        "document": 29,
+        "config": 13,
+        "decision": 15,
+        "source": 634,
+        "test": 416
+      },
+      "elapsedMs": [327, 266, 267],
+      "bytes": 996061
+    }
+  ],
+  "interaction": "Warm cached map ↔ module, repository 1. Click to second requestAnimationFrame, asserted destination on every transition. Excludes initial scan and network.",
+  "samplesMs": [
+    19.7, 22.7, 23.3, 16.5, 16.6, 16.7, 16.6, 16.7, 16.7, 16.7, 26.5, 13.7, 18, 16.7, 16.2, 17.3,
+    16.6, 16.7, 16.6, 16.7, 16.6, 16.5, 16.6, 16.8, 16.5, 16.7, 16.6, 16.8, 16.5, 16.8
+  ],
+  "p95Ms": 23.3,
+  "maxMs": 26.5
+}

@@ -18,6 +18,16 @@ import type { ReaderCardRow } from "./readerRows";
 function ReaderCardPreview({ workspace, content, open }: ReaderContentProps) {
   const gt = useGT();
   const label = useReaderLabel(content);
+  if (content.kind === "atlas")
+    return (
+      <ContentCard
+        {...label}
+        content={content}
+        open={open}
+        summary={workspace.workspaceRoot.split(/[\\/]/).at(-1) ?? ""}
+        preview={content.focus || gt`Explore layers, decisions, history and verification evidence.`}
+      />
+    );
   if (content.kind === "wiki-page" || content.kind === "diagram" || content.kind === "review")
     return <ModelCard workspace={workspace} open={open} content={content} />;
   if (content.kind === "notes")

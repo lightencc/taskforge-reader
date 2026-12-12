@@ -792,6 +792,83 @@ describe("RefResolver & ReaderService", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect(
+    "reads only indexed HEAD files and publishes only explicit, immutable memory revisions",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "reader-atlas-" }),
+        );
+        const input = {
+          workspaceRoot: root,
+          projectId: ProjectId.make("atlas-project"),
+          threadId: ThreadId.make("atlas-thread"),
+        };
+        yield* Effect.gen(function* () {
+          const service = yield* ReaderService.ReaderService;
+          yield* initGitRepo(root);
+          const source = path.join(root, "run.ts");
+          yield* fs.writeFileString(source, "export const revision = 1;");
+          const head = yield* commitAll(root, "initial");
+          yield* fs.writeFileString(source, "export const revision = 2;");
+          const folder = path.join(root, ".taskforge-reader");
+          const snapshot = yield* service.getAtlas(input);
+          assert.strictEqual(snapshot.atlas.head, head);
+          assert.strictEqual(yield* fs.exists(folder), false);
+          assert.strictEqual(
+            yield* service.getAtlasSource({ ...input, head, path: "run.ts" }),
+            "export const revision = 1;",
+          );
+          yield* service.getAtlasSource({ ...input, head, path: "../run.ts" }).pipe(Effect.flip);
+          yield* service
+            .getAtlas({ ...input, projectId: ProjectId.make("another") })
+            .pipe(Effect.flip);
+          const item = {
+            id: "review",
+            head,
+            title: "Read path",
+            body: "A question",
+            kind: "question",
+            createdAt: 1,
+          } as const;
+          yield* service
+            .publishMemory({ ...input, item: { ...item, head: "0".repeat(40) } })
+            .pipe(Effect.flip);
+          const other = path.join(root, "draft");
+          yield* fs.makeDirectory(other);
+          const draft = { projectId: input.projectId, workspaceRoot: other };
+          yield* service.getAtlas(draft).pipe(Effect.flip);
+          yield* service.publishMemory({ ...draft, item }).pipe(Effect.flip);
+          yield* runGit(root, ["worktree", "add", "--detach", other, head]);
+          yield* service.getAtlas({ ...input, workspaceRoot: other }).pipe(Effect.flip);
+          assert.strictEqual((yield* service.getAtlas(draft)).atlas.head, head);
+          yield* service.publishMemory({ ...draft, item });
+          assert.strictEqual(yield* fs.exists(folder), false);
+          assert.deepEqual((yield* service.getAtlas(draft)).shared, [item]);
+          yield* service.publishMemory({ ...input, item });
+          yield* service
+            .publishMemory({ ...input, item: { ...item, body: "overwrite" } })
+            .pipe(Effect.flip);
+          assert.deepEqual((yield* service.getAtlas(input)).shared, [item]);
+          for (let i = 0; i < 4; i++)
+            yield* fs.writeFileString(path.join(folder, "memory", i + ".json"), " ".repeat(500000));
+          yield* service
+            .publishMemory({ ...input, item: { ...item, id: "over-capacity" } })
+            .pipe(Effect.flip);
+          assert.strictEqual(
+            yield* fs.exists(path.join(folder, "memory", "over-capacity.json")),
+            false,
+          );
+          yield* fs.remove(folder, { recursive: true });
+          yield* fs.symlink(root, folder);
+          yield* service.publishMemory({ ...input, item }).pipe(Effect.flip);
+          assert.strictEqual(yield* fs.exists(path.join(root, "memory")), false);
+        }).pipe(Effect.provide(makeTestLayer(input)));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("refreshes only reviewed M1 evidence and refuses stale edits or another project", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

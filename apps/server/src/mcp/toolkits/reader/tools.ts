@@ -5,7 +5,7 @@ import {
   ReaderAnchorStatus,
   ReaderTourInput,
   ReaderTourResult,
-  ReaderContentRef,
+  ReaderAgentContentRef,
   ReaderOpenLocation,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -92,7 +92,10 @@ const openLocation = Tool.make("reader_open_location", {
 const showCard = Tool.make("reader_show_card", {
   ...threadTool,
   description: "Add a Reader reference card to this conversation. Expand only on request.",
-  parameters: Schema.Struct({ content: ReaderContentRef, expand: Schema.optional(Schema.Boolean) }),
+  parameters: Schema.Struct({
+    content: ReaderAgentContentRef,
+    expand: Schema.optional(Schema.Boolean),
+  }),
   success: Schema.Struct({ cardId: Schema.String }),
 })
   .annotate(Tool.Title, "Show reading card")

@@ -31,6 +31,8 @@ export * from "./readerProjection.ts";
 import { ReaderCard, ReaderLayout, ReaderUiCommand } from "./readerContent.ts";
 
 import * as Model from "./readerModel.ts";
+import * as Atlas from "./readerAtlas.ts";
+export * from "./readerAtlas.ts";
 
 export * from "./readerModel.ts";
 
@@ -54,6 +56,9 @@ export const READER_WS_METHODS = {
   saveCard: "reader.saveCard",
   subscribeCards: "reader.subscribeCards",
   subscribeUiCommands: "reader.subscribeUiCommands",
+  getAtlasSource: "reader.getAtlasSource",
+  getAtlas: "reader.getAtlas",
+  publishMemory: "reader.publishMemory",
   getModel: "reader.getModel",
   getModelNode: "reader.getModelNode",
   reviewModelNode: "reader.reviewModelNode",
@@ -291,6 +296,21 @@ export const ReaderRpcGroup = RpcGroup.make(
     error: ReaderRpcFailure,
     stream: true,
   }),
+  Rpc.make(READER_WS_METHODS.getAtlasSource, {
+    payload: Atlas.ReaderAtlasSourceInput,
+    success: Schema.String,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.getAtlas, {
+    payload: Atlas.ReaderAtlasInput,
+    success: Schema.Struct({ atlas: Atlas.ReaderAtlas, shared: Schema.Array(Atlas.ReaderMemory) }),
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.publishMemory, {
+    payload: Atlas.ReaderPublishInput,
+    success: Schema.Void,
+    error: ReaderRpcFailure,
+  }),
   Rpc.make(READER_WS_METHODS.getModel, {
     payload: Model.ReaderModelInput,
     success: Model.ReaderModel,
@@ -371,6 +391,7 @@ export const READER_WRITE_SCOPES = {
   [READER_WS_METHODS.narrateProjection]: AuthOrchestrationOperateScope,
   [READER_WS_METHODS.saveLayout]: AuthOrchestrationOperateScope,
   [READER_WS_METHODS.saveCard]: AuthOrchestrationOperateScope,
+  [READER_WS_METHODS.publishMemory]: AuthFilesystemWriteScope,
   [READER_WS_METHODS.reviewModelNode]: AuthFilesystemWriteScope,
   [READER_WS_METHODS.editPath]: AuthOrchestrationOperateScope,
   [READER_WS_METHODS.saveTour]: AuthFilesystemWriteScope,
