@@ -28,7 +28,7 @@ interface GitCommandResult {
   readonly stdout: string;
 }
 
-const runGit = Effect.fn("readerGit.runGit")(function* (
+export const runGit = Effect.fn("readerGit.runGit")(function* (
   processRunner: ProcessRunner.ProcessRunner["Service"],
   cwd: string,
   args: ReadonlyArray<string>,

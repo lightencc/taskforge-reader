@@ -44,6 +44,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ReaderEvents from "./ReaderEvents.ts";
+import { makeReaderModel, type ReaderModelMethods } from "./ReaderModel.ts";
 import * as ReaderDatabase from "./ReaderDatabase.ts";
 import {
   findRenamedPaths,
@@ -109,26 +110,27 @@ function inferLanguage(filePath: string): string | null {
 
 export class ReaderService extends Context.Service<
   ReaderService,
-  Effect.Success<ReturnType<typeof ReaderEvents.make>> & {
-    readonly getCodeRefs: (
-      input: ReaderGetCodeRefsInput,
-    ) => Effect.Effect<ReaderGetCodeRefsResult, ReaderRpcError>;
-    readonly resolveCodeRef: (
-      input: ReaderResolveCodeRefInput,
-    ) => Effect.Effect<ReaderResolveCodeRefResult, ReaderRpcError>;
-    readonly checkAnchors: (
-      input: ReaderCheckAnchorsInput,
-    ) => Effect.Effect<ReaderCheckAnchorsResult, ReaderRpcError>;
-    readonly subscribeCodeRefs: (input: ReaderSubscribeCodeRefsInput) => Effect.Effect<
-      {
-        readonly latest: ReaderCodeRefsSnapshot;
-        readonly changes: Stream.Stream<ReaderCodeRefsSnapshot>;
-      },
-      ReaderRpcError,
-      Scope.Scope
-    >;
-    readonly publishThreadUpdate: (threadId: ThreadId) => Effect.Effect<void>;
-  }
+  Effect.Success<ReturnType<typeof ReaderEvents.make>> &
+    ReaderModelMethods & {
+      readonly getCodeRefs: (
+        input: ReaderGetCodeRefsInput,
+      ) => Effect.Effect<ReaderGetCodeRefsResult, ReaderRpcError>;
+      readonly resolveCodeRef: (
+        input: ReaderResolveCodeRefInput,
+      ) => Effect.Effect<ReaderResolveCodeRefResult, ReaderRpcError>;
+      readonly checkAnchors: (
+        input: ReaderCheckAnchorsInput,
+      ) => Effect.Effect<ReaderCheckAnchorsResult, ReaderRpcError>;
+      readonly subscribeCodeRefs: (input: ReaderSubscribeCodeRefsInput) => Effect.Effect<
+        {
+          readonly latest: ReaderCodeRefsSnapshot;
+          readonly changes: Stream.Stream<ReaderCodeRefsSnapshot>;
+        },
+        ReaderRpcError,
+        Scope.Scope
+      >;
+      readonly publishThreadUpdate: (threadId: ThreadId) => Effect.Effect<void>;
+    }
 >()("t3/reader/ReaderService") {}
 
 const make = Effect.gen(function* () {
@@ -773,8 +775,10 @@ const make = Effect.gen(function* () {
   });
 
   const events = yield* ReaderEvents.make(resolveThreadWorkspaceRoot, resolveCodeRef);
+  const model = yield* makeReaderModel;
   return ReaderService.of({
     ...events,
+    ...model,
     getCodeRefs,
     resolveCodeRef,
     checkAnchors,

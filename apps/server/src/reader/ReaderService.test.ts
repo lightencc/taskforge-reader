@@ -1,8 +1,15 @@
+import {
+  hashNormalizedSnippet,
+  parseCorrectionsJsonl,
+  parseReaderYaml,
+  stringifyReaderYaml,
+} from "@taskforge-reader/core";
 import { computeSnippetHash, normalizeSnippet } from "@taskforge/reader-relocation";
 import {
   AuthAccessReadScope,
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationReadScope,
   CheckpointId,
   CheckpointRef,
@@ -778,6 +785,184 @@ describe("RefResolver & ReaderService", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("refreshes only reviewed M1 evidence and refuses stale edits or another project", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "reader-model-" }),
+      );
+      const input = {
+        projectId: ProjectId.make("model-project"),
+        threadId: ThreadId.make("model-thread"),
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        yield* initGitRepo(root);
+        const snippet = "export function run() { return 1; }";
+        const source = path.join(root, "run.ts");
+        yield* fs.writeFileString(source, snippet);
+        const rev = { commit: yield* commitAll(root, "initial"), dirtyHash: null };
+        const anchor = {
+          type: "code",
+          path: "run.ts",
+          sym: "run",
+          range: [1, 1],
+          snippet,
+          rev,
+          snippetHash: hashNormalizedSnippet(snippet, "ts"),
+        };
+        const node = {
+          id: "flow.run",
+          kind: "flow",
+          layer: "L3",
+          schemaVersion: 1,
+          title: "Run",
+          summary: "Runs",
+          body: {
+            steps: [{ from: "ui", to: "app", action: "Run", anchors: [structuredClone(anchor)] }],
+          },
+          aliases: [],
+          refs: {},
+          provenance: { author: "ai", atRevision: { ...rev } },
+          status: "confirmed",
+          anchors: [anchor],
+        };
+        const dir = path.join(root, ".reader");
+        const flow = path.join(dir, "behavior/flows/run.yaml");
+        yield* fs.makeDirectory(path.dirname(flow), { recursive: true });
+        yield* fs.writeFileString(flow, stringifyReaderYaml(node));
+        const current = snippet.replace("1", "2");
+        yield* fs.writeFileString(source, current);
+        const denied = yield* service
+          .getModel({ ...input, projectId: ProjectId.make("other") })
+          .pipe(Effect.flip);
+        assert.strictEqual(denied.code, "workspace_not_found");
+        const model = yield* service.getModel(input);
+        assert.strictEqual(model.nodes[0]?.status, "needs-review");
+        const detail = yield* service.getModelNode({
+          ...input,
+          snapshot: model.snapshot,
+          nodeId: node.id,
+        });
+        assert.strictEqual(detail.evidence[0]?.current, current);
+        assert.strictEqual(detail.evidence[1]?.step, 0);
+        const review = {
+          ...input,
+          nodeId: node.id,
+          version: detail.version,
+          action: "refresh" as const,
+        };
+        yield* fs.writeFileString(source, snippet.replace("1", "3"));
+        yield* service.reviewModelNode(review).pipe(Effect.flip);
+        assert.strictEqual(yield* fs.exists(path.join(dir, "corrections.jsonl")), false);
+        yield* fs.writeFileString(source, current);
+        yield* service.reviewModelNode(review);
+        const updated = parseReaderYaml(yield* fs.readFileString(flow)) as typeof node;
+        assert.strictEqual(updated.anchors[0]?.snippetHash, hashNormalizedSnippet(current, "ts"));
+        assert.ok(updated.anchors[0]?.rev.dirtyHash);
+        assert.strictEqual(updated.body.steps[0]?.anchors[0]?.snippet, current);
+        const log = parseCorrectionsJsonl(
+          yield* fs.readFileString(path.join(dir, "corrections.jsonl")),
+        );
+        assert.strictEqual(log.length, 1);
+        assert.strictEqual(log[0]?.nodeId, node.id);
+        const refreshed = yield* service.getModel(input);
+        assert.strictEqual(refreshed.nodes[0]?.status, "confirmed");
+        yield* service.reviewModelNode(review).pipe(Effect.flip);
+        const fresh = yield* service.getModelNode({
+          ...input,
+          snapshot: refreshed.snapshot,
+          nodeId: node.id,
+        });
+        yield* service.reviewModelNode({ ...review, version: fresh.version, action: "dispute" });
+        assert.strictEqual((yield* service.getModel(input)).nodes[0]?.status, "disputed");
+      }).pipe(Effect.provide(makeTestLayer({ workspaceRoot: root, ...input })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "keeps imported drafts private to their repository and requires individual decisions",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "reader-import-" }),
+        );
+        const input = {
+          projectId: ProjectId.make("draft-project"),
+          threadId: ThreadId.make("draft-thread"),
+        };
+        yield* Effect.gen(function* () {
+          const service = yield* ReaderService.ReaderService;
+          yield* initGitRepo(root);
+          yield* fs.writeFileString(path.join(root, "rules.md"), "# Rules\n- Rule");
+          const rev = { commit: yield* commitAll(root, "initial"), dirtyHash: null };
+          const dir = path.join(root, ".reader");
+          yield* fs.makeDirectory(path.join(dir, ".cache"), { recursive: true });
+          const drafts = ["one", "two", "three"].map((id) => ({
+            id,
+            kind: "invariant",
+            layer: "L1",
+            schemaVersion: 1,
+            title: id,
+            summary: id,
+            body: "description",
+            aliases: [],
+            refs: {},
+            provenance: { author: "human", atRevision: rev },
+            status: "draft",
+            anchors: [{ type: "doc", path: "rules.md", section: "Rules" }],
+          }));
+          yield* fs.writeFileString(
+            path.join(dir, ".cache/facts.json"),
+            JSON.stringify({ drafts }),
+          );
+          const decide = Effect.fnUntraced(function* (
+            nodeId: string,
+            action: "edit" | "reject" | "confirm",
+          ) {
+            const model = yield* service.getModel(input);
+            const detail = yield* service.getModelNode({
+              ...input,
+              nodeId,
+              snapshot: model.snapshot,
+            });
+            yield* service.reviewModelNode({
+              ...input,
+              nodeId,
+              action,
+              version: detail.version,
+              ...(action === "edit" ? { summary: "edited" } : {}),
+            });
+          });
+          yield* decide("one", "edit");
+          assert.strictEqual(
+            (yield* service.getModel(input)).nodes.find((n) => n.id === "one")?.status,
+            "draft",
+          );
+          yield* decide("two", "reject");
+          yield* decide("one", "confirm");
+          const model = yield* service.getModel(input);
+          assert.deepStrictEqual(
+            model.nodes.map((n) => [n.id, n.summary, n.status]),
+            [
+              ["one", "edited", "confirmed"],
+              ["three", "three", "draft"],
+            ],
+          );
+          const outside = path.join(root, "outside");
+          yield* fs.makeDirectory(outside);
+          yield* fs.symlink(outside, path.join(dir, "pages"));
+          assert.strictEqual(
+            (yield* service.getModel(input).pipe(Effect.flip)).code,
+            "invalid_path",
+          );
+        }).pipe(Effect.provide(makeTestLayer({ workspaceRoot: root, ...input })));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect(
     "retains cards on reconnect but never replays a code reveal or delivers it across threads",
     () =>
@@ -874,6 +1059,16 @@ describe("RefResolver & ReaderService", () => {
         assert.strictEqual(narration._tag, "EnvironmentAuthorizationError");
         if (narration._tag === "EnvironmentAuthorizationError")
           assert.strictEqual(narration.requiredPermission, AuthOrchestrationOperateScope);
+        const deniedWrite = yield* unauthorizedClient[READER_WS_METHODS.reviewModelNode]({
+          threadId,
+          projectId: ProjectId.make("project:reader-test"),
+          nodeId: "draft",
+          version: "v1",
+          action: "confirm",
+        }).pipe(Effect.flip);
+        assert.strictEqual(deniedWrite._tag, "EnvironmentAuthorizationError");
+        if (deniedWrite._tag === "EnvironmentAuthorizationError")
+          assert.strictEqual(deniedWrite.requiredPermission, AuthFilesystemWriteScope);
         const denied = yield* unauthorizedClient[READER_WS_METHODS.getCodeRefs]({ threadId }).pipe(
           Effect.flip,
         );
