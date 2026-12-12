@@ -1,3 +1,4 @@
+import { showUpstreamOffers } from "~/reader/uiVisibility";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -397,7 +398,7 @@ function ConnectionsSettingsContent({
     setAddPrefill(target);
   };
   // The map is the page's main view where there is room; the list is its equivalent everywhere.
-  const roomForMap = useMediaQuery("md");
+  const roomForMap = useMediaQuery("md") && showUpstreamOffers;
   const [pickedEnvironmentsView, setPickedEnvironmentsView] = useState<"map" | "list" | null>(null);
   const environmentsView = roomForMap ? (pickedEnvironmentsView ?? "map") : "list";
   const [removingSavedEnvironmentId, setRemovingSavedEnvironmentId] =

@@ -1,3 +1,4 @@
+import { showUpstreamOffers } from "~/reader/uiVisibility";
 import type { Clerk } from "@clerk/clerk-js";
 import { passkeys } from "@clerk/electron/passkeys";
 import { useAuth, useClerk } from "@clerk/react";
@@ -92,6 +93,7 @@ export function DesktopSignInStep({
   // Skip works even when storage refuses the write; storing it only spares the next launch.
   const [skippedNow, setSkippedNow] = useState(false);
   if (
+    !showUpstreamOffers ||
     !enabled ||
     !isElectron ||
     !hasCloudPublicConfig() ||

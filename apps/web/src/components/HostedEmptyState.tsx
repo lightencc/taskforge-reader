@@ -1,3 +1,4 @@
+import { showUpstreamOffers } from "~/reader/uiVisibility";
 import { useAuth } from "@clerk/react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
@@ -20,7 +21,7 @@ import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
 /** Home screen for the hosted app before any computer is added. */
 export function HostedEmptyState() {
-  const cloudEnabled = hasCloudPublicConfig();
+  const cloudEnabled = showUpstreamOffers && hasCloudPublicConfig();
   const localEnvironmentOff = isLocalEnvironmentDisabled();
 
   return (
@@ -126,7 +127,7 @@ function PairingSteps() {
   return (
     <>
       <SetupStep number={1}>
-        <RunOnComputer command="t3 pair" />
+        {showUpstreamOffers ? <RunOnComputer command="t3 pair" /> : <code>t3 pair</code>}
       </SetupStep>
       <SetupStep number={2}>
         <Button render={<Link to="/settings/connections" />} size="sm">

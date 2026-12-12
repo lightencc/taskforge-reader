@@ -1,3 +1,4 @@
+import { showUpstreamOffers } from "~/reader/uiVisibility";
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -167,7 +168,7 @@ export function WelcomePage({
   const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
   const showPhone = welcomeOffersPhone({
     isPrimary,
-    cloud: hasCloudPublicConfig(),
+    cloud: showUpstreamOffers && hasCloudPublicConfig(),
     canShare: canReadRelay && canWriteRelay,
     policy: useManagedPolicy(environmentId),
   });
@@ -855,7 +856,7 @@ function AgentsSection({
               ) : null}
             </CollapsiblePanel>
           </Collapsible>
-          {isPrimary ? <CliPathSetup /> : null}
+          {showUpstreamOffers && isPrimary ? <CliPathSetup /> : null}
           {terminalSession !== null ? (
             <AgentInstallTerminal
               key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.command}`}

@@ -1,3 +1,4 @@
+import { readerSectionVisible, readerSettingVisible } from "~/reader/uiVisibility";
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
@@ -197,7 +198,7 @@ export function settingsNavGroups(
 const navGroupsWithout = (hidden: ReadonlySet<string>) =>
   ALL_SETTINGS_NAV_GROUPS.map((group) => ({
     ...group,
-    paths: group.paths.filter((path) => !hidden.has(path)),
+    paths: group.paths.filter((path) => !hidden.has(path) && readerSectionVisible(path)),
   }));
 
 /** Built once per combination, so the sidebar gets a stable list. */
@@ -1858,6 +1859,7 @@ export function settingsForThisPlatform(
   const platform = typeof navigator === "undefined" ? "" : navigator.platform;
   return items.filter(
     (item) =>
+      readerSettingVisible(item) &&
       (isElectron || item.desktopOnly !== true) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&

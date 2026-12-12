@@ -1,3 +1,4 @@
+import { readerPanelAction } from "~/reader/uiVisibility";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -491,7 +492,7 @@ function RightPanelEmptyState(props: {
           },
         ]
       : []),
-  ] as const;
+  ].filter(readerPanelAction);
 
   type SurfaceAction = (typeof actions)[number];
 
@@ -1466,7 +1467,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
-  ] as const;
+  ].filter(readerPanelAction);
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
   if ((props.open === false || !canAddSurface) && addSurfaceMenuOpen) setAddSurfaceMenuOpen(false);

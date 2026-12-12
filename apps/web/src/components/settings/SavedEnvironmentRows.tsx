@@ -1,3 +1,4 @@
+import { showUpstreamOffers } from "~/reader/uiVisibility";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import {
@@ -827,6 +828,7 @@ function ConfiguredCloudLinkRow({
     setIsUpdatingPreference(false);
   };
 
+  if (!showUpstreamOffers && !managedTunnelActive && !publishAgentActivity) return null;
   return (
     <>
       {showSwitch ? (
@@ -964,6 +966,7 @@ export function CloudLinkRow({
 }) {
   const gt = useGT();
   if (!hasCloudPublicConfig()) return null;
+  if (!canReadRelay && !showUpstreamOffers) return null;
   if (!canReadRelay) {
     return (
       <SettingsRow
@@ -1020,7 +1023,7 @@ export function CloudRemoteEnvironmentRows({
       />
     );
   }
-  return hasCloudPublicConfig() ? (
+  return showUpstreamOffers && hasCloudPublicConfig() ? (
     <CloudEnvironmentConnectRows
       primaryEnvironmentId={primaryEnvironmentId}
       savedEnvironments={savedEnvironments}
