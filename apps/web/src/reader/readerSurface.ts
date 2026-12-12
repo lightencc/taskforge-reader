@@ -1,4 +1,4 @@
-import type { ReaderProjectionDiffInput } from "@t3tools/contracts";
+import type { ReaderProjectionDiffInput, ReaderContentRef } from "@t3tools/contracts";
 import type { FileTabMode, RightPanelSurface, ThreadRightPanelState } from "../rightPanelStore";
 
 export interface ReaderSurface {
@@ -19,6 +19,7 @@ export interface ReaderSurface {
   readonly contextAfter?: string | null;
   readonly nodeId?: string | null;
   readonly title?: string;
+  readonly content?: ReaderContentRef;
   readonly revealRequestId?: number;
   readonly relocationReason?: string;
   readonly commitUnreachable?: boolean;
