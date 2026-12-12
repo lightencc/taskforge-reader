@@ -1309,6 +1309,12 @@ importers:
       '@t3tools/web':
         specifier: workspace:*
         version: link:../web
+      '@taskforge-reader/core':
+        specifier: workspace:*
+        version: link:../../packages/reader-core
+      '@taskforge/reader-relocation':
+        specifier: workspace:*
+        version: link:../../packages/reader-relocation
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4

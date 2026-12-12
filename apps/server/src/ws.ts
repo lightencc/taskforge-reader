@@ -23,6 +23,7 @@ import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
+import * as ReaderRpc from "./reader/ReaderRpcHandlers.ts"; // reader-seam: S6
 
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -1222,11 +1223,14 @@ type SplitWsRpc = Extract<
 >;
 const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
-const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc> =>
-  !isSplitWsRpc(rpc);
+type OtherWsRpc = Exclude<ServerWsRpc, SplitWsRpc | ReaderRpc.ReaderWsRpc>; // reader-seam: S6
+const isOtherWsRpc = (rpc: ServerWsRpc): rpc is OtherWsRpc =>
+  // reader-seam: S6
+  !isSplitWsRpc(rpc) && !ReaderRpc.isReaderWsRpc(rpc); // reader-seam: S6
 const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
 const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));
 const OtherWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isOtherWsRpc));
+const NonReaderWsRpcGroup = SplitWsRpcGroup.merge(OtherWsRpcGroup); // reader-seam: S6
 function toAuthAccessStreamEvent(
   change: Exclude<
     PairingGrantStore.BootstrapCredentialChange | SessionStore.SessionCredentialChange,
@@ -2674,7 +2678,8 @@ export const layerWsRpc = (
         },
       );
 
-      const handlers = ServerWsRpcGroup.of({
+      const handlers = NonReaderWsRpcGroup.of({
+        // reader-seam: S6
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),
@@ -4712,12 +4717,13 @@ export const layerWsRpc = (
           ),
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-      const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =
-        handlers;
-      return Context.merge(
+      const otherHandlers: Pick<typeof handlers, OtherWsRpc["_tag"]> = handlers; // reader-seam: S6
+      const base = Context.merge(
+        // reader-seam: S6
         yield* SplitWsRpcGroup.toHandlers(splitHandlers),
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
       );
+      return Context.merge(base, yield* ReaderRpc.makeHandlers); // reader-seam: S6
     }),
   );
 

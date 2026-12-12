@@ -1,0 +1,740 @@
+import { computeSnippetHash, normalizeSnippet } from "@taskforge/reader-relocation";
+import {
+  AuthAccessReadScope,
+  AuthOrchestrationReadScope,
+  CheckpointId,
+  CheckpointRef,
+  CheckpointScopeId,
+  EventId,
+  MessageId,
+  NodeId,
+  ProjectId,
+  READER_WS_METHODS,
+  RunId,
+  ThreadId,
+  TurnItemId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ThreadShell,
+  type Project,
+} from "@t3tools/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as RpcTest from "effect/rpc/RpcTest";
+import * as Stream from "effect/Stream";
+
+import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
+import { rpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ReaderDatabase from "./ReaderDatabase.ts";
+import * as ReaderRpc from "./ReaderRpcHandlers.ts";
+import * as ReaderService from "./ReaderService.ts";
+import { extractMarkdownCodeRefLinks, resolveMessageCodeRefs } from "./RefResolver.ts";
+import * as RefResolverReactor from "./RefResolverReactor.ts";
+
+const GIT_TEST_ENV: NodeJS.ProcessEnv = {
+  GIT_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  GIT_COMMON_DIR: undefined,
+  GIT_INDEX_FILE: undefined,
+  GIT_OBJECT_DIRECTORY: undefined,
+  GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
+};
+
+const runGit = Effect.fn("ReaderServiceTest.runGit")(function* (
+  cwd: string,
+  args: ReadonlyArray<string>,
+) {
+  const runner = yield* ProcessRunner.ProcessRunner;
+  const output = yield* runner.run({
+    command: "git",
+    args,
+    cwd,
+    env: GIT_TEST_ENV,
+    timeout: "15 seconds",
+  });
+  assert.strictEqual(output.code, 0, `git ${args.join(" ")} failed: ${output.stderr}`);
+  return output.stdout.trim();
+});
+
+const initGitRepo = Effect.fn("ReaderServiceTest.initGitRepo")(function* (cwd: string) {
+  yield* runGit(cwd, ["init"]);
+  yield* runGit(cwd, ["config", "user.name", "Reader Test"]);
+  yield* runGit(cwd, ["config", "user.email", "reader@test.local"]);
+});
+
+const commitAll = Effect.fn("ReaderServiceTest.commitAll")(function* (
+  cwd: string,
+  message: string,
+) {
+  yield* runGit(cwd, ["add", "-A"]);
+  yield* runGit(cwd, ["commit", "-m", message]);
+  return yield* runGit(cwd, ["rev-parse", "HEAD"]);
+});
+
+function makeTestLayer(input: {
+  readonly workspaceRoot: string;
+  readonly projectId?: ProjectId;
+  readonly threadId?: ThreadId;
+  readonly dbPath?: string;
+  readonly messagesByRun?: ReadonlyMap<RunId, ReadonlyArray<OrchestrationV2ConversationMessage>>;
+}) {
+  const projectId = input.projectId ?? ProjectId.make("project:reader-test");
+  const threadId = input.threadId ?? ThreadId.make("thread:reader-test");
+  const dbLayer =
+    input.dbPath === undefined
+      ? ReaderDatabase.layerMemory
+      : ReaderDatabase.layerFromPath(input.dbPath);
+
+  const projectServiceLayer = Layer.succeed(ProjectService.ProjectService, {
+    getById: (id: ProjectId) =>
+      Effect.succeed(
+        id === projectId
+          ? Option.some({
+              id: projectId,
+              title: "Reader Test",
+              workspaceRoot: input.workspaceRoot,
+            } as unknown as Project)
+          : Option.none(),
+      ),
+  } as unknown as ProjectService.ProjectService["Service"]);
+
+  const threadManagementLayer = Layer.succeed(ThreadManagementService.ThreadManagementService, {
+    getThreadShell: (id: ThreadId) =>
+      Effect.succeed(
+        id === threadId
+          ? ({
+              id: threadId,
+              projectId,
+              worktreePath: null,
+            } as unknown as OrchestrationV2ThreadShell)
+          : null,
+      ),
+  } as unknown as ThreadManagementService.ThreadManagementService["Service"]);
+
+  const orchestratorLayer = Layer.succeed(Orchestrator.OrchestratorV2, {
+    streamDomainEvents: Stream.empty,
+  } as unknown as Orchestrator.OrchestratorV2["Service"]);
+
+  const projectionStoreLayer = Layer.succeed(ProjectionStore.ProjectionStoreV2, {
+    getThreadRecords: ((
+      _id: ThreadId,
+      _fields: ReadonlyArray<string>,
+      filter?: {
+        readonly messageRunIds?: ReadonlyArray<RunId>;
+      },
+    ) => {
+      const runId = filter?.messageRunIds?.[0];
+      const messages = runId === undefined ? [] : (input.messagesByRun?.get(runId) ?? []);
+      return Effect.succeed({
+        thread: { id: threadId, projectId } as unknown as OrchestrationV2AppThread,
+        messages,
+      });
+    }) as ProjectionStore.ProjectionStoreV2["Service"]["getThreadRecords"],
+  } as unknown as ProjectionStore.ProjectionStoreV2["Service"]);
+
+  const baseDeps = Layer.mergeAll(
+    projectServiceLayer,
+    threadManagementLayer,
+    orchestratorLayer,
+    projectionStoreLayer,
+    ProcessRunner.layer,
+    dbLayer,
+  );
+
+  const readerServiceLayer = ReaderService.layer.pipe(Layer.provideMerge(baseDeps));
+  const reactorLayer = RefResolverReactor.layer.pipe(Layer.provideMerge(readerServiceLayer));
+  return reactorLayer.pipe(Layer.provideMerge(NodeServices.layer));
+}
+
+describe("extractMarkdownCodeRefLinks", () => {
+  it("extracts markdown, inline code, #L, and file:// links in exact order while skipping fences and traversal", () => {
+    const cwd = "/repo";
+    const markdown = [
+      "Look at `src/a.ts:10-20` and [b](src/b.ts#L5-L8).",
+      "Also [`src/c.ts:3`](src/c.ts:3) and [d](file:///repo/src/d.ts#L2-L4).",
+      "Skip [escape](../../etc/passwd:1) and fenced blocks:",
+      "```ts",
+      "// `src/ignored.ts:1-2` and [nope](src/ignored.ts:3)",
+      "```",
+      "Finally `src/e.ts:7`.",
+    ].join("\n");
+
+    const links = extractMarkdownCodeRefLinks(markdown, cwd, cwd);
+    assert.deepStrictEqual(links, [
+      { linkIndex: 0, path: "src/a.ts", startLine: 10, endLine: 20 },
+      { linkIndex: 1, path: "src/b.ts", startLine: 5, endLine: 8 },
+      { linkIndex: 2, path: "src/c.ts", startLine: 3, endLine: 3 },
+      { linkIndex: 3, path: "src/d.ts", startLine: 2, endLine: 4 },
+      { linkIndex: 4, path: "src/e.ts", startLine: 7, endLine: 7 },
+    ]);
+  });
+});
+
+describe("RefResolver & ReaderService", () => {
+  it.effect("resolves clean git commits, dirty working tree edits, and non-git directories", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const gitDir = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-reader-git-" }),
+      );
+      const plainDir = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-reader-plain-" }),
+      );
+
+      yield* fs.makeDirectory(path.join(gitDir, "src"), { recursive: true });
+      const fileSource = [
+        "export function alpha(value: number) {",
+        "  const doubled = value * 2;",
+        "  return doubled + 1;",
+        "}",
+      ].join("\n");
+      yield* fs.writeFileString(path.join(gitDir, "src/math.ts"), fileSource);
+
+      yield* fs.makeDirectory(path.join(plainDir, "src"), { recursive: true });
+      yield* fs.writeFileString(path.join(plainDir, "src/plain.ts"), fileSource);
+
+      const threadId = ThreadId.make("thread:resolver-states");
+      const msgClean = MessageId.make("msg:clean");
+      const msgDirty = MessageId.make("msg:dirty");
+      const msgPlain = MessageId.make("msg:plain");
+
+      yield* Effect.gen(function* () {
+        yield* initGitRepo(gitDir);
+        const headSha = yield* commitAll(gitDir, "initial");
+
+        const cleanRefs = yield* resolveMessageCodeRefs({
+          threadId,
+          messageId: msgClean,
+          markdown: "See [alpha](src/math.ts:1-4).",
+          cwd: gitDir,
+        });
+        assert.strictEqual(cleanRefs.length, 1);
+        assert.strictEqual(cleanRefs[0]!.commitSha, headSha);
+        assert.strictEqual(cleanRefs[0]!.dirtyHash, null);
+        assert.strictEqual(cleanRefs[0]!.sym, "alpha");
+        assert.strictEqual(cleanRefs[0]!.linkIndex, 0);
+
+        yield* fs.writeFileString(
+          path.join(gitDir, "src/math.ts"),
+          `${fileSource}\n// dirty uncommitted comment\n`,
+        );
+        const dirtyRefs = yield* resolveMessageCodeRefs({
+          threadId,
+          messageId: msgDirty,
+          markdown: "Modified `src/math.ts:2-3`.",
+          cwd: gitDir,
+        });
+        assert.strictEqual(dirtyRefs.length, 1);
+        assert.strictEqual(dirtyRefs[0]!.commitSha, headSha);
+        assert.isNotNull(dirtyRefs[0]!.dirtyHash);
+        assert.strictEqual(dirtyRefs[0]!.sym, "alpha");
+
+        const plainRefs = yield* resolveMessageCodeRefs({
+          threadId,
+          messageId: msgPlain,
+          markdown: "Non-git `src/plain.ts#L1-L4`.",
+          cwd: plainDir,
+        });
+        assert.strictEqual(plainRefs.length, 1);
+        assert.strictEqual(plainRefs[0]!.commitSha, null);
+        assert.strictEqual(plainRefs[0]!.dirtyHash, null);
+        assert.strictEqual(plainRefs[0]!.sym, "alpha");
+
+        const db = yield* ReaderDatabase.ReaderDatabase;
+        const stored = yield* db.listCodeRefs(threadId, [msgClean, msgDirty]);
+        assert.strictEqual(stored.length, 2);
+      }).pipe(Effect.provide(makeTestLayer({ workspaceRoot: gitDir, threadId })));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "resolveCodeRef reports exact, moved (line shift & rename), changed with oldSnippet, and lost (unreachable commit & out-of-bounds)",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const repoDir = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-reader-reloc-" }),
+        );
+        yield* fs.makeDirectory(path.join(repoDir, "src"), { recursive: true });
+
+        const v1 = [
+          "export function computeTotal(price: number, tax: number) {",
+          "  const subtotal = price * 100;",
+          "  return subtotal + tax;",
+          "}",
+          "",
+          "export function helper() {",
+          "  return 42;",
+          "}",
+        ].join("\n");
+        yield* fs.writeFileString(path.join(repoDir, "src/billing.ts"), v1);
+
+        const originalSnippet = [
+          "export function computeTotal(price: number, tax: number) {",
+          "  const subtotal = price * 100;",
+          "  return subtotal + tax;",
+          "}",
+        ].join("\n");
+        const originalHash = computeSnippetHash(
+          normalizeSnippet(originalSnippet, "src/billing.ts"),
+        );
+
+        yield* Effect.gen(function* () {
+          yield* initGitRepo(repoDir);
+          const commit1 = yield* commitAll(repoDir, "v1");
+          const service = yield* ReaderService.ReaderService;
+
+          // 1. exact
+          const exact = yield* service.resolveCodeRef({
+            cwd: repoDir,
+            path: "src/billing.ts",
+            startLine: 1,
+            endLine: 4,
+            rev: { commit: commit1, dirtyHash: null },
+            snippetHash: originalHash,
+            snippet: originalSnippet,
+            sym: "computeTotal",
+          });
+          assert.strictEqual(exact.codeRef.status, "exact");
+          assert.deepStrictEqual(exact.codeRef.resolvedRange, [1, 4]);
+          assert.strictEqual(exact.oldSnippet, null);
+          assert.strictEqual(exact.language, "typescript");
+          assert.strictEqual(exact.totalLines, 8);
+
+          // 2a. moved (shifted lines)
+          const v2Moved = ["// header 1", "// header 2", "// header 3", v1].join("\n");
+          yield* fs.writeFileString(path.join(repoDir, "src/billing.ts"), v2Moved);
+          const moved = yield* service.resolveCodeRef({
+            cwd: repoDir,
+            path: "src/billing.ts",
+            startLine: 1,
+            endLine: 4,
+            rev: { commit: commit1, dirtyHash: null },
+            snippetHash: originalHash,
+            snippet: originalSnippet,
+            sym: "computeTotal",
+          });
+          assert.strictEqual(moved.codeRef.status, "moved");
+          assert.deepStrictEqual(moved.codeRef.resolvedRange, [4, 7]);
+          assert.strictEqual(moved.oldSnippet, null);
+
+          // 2b. changed (same symbol, different body) -> oldSnippet recovered from commit1
+          const v3Changed = [
+            "export function computeTotal(price: number, tax: number) {",
+            "  const discounted = price * 90;",
+            "  return discounted + tax;",
+            "}",
+            "",
+            "export function helper() {",
+            "  return 42;",
+            "}",
+          ].join("\n");
+          yield* fs.writeFileString(path.join(repoDir, "src/billing.ts"), v3Changed);
+          const changed = yield* service.resolveCodeRef({
+            cwd: repoDir,
+            path: "src/billing.ts",
+            startLine: 1,
+            endLine: 4,
+            rev: { commit: commit1, dirtyHash: null },
+            snippetHash: originalHash,
+            snippet: originalSnippet,
+            sym: "computeTotal",
+          });
+          assert.strictEqual(changed.codeRef.status, "changed");
+          assert.deepStrictEqual(changed.codeRef.resolvedRange, [1, 4]);
+          assert.strictEqual(changed.oldSnippet, originalSnippet);
+
+          // 2c. moved via git rename
+          yield* fs.writeFileString(path.join(repoDir, "src/billing.ts"), v1);
+          yield* runGit(repoDir, ["mv", "src/billing.ts", "src/pricing.ts"]);
+          yield* commitAll(repoDir, "rename billing to pricing");
+          const renamed = yield* service.resolveCodeRef({
+            cwd: repoDir,
+            path: "src/billing.ts",
+            startLine: 1,
+            endLine: 4,
+            rev: { commit: commit1, dirtyHash: null },
+            snippetHash: originalHash,
+            snippet: originalSnippet,
+            sym: "computeTotal",
+          });
+          assert.strictEqual(renamed.codeRef.status, "moved");
+          assert.strictEqual(renamed.codeRef.resolvedPath, "src/pricing.ts");
+          assert.deepStrictEqual(renamed.codeRef.resolvedRange, [1, 4]);
+          assert.strictEqual(renamed.fileContent, v1);
+
+          // 3a. lost with unreachable commit -> commitUnreachable: true + fallback oldSnippet
+          const unreachableSha = "deadbeef".repeat(5);
+          const unreachable = yield* service.resolveCodeRef({
+            cwd: repoDir,
+            path: "src/nonexistent.ts",
+            startLine: 1,
+            endLine: 2,
+            rev: { commit: unreachableSha, dirtyHash: null },
+            snippetHash: originalHash,
+            snippet: originalSnippet,
+          });
+          assert.strictEqual(unreachable.codeRef.status, "lost");
+          assert.strictEqual(unreachable.codeRef.commitUnreachable, true);
+          assert.strictEqual(unreachable.codeRef.resolvedRange, null);
+          assert.strictEqual(unreachable.oldSnippet, originalSnippet);
+
+          // 3b. lost with out-of-bounds line range (never clamped even when file has blank lines)
+          const outOfBounds = yield* service.resolveCodeRef({
+            cwd: repoDir,
+            path: "src/pricing.ts",
+            startLine: 99,
+            endLine: 105,
+          });
+          assert.strictEqual(outOfBounds.codeRef.status, "lost");
+          assert.strictEqual(outOfBounds.codeRef.reason, "out-of-bounds");
+          assert.strictEqual(outOfBounds.codeRef.resolvedRange, null);
+        }).pipe(Effect.provide(makeTestLayer({ workspaceRoot: repoDir })));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "rejects path traversal and invalid revision refs in resolveCodeRef and checkAnchors",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const repoDir = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-reader-sec-" }),
+        );
+
+        yield* Effect.gen(function* () {
+          const service = yield* ReaderService.ReaderService;
+
+          const traversalErr = yield* service
+            .resolveCodeRef({
+              cwd: repoDir,
+              path: "../outside.txt",
+              startLine: 1,
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(traversalErr._tag, "ReaderRpcError");
+          assert.strictEqual(traversalErr.code, "invalid_path");
+
+          const badRevErr = yield* service
+            .resolveCodeRef({
+              cwd: repoDir,
+              path: "src/index.ts",
+              startLine: 1,
+              rev: { commit: "--upload-pack=evil", dirtyHash: null },
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(badRevErr._tag, "ReaderRpcError");
+          assert.strictEqual(badRevErr.code, "invalid_revision");
+
+          const batchTraversalErr = yield* service
+            .checkAnchors({
+              cwd: repoDir,
+              anchors: [{ path: "../../secret.txt", startLine: 1 }],
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(batchTraversalErr.code, "invalid_path");
+
+          const batchBadRevErr = yield* service
+            .checkAnchors({
+              cwd: repoDir,
+              anchors: [
+                {
+                  path: "src/index.ts",
+                  startLine: 1,
+                  rev: { commit: "--upload-pack=evil", dirtyHash: null },
+                },
+              ],
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(batchBadRevErr.code, "invalid_revision");
+        }).pipe(Effect.provide(makeTestLayer({ workspaceRoot: repoDir })));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "checkAnchors validates batches, registers nodeId/sym, and streams monotonic subscribeCodeRefs updates",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const repoDir = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-reader-sub-" }),
+        );
+        yield* fs.makeDirectory(path.join(repoDir, "src"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(repoDir, "src/task.ts"),
+          [
+            "export function createTask(name: string) {",
+            "  return { name, done: false };",
+            "}",
+          ].join("\n"),
+        );
+
+        const threadId = ThreadId.make("thread:sub-test");
+        const otherThreadId = ThreadId.make("thread:other");
+        const messageId = MessageId.make("msg:anchors");
+
+        yield* Effect.gen(function* () {
+          const service = yield* ReaderService.ReaderService;
+          const { latest, changes } = yield* service.subscribeCodeRefs({ threadId });
+          assert.strictEqual(latest.threadId, threadId);
+          assert.strictEqual(latest.sequence, 0);
+          assert.deepStrictEqual(latest.codeRefs, []);
+
+          const updatesFiber = yield* changes.pipe(
+            Stream.take(2),
+            Stream.runCollect,
+            Effect.forkScoped,
+          );
+
+          // Updates for another thread must not leak into this thread's subscription.
+          yield* service.publishThreadUpdate(otherThreadId);
+
+          const batch = yield* service.checkAnchors({
+            cwd: repoDir,
+            threadId,
+            messageId,
+            register: true,
+            anchors: [
+              {
+                path: "src/task.ts",
+                startLine: 1,
+                endLine: 3,
+                nodeId: "flow.task-create#1",
+                linkIndex: 0,
+              },
+              {
+                path: "src/missing.ts",
+                startLine: 1,
+                endLine: 2,
+                linkIndex: 1,
+              },
+            ],
+          });
+          assert.strictEqual(batch.results.length, 2);
+          assert.strictEqual(batch.results[0]!.status, "exact");
+          assert.strictEqual(batch.results[0]!.sym, "createTask");
+          assert.strictEqual(batch.results[0]!.nodeId, "flow.task-create#1");
+          assert.strictEqual(batch.results[1]!.status, "lost");
+
+          yield* service.publishThreadUpdate(threadId);
+
+          const updates = yield* Fiber.join(updatesFiber);
+          assert.strictEqual(updates.length, 2);
+          assert.strictEqual(updates[0]!.sequence, 1);
+          assert.strictEqual(updates[1]!.sequence, 2);
+          assert.strictEqual(updates[0]!.codeRefs[0]!.nodeId, "flow.task-create#1");
+          assert.strictEqual(updates[0]!.codeRefs[0]!.sym, "createTask");
+
+          const listed = yield* service.getCodeRefs({ threadId });
+          assert.strictEqual(listed.codeRefs.length, 2);
+          assert.strictEqual(listed.codeRefs[0]!.nodeId, "flow.task-create#1");
+        }).pipe(Effect.scoped, Effect.provide(makeTestLayer({ workspaceRoot: repoDir, threadId })));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "RefResolverReactor resolves on checkpoint/turn-item events, cleans up on thread delete, and persists to isolated reader.sqlite",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const repoDir = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-reader-reactor-" }),
+        );
+        const stateDir = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-reader-state-" }),
+        );
+        const readerDbPath = path.join(stateDir, "reader.sqlite");
+
+        yield* fs.makeDirectory(path.join(repoDir, "src"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(repoDir, "src/app.ts"),
+          ["export function boot() {", "  return true;", "}"].join("\n"),
+        );
+
+        const threadId = ThreadId.make("thread:reactor");
+        const runId = RunId.make("run:1");
+        const msg1 = MessageId.make("msg:turn-item");
+        const msg2 = MessageId.make("msg:checkpoint");
+        const now = DateTime.makeUnsafe("2026-12-12T00:00:00.000Z");
+
+        const checkpointMessage = {
+          id: msg2,
+          threadId,
+          runId,
+          nodeId: null,
+          role: "assistant",
+          text: "Checkpoint ref: [boot](src/app.ts:1-3).",
+          attachments: [],
+          streaming: false,
+          createdBy: "agent",
+          creationSource: "web",
+          createdAt: now,
+          updatedAt: now,
+        } as unknown as OrchestrationV2ConversationMessage;
+
+        const messagesByRun = new Map<RunId, ReadonlyArray<OrchestrationV2ConversationMessage>>([
+          [runId, [checkpointMessage]],
+        ]);
+
+        yield* Effect.gen(function* () {
+          yield* initGitRepo(repoDir);
+          const headSha = yield* commitAll(repoDir, "init");
+          const checkpointRef = CheckpointRef.make(
+            "refs/t3/orchestration-v2/checkpoints/test/ordinal/1",
+          );
+          yield* runGit(repoDir, ["update-ref", checkpointRef, headSha]);
+
+          const reactor = yield* RefResolverReactor.RefResolverReactor;
+          const service = yield* ReaderService.ReaderService;
+
+          // Fallback trigger: completed assistant_message turn-item
+          yield* reactor.handle({
+            id: EventId.make("event:1"),
+            threadId,
+            runId,
+            occurredAt: now,
+            type: "turn-item.updated",
+            payload: {
+              id: TurnItemId.make("item:1"),
+              threadId,
+              runId,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 0,
+              status: "completed",
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "assistant_message",
+              messageId: msg1,
+              text: "Fallback ref: `src/app.ts:1-2`.",
+              streaming: false,
+            },
+          } as unknown as OrchestrationV2DomainEvent);
+
+          // Primary trigger: checkpoint.captured
+          yield* reactor.handle({
+            id: EventId.make("event:2"),
+            threadId,
+            runId,
+            occurredAt: now,
+            type: "checkpoint.captured",
+            payload: {
+              id: CheckpointId.make("cp:1"),
+              threadId,
+              scopeId: CheckpointScopeId.make("scope:1"),
+              runId,
+              nodeId: NodeId.make("node:1"),
+              parentCheckpointId: null,
+              ordinalWithinScope: 1,
+              appRunOrdinal: 1,
+              ref: checkpointRef,
+              status: "ready",
+              files: [],
+              capturedAt: now,
+            },
+          } as unknown as OrchestrationV2DomainEvent);
+
+          const afterCapture = yield* service.getCodeRefs({ threadId });
+          assert.strictEqual(afterCapture.codeRefs.length, 2);
+          assert.strictEqual(yield* fs.exists(readerDbPath), true);
+
+          // Cleanup trigger: thread.deleted
+          yield* reactor.handle({
+            id: EventId.make("event:3"),
+            threadId,
+            occurredAt: now,
+            type: "thread.deleted",
+            payload: { id: threadId } as unknown as OrchestrationV2AppThread,
+          } as unknown as OrchestrationV2DomainEvent);
+
+          const afterDelete = yield* service.getCodeRefs({ threadId });
+          assert.deepStrictEqual(afterDelete.codeRefs, []);
+        }).pipe(
+          Effect.provide(
+            makeTestLayer({
+              workspaceRoot: repoDir,
+              threadId,
+              dbPath: readerDbPath,
+              messagesByRun,
+            }),
+          ),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("enforces AuthOrchestrationReadScope across ReaderServerRpcGroup handlers", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repoDir = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-reader-rpc-" }),
+      );
+      yield* fs.writeFileString(path.join(repoDir, "hello.ts"), "export const x = 1;\n");
+
+      const threadId = ThreadId.make("thread:rpc-auth");
+      const baseLayer = makeTestLayer({ workspaceRoot: repoDir, threadId });
+      const handlerLayer = ReaderRpc.layerReaderRpcHandlers.pipe(Layer.provide(baseLayer));
+
+      const unauthorizedLayer = Layer.mergeAll(
+        handlerLayer,
+        RpcAuthorization.layer([AuthAccessReadScope]),
+        rpcInstrumentationLayer,
+      );
+      yield* Effect.gen(function* () {
+        const unauthorizedClient = yield* RpcTest.makeClient(ReaderRpc.ReaderServerRpcGroup);
+        const denied = yield* unauthorizedClient[READER_WS_METHODS.getCodeRefs]({ threadId }).pipe(
+          Effect.flip,
+        );
+        assert.strictEqual(denied._tag, "EnvironmentAuthorizationError");
+        if (denied._tag === "EnvironmentAuthorizationError") {
+          assert.strictEqual(denied.requiredPermission, AuthOrchestrationReadScope);
+        }
+      }).pipe(Effect.scoped, Effect.provide(unauthorizedLayer));
+
+      const authorizedLayer = Layer.mergeAll(
+        handlerLayer,
+        RpcAuthorization.layer([AuthOrchestrationReadScope]),
+        rpcInstrumentationLayer,
+      );
+      yield* Effect.gen(function* () {
+        const authorizedClient = yield* RpcTest.makeClient(ReaderRpc.ReaderServerRpcGroup);
+        const resolved = yield* authorizedClient[READER_WS_METHODS.resolveCodeRef]({
+          cwd: repoDir,
+          path: "hello.ts",
+          startLine: 1,
+        });
+        assert.strictEqual(resolved.codeRef.status, "exact");
+        assert.strictEqual(resolved.language, "typescript");
+
+        const snapshots = yield* authorizedClient[READER_WS_METHODS.subscribeCodeRefs]({
+          threadId,
+        }).pipe(Stream.take(1), Stream.runCollect);
+        assert.strictEqual(snapshots.length, 1);
+        assert.strictEqual(snapshots[0]!.threadId, threadId);
+        assert.strictEqual(snapshots[0]!.sequence, 0);
+      }).pipe(Effect.scoped, Effect.provide(authorizedLayer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
