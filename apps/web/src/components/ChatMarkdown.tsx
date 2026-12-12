@@ -52,6 +52,7 @@ import {
   AuthPreviewOperateScope,
   type EditorId,
   type EnvironmentId,
+  type MessageId, // reader-seam: S4
   type ServerConfig,
   type ScopedThreadRef,
   type ServerProviderSkill,
@@ -239,6 +240,7 @@ import {
 } from "./chat/ChatMarkdownMedia";
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
+import * as Reader from "../reader/chatMarkdownCodeRef"; // reader-seam: S4
 import { canUseMarkdownFileShellActions } from "./chat/MarkdownFileLink.logic";
 import { handleMarkdownFragmentClick } from "./chat/markdownFragments";
 import { hastHasText, hastPlainTextDeep, plainHastText } from "./chat/markdownHast.logic";
@@ -264,6 +266,7 @@ interface ChatMarkdownProps {
   /** Folders the agent worked in before writing `text`, the latest first; read when a link opens. */
   agentDirectories?: (() => ReadonlyArray<string>) | undefined;
   threadRef?: ScopedThreadRef | undefined;
+  messageId?: MessageId | undefined; // reader-seam: S4
   pullRequestPanelRef?: ScopedThreadRef | undefined;
   environmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
@@ -605,6 +608,7 @@ function useChatMarkdownState(
     cwd,
     agentDirectories,
     threadRef,
+    messageId, // reader-seam: S4
     pullRequestPanelRef,
     environmentId: explicitEnvironmentId,
     onTaskListChange,
@@ -839,6 +843,7 @@ function useChatMarkdownState(
   // Subscribe so hydrated settings apply before the anchor synchronously decides whether to intercept _blank.
   const linkTargetPreference = useClientSettings((settings) => settings.browserLinkTarget);
   const mathEnabled = useClientSettings((settings) => settings.mathRenderingEnabled);
+  const reader = Reader.useCodeRefs(threadRef, messageId, text, cwd); // reader-seam: S4
   // Keyed by the file links found, not the text, so streamed text that adds none keeps the
   // renderer context, and every block reading it, unchanged.
   // A template literal marks the key as a string, so the compiler memoizes the maps on its value.
@@ -1042,6 +1047,7 @@ function useChatMarkdownState(
     mediaSource?: string,
     // A link's own descriptive label, which then renders as the link instead of a chip.
     linkLabel?: ReactNode,
+    nodeOffset?: number, // reader-seam: S4
   ) => {
     const resolveHostPath = () =>
       resolveMarkdownFileHostPath({
@@ -1064,6 +1070,8 @@ function useChatMarkdownState(
     const panelPath =
       fileLinkMeta.workspaceRelativePath ??
       (!canPreviewMedia && isHostPath(fileLinkMeta.filePath) ? fileLinkMeta.filePath : null);
+    const ref = Reader.match(reader, fileLinkMeta, panelPath, nodeOffset); // reader-seam: S4
+    if (ref) return Reader.chip(ref, copyMarkdown, spoken, linkLabel); // reader-seam: S4
 
     return (
       <MarkdownFileLink
@@ -1250,6 +1258,8 @@ function MarkdownCode({
         `\`${codeText}\``,
         true,
         inlineCodeFilePathCandidate(codeText) ?? codeText.trim(),
+        undefined, // reader-seam: S4
+        node?.position?.start.offset, // reader-seam: S4
       );
     }
   }
@@ -1757,6 +1767,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       labelledWithFile,
       parseMarkdownSandboxFileLink(normalizedHref) ? undefined : normalizedHref,
       labelledWithFile ? undefined : children,
+      start, // reader-seam: S4
     );
   },
   code: MarkdownCode,

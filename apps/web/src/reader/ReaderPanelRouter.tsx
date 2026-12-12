@@ -1,10 +1,12 @@
 import { useGT } from "gt-react";
-import { CodeRefPanel, type CodeRefPanelProps } from "./CodeRefPanel";
+import { CodeRefPanel, resolveReaderCodeRef, type CodeRefPanelProps } from "./CodeRefPanel";
 import { readerPanelMeta } from "./readerPanelMeta";
 
 export default function ReaderPanelRouter(props: CodeRefPanelProps) {
   const gt = useGT();
-  if (props.surface.subkind === "coderef") return <CodeRefPanel {...props} />;
+  if (props.surface.subkind === "coderef") {
+    return <CodeRefPanel {...props} loadCodeRef={props.loadCodeRef ?? resolveReaderCodeRef} />;
+  }
   const { title, Icon } = readerPanelMeta(props.surface);
   return (
     <section className="grid gap-2 p-4 text-sm">
