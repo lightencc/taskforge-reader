@@ -2,6 +2,7 @@ import { expect, it } from "vite-plus/test";
 import {
   applyJsonPatch,
   assertNodeMutationAllowed,
+  canTransitionNodeStatus,
   computeArchitectureDrift,
   deriveNodeStatus,
   extractLines,
@@ -79,6 +80,8 @@ it("retains human confirmation authority across drift and redrafts", () => {
   expect(deriveNodeStatus("confirmed", ["changed", "lost"])).toBe("stale");
   expect(deriveNodeStatus("confirmed", ["changed"])).toBe("needs-review");
   expect(deriveNodeStatus("stale", ["exact"])).toBe("stale");
+  expect(canTransitionNodeStatus("disputed", "draft", "ai")).toBe(true);
+  expect(canTransitionNodeStatus("disputed", "confirmed", "human")).toBe(false);
   expect(assertNodeMutationAllowed("stale", "confirmed", "human").ok).toBe(true);
 });
 it("classifies dependency drift deterministically with rule evidence", () => {
