@@ -19,6 +19,7 @@ import {
   type ReviewCommentContext,
 } from "~/reviewCommentContext";
 
+import { readerDiffSelection } from "~/reader/notes/diffSelection"; // reader-seam: S8
 import { nextFileCommentId } from "../files/fileCommentAnnotations";
 import { DiffCommentAnnotation } from "./DiffCommentAnnotation";
 import { StyledDiffCodeView, type StyledDiffCodeViewOptions } from "./StyledDiffCodeView";
@@ -323,6 +324,7 @@ export function AnnotatableCodeView({
         enableGutterUtility: draft === null,
         enableLineSelection: draft === null,
         onGutterUtilityClick: beginComment,
+        onLineSelectionEnd: readerDiffSelection(composerDraftTarget), // reader-seam: S8
         onItemCollapsedChange: (_item, nextItem) =>
           onFileCollapsedChange(nextItem.id, nextItem.collapsed === true),
       }}

@@ -84,6 +84,7 @@ const make = Effect.gen(function* () {
         }
 
         case "checkpoint.captured": {
+          yield* readerService.refreshNotes(event.threadId);
           if (event.payload.runId === null) return;
           const cwd = yield* threadWorkspaceRoot(event.threadId).pipe(
             Effect.provide(resolverContext),

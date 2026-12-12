@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ReaderNoteStore from "./ReaderNoteStore.ts";
 import * as ServerConfig from "../config.ts";
 
 export class ReaderDatabaseError extends Schema.TaggedError<ReaderDatabaseError>()(
@@ -69,6 +70,7 @@ export class ReaderDatabase extends Context.Service<
       threadId: ThreadId,
     ) => Effect.Effect<readonly ReaderCard[], ReaderDatabaseError>;
     readonly stateDir: string | undefined;
+    readonly notes: ReaderNoteStore.Store;
     readonly upsertCodeRefs: (
       refs: ReadonlyArray<ReaderStoredCodeRef>,
     ) => Effect.Effect<void, ReaderDatabaseError>;
@@ -288,10 +290,14 @@ const makeForFilename = Effect.fn("ReaderDatabase.makeForFilename")(function* (f
       .pipe(Effect.mapError((cause) => new ReaderDatabaseError({ operation: "delete", cause })));
   });
 
+  const notes = yield* ReaderNoteStore.make(sql).pipe(
+    Effect.mapError((cause) => new ReaderDatabaseError({ operation: "init", cause })),
+  );
   return ReaderDatabase.of({
     saveCard,
     listCards,
     stateDir: filename === ":memory:" ? undefined : path.dirname(filename),
+    notes,
     upsertCodeRefs,
     listCodeRefs,
     deleteThreadData,

@@ -1,0 +1,4 @@
+::highlight(reader-note) {
+  background-color: color-mix(in srgb, var(--warning) 12%, transparent);
+  text-decoration: underline var(--warning);
+}

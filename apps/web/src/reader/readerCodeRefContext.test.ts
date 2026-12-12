@@ -1,3 +1,6 @@
+import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
+import { diffSelection } from "./notes/diffSelection";
+import { noteRecord } from "./notes/noteContext";
 import { deriveComposerSendState, snapshotComposerSend } from "../components/ChatView.logic";
 import { UnknownContextRecord } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
@@ -7,6 +10,7 @@ import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { buildMessageContext } from "../lib/composerContextRecords";
 import {
   attachReaderCodeRefToComposer,
+  mergeReaderRecords,
   buildReaderCodeRefContextRecord,
   parseReaderCodeRefPayload,
   MAX_READER_CODE_REF_CODE_CHARS,
@@ -85,6 +89,78 @@ it("sends the selected PR diff with both pinned commits only while its draft chi
     expect(
       snapshotComposerSend({ ...draft, prompt: "deleted", sendableTerminalContexts: [] })
         .readerRecords,
+    ).toEqual([]);
+  } finally {
+    useComposerDraftStore.getState().clearComposerContent(target);
+  }
+});
+
+it("sends selected note text with the original diff, excludes adjacent prose and drops removed chips", () => {
+  const [file] = parsePatchFiles(
+    [
+      "diff --git a/src/app.ts b/src/app.ts",
+      "--- a/src/app.ts",
+      "+++ b/src/app.ts",
+      "@@ -1,3 +1,3 @@",
+      " one",
+      "-before",
+      "+after",
+      " three",
+    ].join("\n"),
+  )[0]!.files;
+  const selection = diffSelection(file!, {
+    start: 2,
+    end: 2,
+    side: "deletions",
+    endSide: "additions",
+  })!;
+  expect(selection).toMatchObject({
+    kind: "code",
+    path: "src/app.ts",
+    range: [2, 2],
+    snippet: "after",
+    diff: "@@ -2,1 +2,1 @@\n-before\n+after",
+  });
+  const anchor = {
+    kind: "page",
+    nodeId: "flow",
+    quote: "the quote",
+    prefix: "private prefix",
+    suffix: "private suffix",
+    blockHint: 3,
+    quoteHash: "hash",
+  } as const;
+  const record = noteRecord(anchor, {
+    anchor,
+    id: "page",
+    schemaVersion: 1,
+    body: "Review this",
+    status: "exact",
+    editable: true,
+    visibility: "personal",
+    sharedWithAI: false,
+    author: "A",
+    createdAt: "now",
+    updatedAt: "now",
+  });
+  const target = DraftId.make("reader-notes");
+  try {
+    mergeReaderRecords(target, [record, noteRecord(selection)], true);
+    const draft = useComposerDraftStore.getState().getComposerDraft(target)!;
+    const snapshot = snapshotComposerSend({ ...draft, sendableTerminalContexts: [] });
+    const context = buildMessageContext({ ...snapshot, attachments: [] });
+    const prompt = projectComposerContextForProvider({
+      text: draft.prompt,
+      records: context!.records,
+    });
+    expect(prompt).toContain("reader-note");
+    expect(prompt).toContain("Review this");
+    expect(prompt).toContain("the quote");
+    expect(prompt).toContain("src/app.ts:L2");
+    expect(prompt).toContain("-before");
+    expect(prompt).not.toContain("private");
+    expect(
+      snapshotComposerSend({ ...draft, prompt: "", sendableTerminalContexts: [] }).readerRecords,
     ).toEqual([]);
   } finally {
     useComposerDraftStore.getState().clearComposerContent(target);

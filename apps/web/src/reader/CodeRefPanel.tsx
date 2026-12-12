@@ -1,5 +1,6 @@
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
+  ReaderNoteEntry,
   ReaderResolveCodeRefInput,
   ReaderResolveCodeRefResult,
   ScopedThreadRef,
@@ -23,6 +24,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { CodeRefSelectionPopover } from "./CodeRefSelectionPopover";
 import type { CodeRefAskHandler } from "./codeRefAskHandler";
 import { resolveCodeRefViaRpc } from "./readerCodeRefStore";
+import { useNoteHost } from "./notes/bridge";
 import type { ReaderSurface } from "./readerSurface";
 
 export interface CodeRefResolution extends Pick<
@@ -330,6 +332,7 @@ const rangeCSS = `
 [data-line]:hover, [data-column-number]:hover, [data-reader-range] { opacity: 1; }
 [data-reader-range] { background: color-mix(in srgb, var(--primary, #558bea) 14%, transparent); }
 [data-column-number][data-reader-range] { box-shadow: inset 3px 0 var(--primary, #558bea); }
+[data-column-number][data-reader-note] { opacity: 1; box-shadow: inset 4px 0 var(--warning, #cc8800); }
 `;
 
 function CodeRange({
@@ -342,6 +345,22 @@ function CodeRange({
   draftTarget,
   onAskSelection,
 }: CodeRefPanelProps & { start: number; end: number; contents: string; lines: string[] }) {
+  const host = useNoteHost(draftTarget ?? threadRef);
+  const byLine = new Map<number, ReaderNoteEntry[]>();
+  for (const note of host?.notes ?? []) {
+    if (
+      note.anchor.kind !== "code" ||
+      note.resolvedPath !== surface.path ||
+      !note.resolvedRange ||
+      (note.status !== "exact" && note.status !== "moved")
+    )
+      continue;
+    const [first, last] = note.resolvedRange;
+    if (lines.slice(first - 1, last).join("\n") !== note.anchor.snippet) continue;
+    const group = byLine.get(first);
+    if (group) group.push(note);
+    else byLine.set(first, [note]);
+  }
   const [selection, setSelection] = useState<SelectedLineRange | null>(null);
   const { resolvedTheme } = useTheme();
   const theme = useDiffThemeName(resolvedTheme);
@@ -369,6 +388,7 @@ function CodeRange({
               ) ?? []) {
                 const n = Number(row.dataset.line ?? row.dataset.columnNumber);
                 row.toggleAttribute("data-reader-range", n >= start && n <= end);
+                row.toggleAttribute("data-reader-note", byLine.has(n));
               }
               const scroller = host.closest<HTMLElement>(".file-preview-virtualizer");
               if (!scroller || revealed.current === host || !(instance instanceof VirtualizedFile))
@@ -392,6 +412,22 @@ function CodeRange({
               revealed.current = host;
             },
           }}
+          lineAnnotations={Array.from(byLine, ([lineNumber, metadata]) => ({
+            lineNumber,
+            metadata,
+          }))}
+          renderAnnotation={({ metadata }) =>
+            metadata.map((note) => (
+              <button
+                key={note.id}
+                type="button"
+                className="flex w-full items-center gap-2 border-s-2 border-warning bg-warning/10 px-3 py-1 text-start text-xs hover:bg-warning/20"
+                onClick={(event) => host?.edit(note, event.currentTarget.getBoundingClientRect())}
+              >
+                <span className="line-clamp-2 whitespace-pre-wrap">{note.body}</span>
+              </button>
+            ))
+          }
           selectedLines={selection}
         />
       </Virtualizer>

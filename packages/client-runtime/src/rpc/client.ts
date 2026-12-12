@@ -93,6 +93,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof READER_WS_METHODS.subscribeCards // reader-seam: S12
   | typeof READER_WS_METHODS.subscribeUiCommands // reader-seam: S3
   | typeof READER_WS_METHODS.subscribeJobs // reader-seam: S5
+  | typeof READER_WS_METHODS.subscribeNotes // reader-seam: S4
   | typeof READER_WS_METHODS.subscribeCodeRefs // reader-seam: S4
   | typeof WS_METHODS.terminalObserve;
 
