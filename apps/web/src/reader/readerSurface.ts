@@ -13,6 +13,8 @@ export interface ReaderSurface {
   readonly sym?: string | null;
   readonly snippetHash?: string | null;
   readonly snippet?: string | null;
+  readonly contextBefore?: string | null;
+  readonly contextAfter?: string | null;
   readonly nodeId?: string | null;
   readonly title?: string;
   readonly revealRequestId?: number;

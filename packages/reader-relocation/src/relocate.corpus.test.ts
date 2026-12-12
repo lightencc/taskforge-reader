@@ -251,6 +251,16 @@ const cases: Case[] = [
     "\n" + "x".repeat(4100),
     moved([2, 2]),
   ],
+  [
+    "lines after multi-line JS regex with odd backticks relocate exactly",
+    capture(
+      "const RE =\n  /(^```[\\s\\S]*?^```)|(`([^`\\n]+)`)/gm;\nexport function afterRegex() {\n  return 42;\n}",
+      [3, 5],
+      "a.tsx",
+    ),
+    "const RE =\n  /(^```[\\s\\S]*?^```)|(`([^`\\n]+)`)/gm;\nexport function afterRegex() {\n  return 42;\n}",
+    exact([3, 5], "a.tsx"),
+  ],
 ];
 describe("relocation mutation corpus", () => {
   it("uses context and hash captured by reader-core", () => {

@@ -94,6 +94,8 @@ export async function resolveReaderCodeRef(
     ...(surface.rev ? { rev: surface.rev } : {}),
     ...(surface.snippetHash ? { snippetHash: surface.snippetHash } : {}),
     ...(surface.snippet ? { snippet: surface.snippet } : {}),
+    ...(surface.contextBefore !== undefined ? { contextBefore: surface.contextBefore } : {}),
+    ...(surface.contextAfter !== undefined ? { contextAfter: surface.contextAfter } : {}),
     ...(surface.sym ? { sym: surface.sym } : {}),
   };
 
@@ -385,9 +387,7 @@ function CodeRange({
               });
               scroller.scrollTo({
                 top,
-                behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-                  ? "instant"
-                  : "smooth",
+                behavior: "instant",
               });
               revealed.current = host;
             },
