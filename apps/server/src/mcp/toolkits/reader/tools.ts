@@ -3,12 +3,16 @@ import {
   OrchestratorMcpFailure,
   PositiveInt,
   ReaderAnchorStatus,
+  ReaderContentRef,
+  ReaderOpenLocation,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ReaderService from "../../../reader/ReaderService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -59,4 +63,41 @@ export const ReaderCheckAnchorsTool = Tool.make("reader_check_anchors", {
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false);
 
-export const ReaderToolkit = Toolkit.make(ReaderCheckAnchorsTool);
+const threadTool = {
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    ReaderService.ReaderService,
+  ],
+};
+
+const openLocation = Tool.make("reader_open_location", {
+  ...threadTool,
+  description:
+    "Reveal a workspace file range in this thread's Reader panel. Lines are 1-based. No viewer means delivered=false.",
+  parameters: ReaderOpenLocation,
+  success: Schema.Struct({ requestId: Schema.String, delivered: Schema.Boolean }),
+})
+  .annotate(Tool.Title, "Open code location")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const showCard = Tool.make("reader_show_card", {
+  ...threadTool,
+  description: "Add a Reader reference card to this conversation. Expand only on request.",
+  parameters: Schema.Struct({ content: ReaderContentRef, expand: Schema.optional(Schema.Boolean) }),
+  success: Schema.Struct({ cardId: Schema.String }),
+})
+  .annotate(Tool.Title, "Show reading card")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+export const ReaderToolkit = Toolkit.make(ReaderCheckAnchorsTool, openLocation, showCard);

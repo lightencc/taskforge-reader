@@ -91,6 +91,10 @@ function makeReaderMcpLayer(workspaceRoot: string) {
               id: threadId,
               projectId,
               worktreePath: null,
+              activeRunId: "run:reader-mcp-test",
+              providerInstanceId: threadScope.thread?.providerInstanceId,
+              deletedAt: null,
+              archivedAt: null,
             } as unknown as OrchestrationV2ThreadShell)
           : null,
       ),
@@ -125,6 +129,38 @@ const callCheckAnchors = (
   );
 
 describe("ReaderToolkit", () => {
+  it.effect("binds reading tools to a live caller and rejects a stale provider", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      yield* fs.writeFileString(`${root}/index.ts`, "export const id = 42;\n");
+      yield* Effect.gen(function* () {
+        const server = yield* McpServer.McpServer;
+        const call = (name: string, args: Record<string, unknown>, scope = threadScope) =>
+          server
+            .callTool({ name, arguments: args })
+            .pipe(
+              Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+              Effect.provideService(McpSchema.McpServerClient, mcpClient),
+            );
+        const location = { path: "index.ts", startLine: 1 };
+        const response = yield* call("reader_open_location", location);
+        expect(response.structuredContent).toMatchObject({ delivered: false });
+        const stale = {
+          ...threadScope,
+          thread: { ...threadScope.thread!, providerInstanceId: ProviderInstanceId.make("stale") },
+        };
+        expect((yield* call("reader_open_location", location, stale)).isError).toBe(true);
+        const content = { kind: "review" };
+        const card = yield* call("reader_show_card", { content });
+        const events = yield* ReaderService.ReaderService;
+        const saved = yield* events.listCards(threadId);
+        expect(saved).toMatchObject([{ content }]);
+        expect(card.structuredContent).toEqual({ cardId: saved[0]?.cardId });
+      }).pipe(Effect.provide(makeReaderMcpLayer(root)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("validates exact, moved, changed, and lost anchors and rejects path traversal", () =>
     Effect.scoped(
       Effect.gen(function* () {

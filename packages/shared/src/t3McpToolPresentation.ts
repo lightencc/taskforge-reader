@@ -471,6 +471,8 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
   // reader-seam: S7
+  reader_show_card: tool(["Show", "Showing", "Showed", "reading card"], "project-read"),
+  reader_open_location: tool(["Open", "Opening", "Opened", "code location"], "project-read"),
   reader_check_anchors: tool(["Check", "Checking", "Checked", "code anchors"], "project-read"),
 };
 

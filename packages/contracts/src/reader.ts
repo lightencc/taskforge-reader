@@ -14,11 +14,17 @@ import {
 } from "./readerProjection.ts";
 export * from "./readerProjection.ts";
 
+import { ReaderCard, ReaderUiCommand } from "./readerContent.ts";
+
 export const READER_WS_METHODS = {
   getProjection: "reader.getProjection",
   projectionRisk: "reader.projectionRisk",
   projectionDiff: "reader.projectionDiff",
   narrateProjection: "reader.narrateProjection",
+  listCards: "reader.listCards",
+  saveCard: "reader.saveCard",
+  subscribeCards: "reader.subscribeCards",
+  subscribeUiCommands: "reader.subscribeUiCommands",
   getCodeRefs: "reader.getCodeRefs",
   resolveCodeRef: "reader.resolveCodeRef",
   checkAnchors: "reader.checkAnchors",
@@ -193,6 +199,7 @@ const WsReaderSubscribeCodeRefsRpc = Rpc.make(READER_WS_METHODS.subscribeCodeRef
   stream: true,
 });
 
+const readerThread = Schema.Struct({ threadId: ThreadId });
 export const ReaderRpcGroup = RpcGroup.make(
   Rpc.make(READER_WS_METHODS.getProjection, {
     payload: ReaderProjectionInput,
@@ -213,6 +220,28 @@ export const ReaderRpcGroup = RpcGroup.make(
     payload: ReaderNarrativeInput,
     success: Schema.String,
     error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.listCards, {
+    payload: readerThread,
+    success: Schema.Array(ReaderCard),
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.saveCard, {
+    payload: Schema.Struct({ threadId: ThreadId, card: ReaderCard }),
+    success: Schema.Void,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.subscribeCards, {
+    payload: readerThread,
+    success: Schema.Struct({ cards: Schema.Array(ReaderCard), expand: Schema.Boolean }),
+    error: ReaderRpcFailure,
+    stream: true,
+  }),
+  Rpc.make(READER_WS_METHODS.subscribeUiCommands, {
+    payload: readerThread,
+    success: ReaderUiCommand,
+    error: ReaderRpcFailure,
+    stream: true,
   }),
   WsReaderGetCodeRefsRpc,
   WsReaderResolveCodeRefRpc,

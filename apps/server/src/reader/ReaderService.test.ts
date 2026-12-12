@@ -778,6 +778,64 @@ describe("RefResolver & ReaderService", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect(
+    "retains cards on reconnect but never replays a code reveal or delivers it across threads",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "reader-events-" }),
+        );
+        yield* fs.writeFileString(path.join(root, "index.ts"), "export const id = 42;\n");
+        const threadId = ThreadId.make("reader:active");
+        const other = ThreadId.make("reader:other");
+        const location = { path: "index.ts", startLine: 1 };
+        yield* Effect.gen(function* () {
+          const events = yield* ReaderService.ReaderService;
+          const unseen = yield* events.openLocation(threadId, location);
+          assert.isFalse(unseen.delivered);
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* Effect.asVoid(events.subscribeUiCommands(other));
+              assert.isFalse((yield* events.openLocation(threadId, location)).delivered);
+              const live = yield* events.subscribeUiCommands(threadId);
+              const visible = yield* events.openLocation(threadId, location);
+              assert.isTrue(visible.delivered);
+              assert.deepStrictEqual(
+                yield* Stream.runHead(live),
+                Option.some({ ...location, endLine: 1, requestId: visible.requestId }),
+              );
+            }),
+          );
+          assert.isFalse((yield* events.openLocation(threadId, location)).delivered);
+          const initial = yield* events.subscribeCards(threadId);
+          const content = { kind: "wiki-page", nodeId: "flow.checkout" } as const;
+          const { cardId } = yield* events.showCard(threadId, content, true);
+          const snapshots = yield* initial.pipe(Stream.take(2), Stream.runCollect);
+          assert.isTrue(snapshots[1]!.expand);
+          const saved = snapshots[1]!.cards[0]!;
+          assert.strictEqual(saved.cardId, cardId);
+          yield* events.saveCard(threadId, saved);
+          const reconnect = yield* events.subscribeCards(threadId);
+          assert.deepStrictEqual(
+            yield* Stream.runHead(reconnect),
+            Option.some({ cards: [saved], expand: false }),
+          );
+          assert.deepStrictEqual(yield* events.listCards(other), []);
+          assert.strictEqual(
+            (yield* Effect.flip(events.saveCard(other, saved))).code,
+            "workspace_not_found",
+          );
+          const db = yield* ReaderDatabase.ReaderDatabase;
+          yield* db.deleteThreadData(threadId, "thread.archived");
+          assert.deepStrictEqual(yield* events.listCards(threadId), [saved]);
+          yield* db.deleteThreadData(threadId, "thread.deleted");
+          assert.deepStrictEqual(yield* events.listCards(threadId), []);
+        }).pipe(Effect.provide(makeTestLayer({ workspaceRoot: root, threadId })));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("enforces AuthOrchestrationReadScope across ReaderServerRpcGroup handlers", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -832,6 +890,15 @@ describe("RefResolver & ReaderService", () => {
       );
       yield* Effect.gen(function* () {
         const authorizedClient = yield* RpcTest.makeClient(ReaderRpc.ReaderServerRpcGroup);
+        const denied = yield* authorizedClient[READER_WS_METHODS.saveCard]({
+          threadId,
+          card: {
+            cardId: "blocked",
+            createdAt: "2026-12-12T00:00:00Z",
+            content: { kind: "review" },
+          },
+        }).pipe(Effect.flip);
+        assert.strictEqual(denied._tag, "EnvironmentAuthorizationError");
         const resolved = yield* authorizedClient[READER_WS_METHODS.resolveCodeRef]({
           cwd: repoDir,
           path: "hello.ts",

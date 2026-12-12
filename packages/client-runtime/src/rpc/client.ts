@@ -90,6 +90,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeWorktreeSetup
   | typeof WS_METHODS.subscribeProjectClones
   | typeof WS_METHODS.terminalAttach
+  | typeof READER_WS_METHODS.subscribeCards // reader-seam: S12
+  | typeof READER_WS_METHODS.subscribeUiCommands // reader-seam: S3
   | typeof READER_WS_METHODS.subscribeCodeRefs // reader-seam: S4
   | typeof WS_METHODS.terminalObserve;
 

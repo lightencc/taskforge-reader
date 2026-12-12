@@ -1,4 +1,5 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+import { readerToolLocation } from "../../reader/readerToolLocation";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
   getQuestionAnswerPreview,
@@ -776,6 +777,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 {answerPreview}
               </span>
             ) : null}
+            {payload?.type === "dynamic_tool" &&
+              readerToolLocation(threadRef, payload.toolName, payload.input)}
             {mcpSignIn}
           </p>
         </div>

@@ -1,4 +1,4 @@
-import { MessageId, ThreadId } from "@t3tools/contracts";
+import { MessageId, ReaderCard, ThreadId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -61,6 +61,13 @@ interface ReaderCodeRefRow {
 export class ReaderDatabase extends Context.Service<
   ReaderDatabase,
   {
+    readonly saveCard: (
+      threadId: ThreadId,
+      card: ReaderCard,
+    ) => Effect.Effect<boolean, ReaderDatabaseError>;
+    readonly listCards: (
+      threadId: ThreadId,
+    ) => Effect.Effect<readonly ReaderCard[], ReaderDatabaseError>;
     readonly upsertCodeRefs: (
       refs: ReadonlyArray<ReaderStoredCodeRef>,
     ) => Effect.Effect<void, ReaderDatabaseError>;
@@ -68,7 +75,10 @@ export class ReaderDatabase extends Context.Service<
       threadId: ThreadId,
       messageIds?: ReadonlyArray<MessageId>,
     ) => Effect.Effect<ReadonlyArray<ReaderStoredCodeRef>, ReaderDatabaseError>;
-    readonly deleteThreadCodeRefs: (threadId: ThreadId) => Effect.Effect<void, ReaderDatabaseError>;
+    readonly deleteThreadData: (
+      threadId: ThreadId,
+      reason: "thread.deleted" | "thread.archived",
+    ) => Effect.Effect<void, ReaderDatabaseError>;
   }
 >()("t3/reader/ReaderDatabase") {}
 
@@ -114,6 +124,14 @@ const makeForFilename = Effect.fn("ReaderDatabase.makeForFilename")(function* (f
       yield* sql`PRAGMA synchronous = NORMAL;`;
     }
     yield* sql`
+      CREATE TABLE IF NOT EXISTS reader_cards (
+        thread_id TEXT NOT NULL,
+        card_id TEXT NOT NULL,
+        record TEXT NOT NULL,
+        PRIMARY KEY (thread_id, card_id)
+      );
+    `;
+    yield* sql`
       CREATE TABLE IF NOT EXISTS reader_code_refs (
         thread_id TEXT NOT NULL,
         message_id TEXT NOT NULL,
@@ -138,6 +156,28 @@ const makeForFilename = Effect.fn("ReaderDatabase.makeForFilename")(function* (f
         ON reader_code_refs (thread_id);
     `;
   }).pipe(Effect.mapError((cause) => new ReaderDatabaseError({ operation: "init", cause })));
+
+  const cardJson = Schema.fromJsonString(ReaderCard);
+  const encodeCard = Schema.encodeEffect(cardJson);
+  const decodeCard = Schema.decodeUnknownEffect(cardJson);
+  const saveCard = Effect.fn("ReaderDatabase.saveCard")(
+    function* (threadId: ThreadId, card: ReaderCard) {
+      const record = yield* encodeCard(card);
+      const rows = yield* sql`INSERT INTO reader_cards(thread_id, card_id, record)
+      VALUES (${threadId}, ${card.cardId}, ${record}) ON CONFLICT DO NOTHING RETURNING card_id`;
+      return rows.length > 0;
+    },
+    Effect.mapError((cause) => new ReaderDatabaseError({ operation: "upsert", cause })),
+  );
+  const listCards = Effect.fn("ReaderDatabase.listCards")(
+    function* (threadId: ThreadId) {
+      const rows = yield* sql<{
+        record: string;
+      }>`SELECT record FROM reader_cards WHERE thread_id = ${threadId} ORDER BY rowid`;
+      return yield* Effect.forEach(rows, ({ record }) => decodeCard(record));
+    },
+    Effect.mapError((cause) => new ReaderDatabaseError({ operation: "list", cause })),
+  );
 
   const upsertCodeRefs: ReaderDatabase["Service"]["upsertCodeRefs"] = Effect.fn(
     "ReaderDatabase.upsertCodeRefs",
@@ -233,18 +273,26 @@ const makeForFilename = Effect.fn("ReaderDatabase.makeForFilename")(function* (f
     return stored.filter((row) => allowed.has(row.messageId));
   });
 
-  const deleteThreadCodeRefs: ReaderDatabase["Service"]["deleteThreadCodeRefs"] = Effect.fn(
-    "ReaderDatabase.deleteThreadCodeRefs",
-  )(function* (threadId) {
-    yield* sql`DELETE FROM reader_code_refs WHERE thread_id = ${threadId};`.pipe(
-      Effect.mapError((cause) => new ReaderDatabaseError({ operation: "delete", cause })),
-    );
+  const deleteThreadData: ReaderDatabase["Service"]["deleteThreadData"] = Effect.fn(
+    "ReaderDatabase.deleteThreadData",
+  )(function* (threadId, reason) {
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`DELETE FROM reader_code_refs WHERE thread_id = ${threadId};`;
+          if (reason === "thread.deleted")
+            yield* sql`DELETE FROM reader_cards WHERE thread_id = ${threadId};`;
+        }),
+      )
+      .pipe(Effect.mapError((cause) => new ReaderDatabaseError({ operation: "delete", cause })));
   });
 
   return ReaderDatabase.of({
+    saveCard,
+    listCards,
     upsertCodeRefs,
     listCodeRefs,
-    deleteThreadCodeRefs,
+    deleteThreadData,
   });
 });
 
