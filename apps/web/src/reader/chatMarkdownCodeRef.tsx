@@ -71,7 +71,7 @@ function extractFileLinkIndexByOffset(
 
 const EMPTY_OFFSET_MAP: ReadonlyMap<number, number> = new Map();
 
-export function useChatMarkdownCodeRefLookup(
+function useChatMarkdownCodeRefLookup(
   threadRef: ScopedThreadRef | undefined,
   messageId: MessageId | undefined,
   text?: string,
@@ -108,7 +108,7 @@ export function useChatMarkdownCodeRefLookup(
 
 export const useCodeRefs = useChatMarkdownCodeRefLookup;
 
-export function openChatFileOrCodeRef(
+function openChatFileOrCodeRef(
   threadRef: ScopedThreadRef,
   fileLinkMeta: MarkdownFileLinkMeta,
   panelPath: string | null,
