@@ -9500,7 +9500,7 @@
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
   "e9f4b93c4ec30453": "Inloggningskod",
-  "08865ffa1e05ef2e": [
+  "e54aeb91e93dd8a3": [
     "Hämta en från Använd TaskForge Reader i en annan app (MCP), Inställningar → Delning och åtkomst eller",
     " ",
     {
@@ -16413,7 +16413,7 @@
   "e1fcc4b74faaae02": "Ta bort kortkommando…",
   "efa55bbb1d3aa45e": "Granska ändringar",
   "3e02b74615e20d82": "Manuell konfiguration",
-  "eed1c428d27671bd": [
+  "00ae293461ef8ff4": [
     "Stäng av inspelning i TaskForge Reader för att stoppa den. Ta bort kortkommandot från ",
     {
       "i": 1,
@@ -17891,7 +17891,7 @@
   ],
   "0c2beb684fd0c722": [["label"], " svarade inte"],
   "1ae071eea1b439ff": [
-    "Återkalla ”den här datorns session under Delning och åtkomst på ",
+    "Återkalla den här datorns session under Delning och åtkomst på ",
     ["label"],
     " för att avsluta sessionen där också."
   ],

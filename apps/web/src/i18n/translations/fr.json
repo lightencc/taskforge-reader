@@ -9614,7 +9614,7 @@
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
   "e9f4b93c4ec30453": "Code de connexion",
-  "08865ffa1e05ef2e": [
+  "e54aeb91e93dd8a3": [
     "Obtenez-en un via Utiliser TaskForge Reader dans une autre app (MCP), Paramètres → Partage et accès, ou",
     " ",
     {
@@ -16576,7 +16576,7 @@
   "e1fcc4b74faaae02": "Supprimer le raccourci…",
   "efa55bbb1d3aa45e": "Vérifier les modifications",
   "3e02b74615e20d82": "Configuration manuelle",
-  "eed1c428d27671bd": [
+  "00ae293461ef8ff4": [
     "Désactivez la capture dans TaskForge Reader pour l’arrêter. Supprimez le raccourci de ",
     {
       "i": 1,
@@ -18077,7 +18077,7 @@
   ],
   "0c2beb684fd0c722": [["label"], " n’a pas répondu"],
   "1ae071eea1b439ff": [
-    "Révoquez « la session de cet ordinateur » dans Partage et accès sur ",
+    "Révoquez la session de cet ordinateur dans Partage et accès sur ",
     ["label"],
     " pour y fermer aussi la session."
   ],

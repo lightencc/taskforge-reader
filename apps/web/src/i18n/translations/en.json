@@ -9395,9 +9395,8 @@
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
   "e9f4b93c4ec30453": "Sign-in code",
-  "08865ffa1e05ef2e": [
-    "Get one from Use TaskForge Reader in another app (MCP), Settings → Sharing & access, or",
-    " ",
+  "e54aeb91e93dd8a3": [
+    "Get one from Use TaskForge Reader in another app (MCP), Settings → Sharing & access, or ",
     {
       "t": "code",
       "i": 1,
@@ -16289,14 +16288,14 @@
   "e1fcc4b74faaae02": "Remove shortcut…",
   "efa55bbb1d3aa45e": "Review changes",
   "3e02b74615e20d82": "Manual setup",
-  "eed1c428d27671bd": [
-    "Turn capture off in TaskForge Reader to stop it. Remove the shortcut from ",
+  "00ae293461ef8ff4": [
+    "Turn capture off in TaskForge Reader to stop it. Remove the shortcut from",
+    " ",
     {
       "i": 1,
       "v": "v"
     },
-    " ",
-    "to free up the keys."
+    " to free up the keys."
   ],
   "4bf700ad94c0c486": "I've added the shortcut",
   "cfbbe439fd61d6dd": "ChatGPT account to connect",

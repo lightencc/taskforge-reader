@@ -10498,7 +10498,7 @@
   ],
   "c54cc9c75db9dc58": "Zatwierdzaj tylko logowanie, które właśnie rozpocząłeś.",
   "e9f4b93c4ec30453": "Kod logowania",
-  "08865ffa1e05ef2e": [
+  "e54aeb91e93dd8a3": [
     "Uzyskaj go w opcji Użyj TaskForge Reader w innej aplikacji (MCP), w Ustawienia → Udostępnianie i dostęp albo po wykonaniu",
     " ",
     {
@@ -17872,7 +17872,7 @@
   "e1fcc4b74faaae02": "Usuń skrót…",
   "efa55bbb1d3aa45e": "Przejrzyj zmiany",
   "3e02b74615e20d82": "Konfiguracja ręczna",
-  "eed1c428d27671bd": [
+  "00ae293461ef8ff4": [
     "Wyłącz przechwytywanie w TaskForge Reader, aby to zatrzymać. Usuń skrót z ",
     {
       "i": 1,
@@ -19416,9 +19416,9 @@
   ],
   "0c2beb684fd0c722": [["label"], " nie odpowiedział"],
   "1ae071eea1b439ff": [
-    "Odwołaj sesję tego komputera w Udostępnianiu i dostępie ",
+    "Aby zakończyć sesję również na urządzeniu ",
     ["label"],
-    "'s, aby tam też zakończyć sesję."
+    ", odwołaj sesję tego komputera w sekcji Udostępnianie i dostęp."
   ],
   "135dc50eb50cd920": "Nie udało się zapomnieć powiązania",
   "130e51beb6cf5aad": "Powiąż środowisko",
