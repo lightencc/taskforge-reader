@@ -93,18 +93,25 @@ export function inferArchitectureModel(
     if (top !== ".") dirs.set(top, top);
   }
   if (files.some((f) => !f.path.includes("/")) && !dirs.has(".")) dirs.set(".", "root");
+  const counts = new Map<string, number>();
+  for (const id of dirs.values()) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const used = new Set<string>();
+  const sorted = [...dirs].sort(
+    ([a], [b]) =>
+      Number(a === ".") - Number(b === ".") || b.length - a.length || a.localeCompare(b),
+  );
   return {
-    modules: [...dirs]
-      .sort(
-        ([a], [b]) =>
-          Number(a === ".") - Number(b === ".") || b.length - a.length || a.localeCompare(b),
-      )
-      .map(([dir, id]) => ({
+    modules: sorted.map(([dir, baseId]) => {
+      let id = counts.get(baseId)! > 1 && dir !== "." ? dir.replaceAll("/", "-") : baseId;
+      while (used.has(id)) id += "-" + dir.replaceAll("/", "-");
+      used.add(id);
+      return {
         id,
         title: id,
         summary: "",
         paths: [dir === "." ? "**" : dir + "/**"],
-      })),
+      };
+    }),
     rules: [],
   };
 }
@@ -237,11 +244,15 @@ export function analyzeDependencies(
         edges.set(key, { from, to, confidence });
     }
   }
-  for (const pkg of packages)
+  for (const pkg of packages) {
+    const manifestKind = path.basename(pkg.manifest);
     for (const name of pkg.dependencies) {
-      const target = packages.find((p) => p.name === name);
+      const target =
+        packages.find((p) => p.name === name && path.basename(p.manifest) === manifestKind) ??
+        packages.find((p) => p.name === name);
       if (target) connect(pkg.manifest, target.manifest, "authoritative");
     }
+  }
   const roots = packages.toSorted((a, b) => b.manifest.length - a.manifest.length);
   const extensions = [
     "",

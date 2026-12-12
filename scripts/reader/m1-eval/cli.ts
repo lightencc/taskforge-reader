@@ -12,6 +12,7 @@ import { gitLines } from "../../check-changed.ts";
 import { createBlindedEvalPackage, unblindAndScore } from "./blindEval.ts";
 import { checkCitations } from "./citationCheck.ts";
 import { replayCommitMaintenance } from "./commitReplay.ts";
+import { verifyJobProgressOnRepo, verifyMcpSecurityOnRepo } from "./pilotVerify.ts";
 
 const read = Effect.fn(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -153,8 +154,51 @@ const replay = Command.make(
     } else yield* Console.log(report);
   }),
 );
+const verifyJobs = Command.make(
+  "verify-jobs",
+  {
+    repo: Flag.String("repo"),
+    readerDir: Flag.String("reader-dir"),
+    home: Flag.String("home"),
+    since: opt("since"),
+    out: opt("out"),
+  },
+  Effect.fn(function* ({ repo, readerDir, home, since, out }) {
+    const sinceCommit = Option.getOrUndefined(since);
+    const report = encode(
+      yield* Effect.promise(() =>
+        verifyJobProgressOnRepo({
+          repoRoot: repo,
+          readerDir,
+          homeDir: home,
+          ...(sinceCommit === undefined ? {} : { sinceCommit }),
+        }),
+      ),
+    );
+    if (Option.isSome(out)) {
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(out.value, report);
+    } else yield* Console.log(report);
+  }),
+);
+const verifySecurity = Command.make(
+  "verify-security",
+  {
+    repo: Flag.String("repo"),
+    readerDir: Flag.String("reader-dir"),
+    home: Flag.String("home"),
+    out: opt("out"),
+  },
+  Effect.fn(function* ({ repo, readerDir, home, out }) {
+    const report = encode(verifyMcpSecurityOnRepo({ repoRoot: repo, readerDir, homeDir: home }));
+    if (Option.isSome(out)) {
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(out.value, report);
+    } else yield* Console.log(report);
+  }),
+);
 export const command = Command.make("m1-eval").pipe(
-  Command.withSubcommands([generate, score, replay, citations]),
+  Command.withSubcommands([generate, score, replay, citations, verifyJobs, verifySecurity]),
 );
 if (import.meta.main)
   Command.run(command, { version: "1" }).pipe(

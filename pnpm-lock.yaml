@@ -2986,9 +2986,15 @@ importers:
       '@t3tools/tailscale':
         specifier: workspace:*
         version: link:../packages/tailscale
+      '@taskforge-reader/analyzer':
+        specifier: workspace:*
+        version: link:../packages/reader-analyzer
       '@taskforge-reader/core':
         specifier: workspace:*
         version: link:../packages/reader-core
+      '@taskforge-reader/mcp':
+        specifier: workspace:*
+        version: link:../packages/reader-mcp
       agent-device:
         specifier: 0.22.0
         version: 0.22.0(ai@7.0.187(zod@4.6.7))

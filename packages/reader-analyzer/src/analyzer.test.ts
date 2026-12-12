@@ -347,3 +347,24 @@ it("indexes declaration ranges through multiline signatures, types and literal b
     ["Box", 4, 5],
   ]);
 });
+
+it("disambiguates duplicate package names across Rust and JS manifests", () => {
+  const f = fixture({
+    "desktop/package.json": JSON.stringify({ name: "app-desktop" }),
+    "desktop/src/index.ts": "export const web = 1;\n",
+    "native/crates/core/Cargo.toml": '[package]\nname = "app-core"\nversion = "0.1.0"\n',
+    "native/crates/core/src/lib.rs": "pub fn core() {}\n",
+    "native/crates/desktop/Cargo.toml":
+      '[package]\nname = "app-desktop"\nversion = "0.1.0"\n[dependencies]\napp-core = { path = "../core" }\n',
+    "native/crates/desktop/src/main.rs": "fn main() {}\n",
+  });
+  initReader(f.options);
+  const result = analyzeRepository(f.options);
+  const ids = result.facts.architecture.modules.map((m) => m.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(result.facts.moduleEdges).toContainEqual({
+    from: "native-crates-desktop",
+    to: "app-core",
+    confidence: "authoritative",
+  });
+});
