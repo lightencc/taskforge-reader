@@ -1,5 +1,6 @@
-import { readProjectionInput } from "@taskforge-reader/analyzer";
-import { projectChanges } from "@taskforge-reader/core";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { readerWorkerEntry } from "./jobs/executors.ts";
+import { projectChanges, type ProjectionInput } from "@taskforge-reader/core";
 import { isPathWithinWorkspace } from "@taskforge/reader-relocation";
 import {
   type ProjectId,
@@ -17,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ProcessRunner from "../processRunner.ts";
@@ -40,6 +42,7 @@ export class ProjectionService extends Context.Service<
   }
 >()("t3/reader/ProjectionService") {}
 
+const decodeWorkerOutput = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 const sha = /^[0-9a-f]{40}$/i;
 const unavailable = new ReaderRpcError({
   code: "invalid_revision",
@@ -55,21 +58,56 @@ export const make = Effect.fn("ProjectionService.make")(function* (
   ) => Effect.Effect<string, ReaderRpcError>,
 ) {
   const runner = yield* ProcessRunner.ProcessRunner;
+  const executable = yield* HostProcess.ExecutablePath;
+  const bundled = yield* HostProcess.IsExecutable;
   const permits = yield* Semaphore.make(2);
   const facts = yield* Cache.make({
     capacity: 16,
     timeToLive: "5 minutes",
     lookup: Effect.fn("ProjectionService.read")(function* ({ root, base, head }: RevisionPair) {
-      return yield* permits.withPermits(1)(
-        Effect.tryPromise({
-          try: () => readProjectionInput(root, base, head),
-          catch: () =>
-            new ReaderRpcError({
-              code: "internal_error",
-              message: "Could not analyze both Git revisions.",
-            }),
-        }),
+      // Parsing both revisions of a large repository can block the server heartbeat.
+      const failed = new ReaderRpcError({
+        code: "internal_error",
+        message: "Could not analyze both Git revisions.",
+      });
+      const result = yield* permits
+        .withPermits(1)(
+          runner.run({
+            command: executable,
+            args: [
+              ...(bundled ? [] : [readerWorkerEntry]),
+              "__reader-job",
+              "projection",
+              root,
+              base,
+              head,
+            ],
+            env: { ELECTRON_RUN_AS_NODE: "1", GIT_NO_LAZY_FETCH: "1" },
+            timeout: "3 minutes",
+            maxOutputBytes: 32 * 1024 * 1024,
+          }),
+        )
+        .pipe(
+          Effect.tapError((error) =>
+            Effect.logDebug("Reader comparison failed", { category: error._tag }),
+          ),
+          Effect.mapError(() => failed),
+        );
+      if (result.code !== 0 || result.stdoutTruncated) return yield* failed;
+      const decoded = yield* decodeWorkerOutput(result.stdout).pipe(
+        Effect.tapError(() => Effect.logDebug("Reader comparison returned invalid JSON")),
+        Effect.mapError(() => failed),
       );
+      if (
+        !decoded ||
+        typeof decoded !== "object" ||
+        !("base" in decoded) ||
+        decoded.base !== base ||
+        !("head" in decoded) ||
+        decoded.head !== head
+      )
+        return yield* failed;
+      return decoded as ProjectionInput;
     }),
   });
 

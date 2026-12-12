@@ -11,6 +11,7 @@ import {
   importSpecifiers,
   isIntentDocument,
   readSource,
+  readProjectionInput,
   resolveGitAnchor,
   scanRepository,
   supportsDependencies,
@@ -375,7 +376,13 @@ function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): Sta
   });
 }
 
-export function runStage(args: string[]) {
+export async function runStage(args: string[]) {
+  if (args[0] === "projection" && args.length === 4) {
+    const facts = await readProjectionInput(args[1]!, args[2]!, args[3]!);
+    process.stdout.write(JSON.stringify(facts));
+    return;
+  }
+
   const store = new ReaderSqliteStore({ homeDir: args[0]! });
   try {
     send(analyze(store, args[1]!, Number(args[2])));

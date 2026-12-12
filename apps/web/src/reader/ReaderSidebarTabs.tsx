@@ -70,6 +70,7 @@ export function ReaderSidebarTabs({
       <Dialog.Root open={maximized} onOpenChange={setMaximized}>
         <Dialog.Portal container={container}>
           <Dialog.Popup
+            data-slot="dialog-popup"
             aria-label={tab === "read" ? label : gt`Git`}
             className="fixed inset-0 z-[55] flex flex-col overflow-hidden bg-background p-4 text-foreground outline-none [-webkit-app-region:no-drag]"
           >
