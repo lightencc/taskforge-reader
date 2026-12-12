@@ -6,6 +6,8 @@ export const loadPullRequestDetailPanel = () =>
     default: module.PullRequestDetailPanel,
   }));
 
+import { loadReaderPanel } from "../../reader/ReaderPanelEntry"; // reader-seam: S3
+
 export const loadIssueDetailPanel = () =>
   import("../issue/IssueDetailPanel").then((module) => ({
     default: module.IssueDetailPanel,
@@ -30,6 +32,10 @@ export function preloadThreadPullRequestsPanel(): void {
 
 export function preloadRightPanelSurface(kind: RightPanelSurface["kind"]): void {
   switch (kind) {
+    // reader-seam: S3
+    case "reader":
+      preloadChunk(loadReaderPanel);
+      return;
     case "pull-request":
       preloadPullRequestDetailPanel();
       return;

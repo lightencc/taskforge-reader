@@ -23053,5 +23053,25 @@
     ]
   ],
   "41c31c6ea26aba37": "Organize",
-  "cdba86ce40c29852": "Hand off"
+  "cdba86ce40c29852": "Hand off",
+  "e969dfa74af38774": "Exact",
+  "c67a42ee8df723af": "Moved",
+  "d6f79f38195c3115": "Needs review",
+  "6f9d5978eeda2c23": "Stale / Lost",
+  "1413af9fd395b32b": "Workspace or file path unavailable.",
+  "f0a302238bf17e04": "Compare snippets",
+  "1777243fca0da263": "The file preview ends before this range can be verified.",
+  "4d20abb51b6672f7": "Original commit unreachable",
+  "d14553b60f0ed059": "Saved snippet",
+  "caceeec314014e86": "Loading code reference…",
+  "d7e07c559eb12e44": "Current lines",
+  "cded7512327b8598": "The composer is unavailable.",
+  "0f5371d99eec6e3a": "Selected lines",
+  "f8c9d52ca3162ad6": "Ask AI",
+  "fcb32bfbaf553b60": "Could not copy reference.",
+  "813bf01605f3f75d": "Copy ref",
+  "f977c0e04878bbcc": "No related page to display.",
+  "b6cf97c5db386443": "No note to display.",
+  "68dadbe03bcb0c80": "Related page",
+  "4558a3e06c1bb1a1": "Code reference"
 }
