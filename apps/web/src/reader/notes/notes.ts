@@ -1,3 +1,4 @@
+import { recordReaderAction } from "../paths/commands";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   createEnvironmentRpcCommand,
@@ -85,6 +86,27 @@ export function useNotes({
         { reportFailure: false },
       );
       if (exit._tag === "Failure") throw squashAtomCommandFailure(exit);
+      if (!id && selection && typeof draftTarget !== "string") {
+        void recordReaderAction(
+          { threadRef, projectId, workspaceRoot, draftTarget },
+          {
+            kind: "note",
+            noteId: exit.value,
+            ...(selection.nodeId ? { nodeId: selection.nodeId } : {}),
+            ...(selection.kind === "code"
+              ? {
+                  anchors: [
+                    {
+                      path: selection.path,
+                      startLine: selection.range[0],
+                      endLine: selection.range[1],
+                    },
+                  ],
+                }
+              : {}),
+          },
+        );
+      }
       return exit.value;
     },
     async deleteNote(id: string) {

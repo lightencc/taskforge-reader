@@ -1,5 +1,42 @@
 import type { ReaderProjectionDiffInput, ReaderContentRef } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { readLocalStorageValue, useLocalStorage } from "../hooks/useLocalStorage";
 import type { FileTabMode, RightPanelSurface, ThreadRightPanelState } from "../rightPanelStore";
+
+const rememberPanel = "reader.rememberPanel";
+
+export function useRememberPanel() {
+  return useLocalStorage(rememberPanel, false, Schema.Boolean);
+}
+
+export function restorePanel(thread: ThreadRightPanelState) {
+  if (
+    thread.surfaces.some((s) => s.kind === "reader") &&
+    !readLocalStorageValue(rememberPanel, false, Schema.Boolean)
+  ) {
+    thread.isOpen = false;
+    delete thread.maximized;
+  }
+}
+export function closeToRight(tabs: readonly RightPanelSurface[], index: number) {
+  return tabs.filter((tab, i) => i <= index || !canCloseInBatch(tab));
+}
+
+export function canCloseInBatch(surface: RightPanelSurface) {
+  return surface.kind !== "reader" || surface.tabMode !== "kept";
+}
+
+export function keepPinned(current: ThreadRightPanelState): ThreadRightPanelState {
+  const surfaces = current.surfaces.filter((surface) => !canCloseInBatch(surface));
+  if (surfaces.length === current.surfaces.length) return current;
+  const active = surfaces.find((surface) => surface.id === current.activeSurfaceId) ?? surfaces[0];
+  return {
+    ...current,
+    surfaces,
+    isOpen: current.isOpen && !!active,
+    activeSurfaceId: active?.id ?? null,
+  };
+}
 
 export interface ReaderSurface {
   readonly kind: "reader";

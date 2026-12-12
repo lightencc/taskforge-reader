@@ -1,7 +1,7 @@
 import type { ReaderNoteEntry, ReaderNoteSelection } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { NotebookPenIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useLayoutEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "~/components/ui/button";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -120,6 +120,29 @@ export function ReaderSelectionHost(props: NoteProps) {
   );
 }
 
+function InlineNote({
+  block,
+  root,
+  children,
+}: {
+  block: Element | null;
+  root: HTMLElement;
+  children: ReactNode;
+}) {
+  const [host] = useState(() => {
+    const marker = document.createElement("div");
+    marker.dataset.readerAnnotation = "";
+    return marker;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Markdown owns its HTML. Mount beside the selected paragraph so React never portals into its innerHTML.
+  useLayoutEffect(() => {
+    if (block && block !== root && root.contains(block)) block.after(host);
+    else root.append(host);
+    return () => host.remove();
+  }, [block, root, host]);
+  return createPortal(children, host);
+}
+
 function SelectionLayer(props: NoteProps) {
   const { workspace, openNoteTab } = props;
   const { notes, canEdit } = useNotes(workspace);
@@ -235,25 +258,29 @@ function SelectionLayer(props: NoteProps) {
   const close = () => setOverlay(null);
   return (
     <>
-      {marks.map(({ id, root, range }, index) => {
+      {marks.map(({ id, root, range }) => {
         const note = entries.find((n) => n.id === id);
         if (!range || !note) return null;
         const block = range.endContainer.parentElement?.closest("p,li,blockquote,pre");
-        return createPortal(
-          <button
-            data-reader-annotation=""
-            type="button"
-            className="my-1 flex max-w-full items-start gap-1.5 rounded-md border-s-2 border-warning/70 bg-warning/10 px-2 py-1 text-start text-xs font-normal hover:bg-warning/20"
-            onClick={(event) => {
-              event.stopPropagation();
-              edit(note, event.currentTarget.getBoundingClientRect());
-            }}
+        return (
+          <InlineNote
+            key={id + (root.closest("[data-right-panel-surface-content]") ? ":panel" : ":center")}
+            block={block ?? null}
+            root={root}
           >
-            <NotebookPenIcon className="size-3.5 shrink-0" />
-            <span className="line-clamp-2 wrap-anywhere">{note.body}</span>
-          </button>,
-          block && root.contains(block) ? block : root,
-          id + index,
+            <button
+              data-reader-annotation=""
+              type="button"
+              className="my-1 flex max-w-full items-start gap-1.5 rounded-md border-s-2 border-warning/70 bg-warning/10 px-2 py-1 text-start text-xs font-normal hover:bg-warning/20"
+              onClick={(event) => {
+                event.stopPropagation();
+                edit(note, event.currentTarget.getBoundingClientRect());
+              }}
+            >
+              <NotebookPenIcon className="size-3.5 shrink-0" />
+              <span className="line-clamp-2 wrap-anywhere">{note.body}</span>
+            </button>
+          </InlineNote>
         );
       })}
       {moving &&

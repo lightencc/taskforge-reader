@@ -1,3 +1,9 @@
+import { ReaderModelView } from "../model";
+import { ReaderNoteView } from "../notes";
+import { openNoteTab } from "../openNoteTab";
+import { ReaderPathView, ReaderNodeActions } from "../paths";
+import { JobProgressView } from "../jobs";
+import { ProjectionView } from "../ProjectionView";
 import type { ReaderContentRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import type { ReaderWorkspace } from "../readerContent";
@@ -30,7 +36,7 @@ export function useReaderLabel(content: ReaderContentRef) {
           : `${content.base} … ${content.head}`,
       };
     case "job":
-      return { typeLabel: gt`Generation progress`, title: content.jobId };
+      return { typeLabel: gt`Generation progress`, title: gt`Wiki generation` };
     case "review":
       return { typeLabel: gt`Wiki`, title: gt`Review queue` };
     case "notes":
@@ -42,12 +48,50 @@ export function useReaderLabel(content: ReaderContentRef) {
   }
 }
 
-export function ReaderContentView({ workspace, content }: ReaderContentProps) {
-  const { title } = useReaderLabel(content);
-  return (
-    <article className="space-y-2 p-5 wrap-anywhere">
-      <h2 className="text-xl font-semibold">{title}</h2>
-      <p className="font-mono text-xs text-muted-foreground">{workspace.workspaceRoot}</p>
-    </article>
-  );
+export function ReaderContentView({
+  workspace,
+  content,
+  open,
+  onBackground,
+}: ReaderContentProps & { onBackground?: () => void }) {
+  switch (content.kind) {
+    case "wiki-page":
+    case "review":
+    case "diagram":
+      return (
+        <>
+          <div className="mx-auto max-w-5xl p-4 sm:px-6">
+            <ReaderModelView workspace={workspace} content={content} open={open} />
+          </div>
+          {content.kind === "wiki-page" && typeof workspace.draftTarget !== "string" && (
+            <div className="mx-auto max-w-3xl px-4 pb-4">
+              <ReaderNodeActions workspace={workspace} nodeId={content.nodeId} open={open} />
+            </div>
+          )}
+        </>
+      );
+    case "job":
+      return (
+        <JobProgressView
+          workspace={workspace}
+          jobId={content.jobId}
+          open={open}
+          onBackground={onBackground}
+        />
+      );
+    case "notes":
+      return (
+        <ReaderNoteView
+          workspace={workspace}
+          noteId={content.noteId}
+          open={open}
+          openNoteTab={(id, title) => openNoteTab(workspace.threadRef, id, title)}
+        />
+      );
+    case "path":
+    case "tour":
+      return <ReaderPathView workspace={workspace} content={content} open={open} />;
+    case "pr-report":
+      return <ProjectionView workspace={workspace} content={content} open={open} />;
+  }
 }

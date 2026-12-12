@@ -172,7 +172,7 @@ export function CodeRefChip({
     event.preventDefault();
     event.stopPropagation();
     setOpen(false);
-    const keepTab = event.metaKey || event.ctrlKey;
+    const keepTab = event.detail === 2 || event.metaKey || event.ctrlKey;
     if (onOpenCodeRef) {
       onOpenCodeRef(keepTab);
       return;

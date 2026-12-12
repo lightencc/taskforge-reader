@@ -1,19 +1,22 @@
+import { use } from "react";
+import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
+import { useReaderCommands } from "../useReaderCommands";
+import { saveReaderCard, useReaderCards } from "../cardEvents";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { ReaderContentRef, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  ReaderContentRef,
+  ReaderCard,
+  type ProjectId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type { ComposerThreadTarget } from "~/composerDraftStore";
 import { useLocalStorage, writeLocalStorageValue } from "~/hooks/useLocalStorage";
 import { randomUUID } from "~/lib/utils";
 import type { ReaderWorkspace } from "../readerContent";
 
-const Card = Schema.Struct({
-  cardId: Schema.String,
-  content: ReaderContentRef,
-  createdAt: Schema.String,
-  afterMessageId: Schema.optionalKey(Schema.String),
-});
-export type ReaderCard = typeof Card.Type;
-const Cards = Schema.Array(Card);
+export type { ReaderCard } from "@t3tools/contracts";
+const Cards = Schema.Array(ReaderCard);
 const empty: readonly ReaderCard[] = [];
 
 const Reading = Schema.NullOr(
@@ -40,6 +43,10 @@ export function useReaderChat(
   workspaceRoot: string | undefined,
   draftTarget: ComposerThreadTarget,
 ) {
+  const background = use(BackgroundThreadContext);
+  const live = background || typeof draftTarget === "string" ? null : threadRef;
+  useReaderCommands(live);
+  useReaderCards(live, restoreCards);
   const [cards] = useLocalStorage(
     cardsKey(threadRef ? scopedThreadKey(threadRef) : ""),
     empty,
@@ -73,27 +80,32 @@ export function expandReaderCard(
   );
 }
 
-export function insertReaderCard(threadRef: ScopedThreadRef, card: ReaderCard, expand: boolean) {
+function restoreCards(
+  threadRef: ScopedThreadRef,
+  incoming: readonly ReaderCard[],
+  expand: boolean,
+) {
+  if (!incoming.length) return;
   writeLocalStorageValue(
     cardsKey(scopedThreadKey(threadRef)),
     (cards) => {
-      const index = cards.findIndex((item) => item.cardId === card.cardId);
-      return index < 0 ? [...cards, card] : cards.with(index, card);
+      const byId = new Map(cards.map((c) => [c.cardId, c]));
+      for (const card of incoming) byId.set(card.cardId, card);
+      return byId.size === cards.length ? cards : Array.from(byId.values());
     },
     empty,
     Cards,
   );
-  if (expand) expandReaderCard(threadRef, card);
+  const latest = incoming.at(-1);
+  if (expand && latest) expandReaderCard(threadRef, latest);
+}
+
+export function insertReaderCard(threadRef: ScopedThreadRef, card: ReaderCard, expand: boolean) {
+  restoreCards(threadRef, [card], expand);
 }
 
 export function openReaderContent(workspace: ReaderWorkspace, content: ReaderContentRef) {
-  insertReaderCard(
-    workspace.threadRef,
-    {
-      cardId: randomUUID(),
-      content,
-      createdAt: new Date().toISOString(),
-    },
-    true,
-  );
+  const card = { cardId: randomUUID(), content, createdAt: new Date().toISOString() };
+  insertReaderCard(workspace.threadRef, card, true);
+  if (typeof workspace.draftTarget !== "string") void saveReaderCard(workspace.threadRef, card);
 }
