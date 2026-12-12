@@ -1,0 +1,5602 @@
+{
+  "packId": "3c2ae3ac2c35629b2782e17c6f9aab69fa92c9ff9d05e93b61cee308f89c93f5",
+  "assignments": [
+    {
+      "id": "Q1.1.A",
+      "questionId": "Q01",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q1.1.B",
+      "questionId": "Q01",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q1.2.A",
+      "questionId": "Q01",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q1.2.B",
+      "questionId": "Q01",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q1.3.A",
+      "questionId": "Q01",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q1.3.B",
+      "questionId": "Q01",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q2.1.A",
+      "questionId": "Q02",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q2.1.B",
+      "questionId": "Q02",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q2.2.A",
+      "questionId": "Q02",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q2.2.B",
+      "questionId": "Q02",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q2.3.A",
+      "questionId": "Q02",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q2.3.B",
+      "questionId": "Q02",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q3.1.A",
+      "questionId": "Q03",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q3.1.B",
+      "questionId": "Q03",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q3.2.A",
+      "questionId": "Q03",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q3.2.B",
+      "questionId": "Q03",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q3.3.A",
+      "questionId": "Q03",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q3.3.B",
+      "questionId": "Q03",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q4.1.A",
+      "questionId": "Q04",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q4.1.B",
+      "questionId": "Q04",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q4.2.A",
+      "questionId": "Q04",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q4.2.B",
+      "questionId": "Q04",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q4.3.A",
+      "questionId": "Q04",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q4.3.B",
+      "questionId": "Q04",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q5.1.A",
+      "questionId": "Q05",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q5.1.B",
+      "questionId": "Q05",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q5.2.A",
+      "questionId": "Q05",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q5.2.B",
+      "questionId": "Q05",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q5.3.A",
+      "questionId": "Q05",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "location"
+    },
+    {
+      "id": "Q5.3.B",
+      "questionId": "Q05",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "location"
+    },
+    {
+      "id": "Q6.1.A",
+      "questionId": "Q06",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q6.1.B",
+      "questionId": "Q06",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q6.2.A",
+      "questionId": "Q06",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q6.2.B",
+      "questionId": "Q06",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q6.3.A",
+      "questionId": "Q06",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q6.3.B",
+      "questionId": "Q06",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q7.1.A",
+      "questionId": "Q07",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q7.1.B",
+      "questionId": "Q07",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q7.2.A",
+      "questionId": "Q07",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q7.2.B",
+      "questionId": "Q07",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q7.3.A",
+      "questionId": "Q07",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q7.3.B",
+      "questionId": "Q07",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q8.1.A",
+      "questionId": "Q08",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q8.1.B",
+      "questionId": "Q08",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q8.2.A",
+      "questionId": "Q08",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q8.2.B",
+      "questionId": "Q08",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q8.3.A",
+      "questionId": "Q08",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q8.3.B",
+      "questionId": "Q08",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q9.1.A",
+      "questionId": "Q09",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q9.1.B",
+      "questionId": "Q09",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q9.2.A",
+      "questionId": "Q09",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q9.2.B",
+      "questionId": "Q09",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q9.3.A",
+      "questionId": "Q09",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q9.3.B",
+      "questionId": "Q09",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q10.1.A",
+      "questionId": "Q10",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q10.1.B",
+      "questionId": "Q10",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q10.2.A",
+      "questionId": "Q10",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q10.2.B",
+      "questionId": "Q10",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q10.3.A",
+      "questionId": "Q10",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "flow"
+    },
+    {
+      "id": "Q10.3.B",
+      "questionId": "Q10",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "flow"
+    },
+    {
+      "id": "Q11.1.A",
+      "questionId": "Q11",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q11.1.B",
+      "questionId": "Q11",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q11.2.A",
+      "questionId": "Q11",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q11.2.B",
+      "questionId": "Q11",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q11.3.A",
+      "questionId": "Q11",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q11.3.B",
+      "questionId": "Q11",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q12.1.A",
+      "questionId": "Q12",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q12.1.B",
+      "questionId": "Q12",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q12.2.A",
+      "questionId": "Q12",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q12.2.B",
+      "questionId": "Q12",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q12.3.A",
+      "questionId": "Q12",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q12.3.B",
+      "questionId": "Q12",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q13.1.A",
+      "questionId": "Q13",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q13.1.B",
+      "questionId": "Q13",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q13.2.A",
+      "questionId": "Q13",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q13.2.B",
+      "questionId": "Q13",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q13.3.A",
+      "questionId": "Q13",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q13.3.B",
+      "questionId": "Q13",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q14.1.A",
+      "questionId": "Q14",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q14.1.B",
+      "questionId": "Q14",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q14.2.A",
+      "questionId": "Q14",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q14.2.B",
+      "questionId": "Q14",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q14.3.A",
+      "questionId": "Q14",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q14.3.B",
+      "questionId": "Q14",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q15.1.A",
+      "questionId": "Q15",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q15.1.B",
+      "questionId": "Q15",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q15.2.A",
+      "questionId": "Q15",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q15.2.B",
+      "questionId": "Q15",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q15.3.A",
+      "questionId": "Q15",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "invariant"
+    },
+    {
+      "id": "Q15.3.B",
+      "questionId": "Q15",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "invariant"
+    },
+    {
+      "id": "Q16.1.A",
+      "questionId": "Q16",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q16.1.B",
+      "questionId": "Q16",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q16.2.A",
+      "questionId": "Q16",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q16.2.B",
+      "questionId": "Q16",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q16.3.A",
+      "questionId": "Q16",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q16.3.B",
+      "questionId": "Q16",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q17.1.A",
+      "questionId": "Q17",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q17.1.B",
+      "questionId": "Q17",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q17.2.A",
+      "questionId": "Q17",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q17.2.B",
+      "questionId": "Q17",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q17.3.A",
+      "questionId": "Q17",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q17.3.B",
+      "questionId": "Q17",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q18.1.A",
+      "questionId": "Q18",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q18.1.B",
+      "questionId": "Q18",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q18.2.A",
+      "questionId": "Q18",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q18.2.B",
+      "questionId": "Q18",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q18.3.A",
+      "questionId": "Q18",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q18.3.B",
+      "questionId": "Q18",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q19.1.A",
+      "questionId": "Q19",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q19.1.B",
+      "questionId": "Q19",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q19.2.A",
+      "questionId": "Q19",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q19.2.B",
+      "questionId": "Q19",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q19.3.A",
+      "questionId": "Q19",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q19.3.B",
+      "questionId": "Q19",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q20.1.A",
+      "questionId": "Q20",
+      "run": 1,
+      "candidate": "Candidate A",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q20.1.B",
+      "questionId": "Q20",
+      "run": 1,
+      "candidate": "Candidate B",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q20.2.A",
+      "questionId": "Q20",
+      "run": 2,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q20.2.B",
+      "questionId": "Q20",
+      "run": 2,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    },
+    {
+      "id": "Q20.3.A",
+      "questionId": "Q20",
+      "run": 3,
+      "candidate": "Candidate A",
+      "condition": "no-map",
+      "category": "trap"
+    },
+    {
+      "id": "Q20.3.B",
+      "questionId": "Q20",
+      "run": 3,
+      "candidate": "Candidate B",
+      "condition": "with-map-mcp",
+      "category": "trap"
+    }
+  ],
+  "flows": [
+    {
+      "id": "F1.1",
+      "group": "flow.deploy-orchestration"
+    },
+    {
+      "id": "F1.2",
+      "group": "flow.deploy-orchestration"
+    },
+    {
+      "id": "F1.3",
+      "group": "flow.deploy-orchestration"
+    },
+    {
+      "id": "F1.4",
+      "group": "flow.deploy-orchestration"
+    },
+    {
+      "id": "F1.5",
+      "group": "flow.deploy-orchestration"
+    },
+    {
+      "id": "F2.1",
+      "group": "flow.task-execution-retry"
+    },
+    {
+      "id": "F2.2",
+      "group": "flow.task-execution-retry"
+    },
+    {
+      "id": "F2.3",
+      "group": "flow.task-execution-retry"
+    },
+    {
+      "id": "F2.4",
+      "group": "flow.task-execution-retry"
+    },
+    {
+      "id": "F2.5",
+      "group": "flow.task-execution-retry"
+    },
+    {
+      "id": "F3.1",
+      "group": "flow.firstmate-tf-ops"
+    },
+    {
+      "id": "F3.2",
+      "group": "flow.firstmate-tf-ops"
+    },
+    {
+      "id": "F3.3",
+      "group": "flow.firstmate-tf-ops"
+    },
+    {
+      "id": "F3.4",
+      "group": "flow.firstmate-tf-ops"
+    },
+    {
+      "id": "F3.5",
+      "group": "flow.firstmate-tf-ops"
+    },
+    {
+      "id": "F4.1",
+      "group": "flow.captain-approval-gate"
+    },
+    {
+      "id": "F4.2",
+      "group": "flow.captain-approval-gate"
+    },
+    {
+      "id": "F4.3",
+      "group": "flow.captain-approval-gate"
+    },
+    {
+      "id": "F4.4",
+      "group": "flow.captain-approval-gate"
+    },
+    {
+      "id": "F4.5",
+      "group": "flow.captain-approval-gate"
+    }
+  ],
+  "pages": [
+    {
+      "id": "W1.1",
+      "group": "overview"
+    },
+    {
+      "id": "W1.2",
+      "group": "overview"
+    },
+    {
+      "id": "W1.3",
+      "group": "overview"
+    },
+    {
+      "id": "W1.4",
+      "group": "overview"
+    },
+    {
+      "id": "W1.5",
+      "group": "overview"
+    },
+    {
+      "id": "W2.1",
+      "group": "intent.core"
+    },
+    {
+      "id": "W2.2",
+      "group": "intent.core"
+    },
+    {
+      "id": "W2.3",
+      "group": "intent.core"
+    },
+    {
+      "id": "W2.4",
+      "group": "intent.core"
+    },
+    {
+      "id": "W2.5",
+      "group": "intent.core"
+    },
+    {
+      "id": "W3.1",
+      "group": "intent.invariants"
+    },
+    {
+      "id": "W3.2",
+      "group": "intent.invariants"
+    },
+    {
+      "id": "W3.3",
+      "group": "intent.invariants"
+    },
+    {
+      "id": "W3.4",
+      "group": "intent.invariants"
+    },
+    {
+      "id": "W3.5",
+      "group": "intent.invariants"
+    },
+    {
+      "id": "W4.1",
+      "group": "arch.overview"
+    },
+    {
+      "id": "W4.2",
+      "group": "arch.overview"
+    },
+    {
+      "id": "W4.3",
+      "group": "arch.overview"
+    },
+    {
+      "id": "W4.4",
+      "group": "arch.overview"
+    },
+    {
+      "id": "W4.5",
+      "group": "arch.overview"
+    },
+    {
+      "id": "W5.1",
+      "group": "module.engine"
+    },
+    {
+      "id": "W5.2",
+      "group": "module.engine"
+    },
+    {
+      "id": "W5.3",
+      "group": "module.engine"
+    },
+    {
+      "id": "W5.4",
+      "group": "module.engine"
+    },
+    {
+      "id": "W5.5",
+      "group": "module.engine"
+    },
+    {
+      "id": "W6.1",
+      "group": "module.firstmate"
+    },
+    {
+      "id": "W6.2",
+      "group": "module.firstmate"
+    },
+    {
+      "id": "W6.3",
+      "group": "module.firstmate"
+    },
+    {
+      "id": "W6.4",
+      "group": "module.firstmate"
+    },
+    {
+      "id": "W6.5",
+      "group": "module.firstmate"
+    },
+    {
+      "id": "W7.1",
+      "group": "module.deploy"
+    },
+    {
+      "id": "W7.2",
+      "group": "module.deploy"
+    },
+    {
+      "id": "W7.3",
+      "group": "module.deploy"
+    },
+    {
+      "id": "W7.4",
+      "group": "module.deploy"
+    },
+    {
+      "id": "W7.5",
+      "group": "module.deploy"
+    },
+    {
+      "id": "W8.1",
+      "group": "flow.deploy-orchestration"
+    },
+    {
+      "id": "W8.2",
+      "group": "flow.deploy-orchestration"
+    },
+    {
+      "id": "W8.3",
+      "group": "flow.deploy-orchestration"
+    },
+    {
+      "id": "W8.4",
+      "group": "flow.deploy-orchestration"
+    },
+    {
+      "id": "W8.5",
+      "group": "flow.deploy-orchestration"
+    },
+    {
+      "id": "W9.1",
+      "group": "flow.task-execution-retry"
+    },
+    {
+      "id": "W9.2",
+      "group": "flow.task-execution-retry"
+    },
+    {
+      "id": "W9.3",
+      "group": "flow.task-execution-retry"
+    },
+    {
+      "id": "W9.4",
+      "group": "flow.task-execution-retry"
+    },
+    {
+      "id": "W9.5",
+      "group": "flow.task-execution-retry"
+    },
+    {
+      "id": "W10.1",
+      "group": "flow.firstmate-tf-ops"
+    },
+    {
+      "id": "W10.2",
+      "group": "flow.firstmate-tf-ops"
+    },
+    {
+      "id": "W10.3",
+      "group": "flow.firstmate-tf-ops"
+    },
+    {
+      "id": "W10.4",
+      "group": "flow.firstmate-tf-ops"
+    },
+    {
+      "id": "W10.5",
+      "group": "flow.firstmate-tf-ops"
+    },
+    {
+      "id": "W11.1",
+      "group": "flow.captain-approval-gate"
+    },
+    {
+      "id": "W11.2",
+      "group": "flow.captain-approval-gate"
+    },
+    {
+      "id": "W11.3",
+      "group": "flow.captain-approval-gate"
+    },
+    {
+      "id": "W11.4",
+      "group": "flow.captain-approval-gate"
+    },
+    {
+      "id": "W11.5",
+      "group": "flow.captain-approval-gate"
+    },
+    {
+      "id": "W12.1",
+      "group": "changes.hotspots"
+    },
+    {
+      "id": "W12.2",
+      "group": "changes.hotspots"
+    },
+    {
+      "id": "W12.3",
+      "group": "changes.hotspots"
+    },
+    {
+      "id": "W12.4",
+      "group": "changes.hotspots"
+    },
+    {
+      "id": "W12.5",
+      "group": "changes.hotspots"
+    },
+    {
+      "id": "W13.1",
+      "group": "tour.onboarding"
+    },
+    {
+      "id": "W13.2",
+      "group": "tour.onboarding"
+    },
+    {
+      "id": "W13.3",
+      "group": "tour.onboarding"
+    },
+    {
+      "id": "W13.4",
+      "group": "tour.onboarding"
+    },
+    {
+      "id": "W13.5",
+      "group": "tour.onboarding"
+    }
+  ],
+  "citations": {
+    "no-map": {
+      "totalCitations": 0,
+      "validCitations": 0,
+      "invalidCitations": 0,
+      "validityRate": null,
+      "details": [],
+      "perAnswer": [
+        {
+          "questionId": "Q01",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q02",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q03",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q04",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q05",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q06",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q07",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q08",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q09",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q10",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q11",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q12",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q13",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q14",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q15",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q16",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q17",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q18",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q19",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q20",
+          "run": 1,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q01",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q02",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q03",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q04",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q05",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q06",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q07",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q08",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q09",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q10",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q11",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q12",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q13",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q14",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q15",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q16",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q17",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q18",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q19",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q20",
+          "run": 2,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q01",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q02",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q03",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q04",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q05",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q06",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q07",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q08",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q09",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q10",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q11",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q12",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q13",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q14",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q15",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q16",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q17",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q18",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q19",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        },
+        {
+          "questionId": "Q20",
+          "run": 3,
+          "totalCitations": 0,
+          "validCitations": 0,
+          "invalidCitations": 0,
+          "validityRate": null,
+          "details": []
+        }
+      ]
+    },
+    "with-map-mcp": {
+      "totalCitations": 261,
+      "validCitations": 261,
+      "invalidCitations": 0,
+      "validityRate": 1,
+      "details": [
+        {
+          "path": "src/engine.ts",
+          "start": 667,
+          "end": 687,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 678,
+          "end": 682,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 683,
+          "end": 685,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 673,
+          "end": 677,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 711,
+          "end": 715,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/tool-registry.ts",
+          "start": 878,
+          "end": 966,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/tool-registry.ts",
+          "start": 964,
+          "end": 964,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/tool-registry.ts",
+          "start": 961,
+          "end": 965,
+          "error": null
+        },
+        {
+          "path": "worker/report.ts",
+          "start": 1,
+          "end": 18,
+          "error": null
+        },
+        {
+          "path": "worker/report.ts",
+          "start": 2,
+          "end": 6,
+          "error": null
+        },
+        {
+          "path": "worker/report.ts",
+          "start": 9,
+          "end": 18,
+          "error": null
+        },
+        {
+          "path": "worker/report.ts",
+          "start": 11,
+          "end": 15,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+          "start": 96,
+          "end": 122,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+          "start": 107,
+          "end": 122,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 27,
+          "end": 43,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 4,
+          "end": 25,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+          "start": 20,
+          "end": 31,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+          "start": 3,
+          "end": 18,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 312,
+          "end": 317,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 368,
+          "end": 378,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/lifecycle.rs",
+          "start": 35,
+          "end": 75,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 256,
+          "end": 279,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 418,
+          "end": 420,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 268,
+          "end": 274,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 276,
+          "end": 278,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 4,
+          "end": 25,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 38,
+          "end": 46,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+          "start": 107,
+          "end": 122,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 47,
+          "end": 57,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 59,
+          "end": 66,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 68,
+          "end": 89,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 281,
+          "end": 425,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 281,
+          "end": 339,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 358,
+          "end": 370,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 372,
+          "end": 390,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 391,
+          "end": 425,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 403,
+          "end": 413,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 414,
+          "end": 425,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 13,
+          "end": 65,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 13,
+          "end": 22,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 37,
+          "end": 42,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 44,
+          "end": 54,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 55,
+          "end": 63,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 64,
+          "end": 64,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 667,
+          "end": 687,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 711,
+          "end": 727,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 711,
+          "end": 715,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 717,
+          "end": 727,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 297,
+          "end": 308,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 312,
+          "end": 365,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 312,
+          "end": 319,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+          "start": 107,
+          "end": 122,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 321,
+          "end": 339,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 340,
+          "end": 351,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 353,
+          "end": 365,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 368,
+          "end": 378,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 183,
+          "end": 199,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 146,
+          "end": 180,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 168,
+          "end": 180,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 146,
+          "end": 166,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 32,
+          "end": 32,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 701,
+          "end": 706,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 703,
+          "end": 704,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 702,
+          "end": 704,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 728,
+          "end": 733,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 13,
+          "end": 22,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 37,
+          "end": 64,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 34,
+          "end": 34,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 38,
+          "end": 38,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 6,
+          "end": 8,
+          "error": null
+        },
+        {
+          "path": "STRATEGY.md",
+          "start": 41,
+          "end": 42,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 667,
+          "end": 687,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 728,
+          "end": 733,
+          "error": null
+        },
+        {
+          "path": "STRATEGY.md",
+          "start": 34,
+          "end": 35,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 35,
+          "end": 35,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 32,
+          "end": 32,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 667,
+          "end": 687,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 701,
+          "end": 706,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 297,
+          "end": 308,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 201,
+          "end": 219,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 209,
+          "end": 217,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 254,
+          "end": 276,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 39,
+          "end": 39,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+          "start": 53,
+          "end": 60,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+          "start": 46,
+          "end": 52,
+          "error": null
+        },
+        {
+          "path": "STRATEGY.md",
+          "start": 56,
+          "end": 57,
+          "error": null
+        },
+        {
+          "path": "STRATEGY.md",
+          "start": 67,
+          "end": 69,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/tool-registry.ts",
+          "start": 878,
+          "end": 885,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/tool-registry.ts",
+          "start": 949,
+          "end": 956,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 667,
+          "end": 687,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 678,
+          "end": 682,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 683,
+          "end": 685,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 673,
+          "end": 677,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 711,
+          "end": 715,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/tool-registry.ts",
+          "start": 878,
+          "end": 966,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/tool-registry.ts",
+          "start": 961,
+          "end": 965,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/tool-registry.ts",
+          "start": 963,
+          "end": 963,
+          "error": null
+        },
+        {
+          "path": "worker/report.ts",
+          "start": 1,
+          "end": 18,
+          "error": null
+        },
+        {
+          "path": "worker/report.ts",
+          "start": 2,
+          "end": 6,
+          "error": null
+        },
+        {
+          "path": "worker/report.ts",
+          "start": 9,
+          "end": 18,
+          "error": null
+        },
+        {
+          "path": "worker/report.ts",
+          "start": 14,
+          "end": 15,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+          "start": 107,
+          "end": 122,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+          "start": 96,
+          "end": 105,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 43,
+          "end": 43,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 4,
+          "end": 25,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+          "start": 31,
+          "end": 31,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+          "start": 3,
+          "end": 18,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 317,
+          "end": 317,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 368,
+          "end": 378,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/lifecycle.rs",
+          "start": 35,
+          "end": 75,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 256,
+          "end": 279,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 418,
+          "end": 420,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 267,
+          "end": 278,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 4,
+          "end": 25,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 38,
+          "end": 46,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+          "start": 107,
+          "end": 122,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 47,
+          "end": 51,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 50,
+          "end": 57,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 59,
+          "end": 66,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 68,
+          "end": 89,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 281,
+          "end": 425,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 281,
+          "end": 339,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 358,
+          "end": 370,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 372,
+          "end": 390,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 391,
+          "end": 425,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 409,
+          "end": 412,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 256,
+          "end": 279,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 418,
+          "end": 420,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 32,
+          "end": 65,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 13,
+          "end": 22,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 37,
+          "end": 42,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 44,
+          "end": 64,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 667,
+          "end": 687,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 694,
+          "end": 700,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 711,
+          "end": 727,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 711,
+          "end": 715,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 717,
+          "end": 727,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 297,
+          "end": 308,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 312,
+          "end": 365,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 317,
+          "end": 319,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+          "start": 107,
+          "end": 122,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 321,
+          "end": 339,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 340,
+          "end": 351,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 353,
+          "end": 364,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 368,
+          "end": 378,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 183,
+          "end": 199,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 32,
+          "end": 32,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 168,
+          "end": 180,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 146,
+          "end": 166,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 701,
+          "end": 706,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 728,
+          "end": 735,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 13,
+          "end": 22,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 37,
+          "end": 42,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 44,
+          "end": 64,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 34,
+          "end": 34,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 38,
+          "end": 38,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 38,
+          "end": 38,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 8,
+          "end": 8,
+          "error": null
+        },
+        {
+          "path": "STRATEGY.md",
+          "start": 41,
+          "end": 41,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 678,
+          "end": 682,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 728,
+          "end": 733,
+          "error": null
+        },
+        {
+          "path": "STRATEGY.md",
+          "start": 34,
+          "end": 35,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 35,
+          "end": 35,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 32,
+          "end": 32,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 667,
+          "end": 687,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 701,
+          "end": 706,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 297,
+          "end": 308,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 201,
+          "end": 219,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 209,
+          "end": 214,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 254,
+          "end": 276,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 39,
+          "end": 39,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+          "start": 46,
+          "end": 60,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+          "start": 53,
+          "end": 60,
+          "error": null
+        },
+        {
+          "path": "STRATEGY.md",
+          "start": 56,
+          "end": 57,
+          "error": null
+        },
+        {
+          "path": "STRATEGY.md",
+          "start": 69,
+          "end": 69,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 9,
+          "end": 9,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 36,
+          "end": 36,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 667,
+          "end": 687,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 668,
+          "end": 685,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 673,
+          "end": 676,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 711,
+          "end": 715,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/tool-registry.ts",
+          "start": 878,
+          "end": 966,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/tool-registry.ts",
+          "start": 964,
+          "end": 964,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/tool-registry.ts",
+          "start": 961,
+          "end": 965,
+          "error": null
+        },
+        {
+          "path": "worker/report.ts",
+          "start": 1,
+          "end": 18,
+          "error": null
+        },
+        {
+          "path": "worker/report.ts",
+          "start": 2,
+          "end": 6,
+          "error": null
+        },
+        {
+          "path": "worker/report.ts",
+          "start": 9,
+          "end": 18,
+          "error": null
+        },
+        {
+          "path": "worker/report.ts",
+          "start": 11,
+          "end": 15,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+          "start": 107,
+          "end": 122,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+          "start": 96,
+          "end": 105,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 43,
+          "end": 43,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 4,
+          "end": 46,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+          "start": 31,
+          "end": 31,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+          "start": 3,
+          "end": 35,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 317,
+          "end": 317,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 312,
+          "end": 378,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 256,
+          "end": 279,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 267,
+          "end": 278,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 418,
+          "end": 420,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 4,
+          "end": 89,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 4,
+          "end": 25,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 38,
+          "end": 46,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+          "start": 107,
+          "end": 122,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 47,
+          "end": 57,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 59,
+          "end": 66,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+          "start": 68,
+          "end": 89,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 281,
+          "end": 425,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 281,
+          "end": 339,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 363,
+          "end": 370,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 372,
+          "end": 425,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 403,
+          "end": 413,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 13,
+          "end": 65,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 13,
+          "end": 22,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 37,
+          "end": 42,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 44,
+          "end": 63,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 64,
+          "end": 64,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 667,
+          "end": 687,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 711,
+          "end": 715,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 717,
+          "end": 727,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 701,
+          "end": 706,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 297,
+          "end": 308,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 312,
+          "end": 365,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 317,
+          "end": 320,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 321,
+          "end": 340,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 341,
+          "end": 351,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 353,
+          "end": 364,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+          "start": 368,
+          "end": 378,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 183,
+          "end": 199,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 168,
+          "end": 180,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 146,
+          "end": 166,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 168,
+          "end": 180,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 146,
+          "end": 166,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 32,
+          "end": 32,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 701,
+          "end": 706,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 728,
+          "end": 733,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 13,
+          "end": 22,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 37,
+          "end": 65,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 16,
+          "end": 20,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 15,
+          "end": 15,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/ops/unattended-gate.ts",
+          "start": 44,
+          "end": 64,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 34,
+          "end": 34,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 38,
+          "end": 38,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 8,
+          "end": 8,
+          "error": null
+        },
+        {
+          "path": "STRATEGY.md",
+          "start": 41,
+          "end": 41,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 678,
+          "end": 682,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 728,
+          "end": 733,
+          "error": null
+        },
+        {
+          "path": "STRATEGY.md",
+          "start": 34,
+          "end": 35,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 32,
+          "end": 32,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 35,
+          "end": 35,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 667,
+          "end": 687,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 701,
+          "end": 706,
+          "error": null
+        },
+        {
+          "path": "src/engine.ts",
+          "start": 717,
+          "end": 727,
+          "error": null
+        },
+        {
+          "path": "src/workflow.ts",
+          "start": 297,
+          "end": 308,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 201,
+          "end": 219,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 209,
+          "end": 217,
+          "error": null
+        },
+        {
+          "path": "firstmate/extension/captain-grant.ts",
+          "start": 254,
+          "end": 276,
+          "error": null
+        },
+        {
+          "path": "docs/architecture/invariants.md",
+          "start": 39,
+          "end": 39,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+          "start": 46,
+          "end": 60,
+          "error": null
+        },
+        {
+          "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+          "start": 53,
+          "end": 60,
+          "error": null
+        },
+        {
+          "path": "STRATEGY.md",
+          "start": 57,
+          "end": 57,
+          "error": null
+        },
+        {
+          "path": "STRATEGY.md",
+          "start": 69,
+          "end": 69,
+          "error": null
+        }
+      ],
+      "perAnswer": [
+        {
+          "questionId": "Q01",
+          "run": 1,
+          "totalCitations": 5,
+          "validCitations": 5,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/engine.ts",
+              "start": 667,
+              "end": 687,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 678,
+              "end": 682,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 683,
+              "end": 685,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 673,
+              "end": 677,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 711,
+              "end": 715,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q02",
+          "run": 1,
+          "totalCitations": 3,
+          "validCitations": 3,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/tool-registry.ts",
+              "start": 878,
+              "end": 966,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/tool-registry.ts",
+              "start": 964,
+              "end": 964,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/tool-registry.ts",
+              "start": 961,
+              "end": 965,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q03",
+          "run": 1,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "worker/report.ts",
+              "start": 1,
+              "end": 18,
+              "error": null
+            },
+            {
+              "path": "worker/report.ts",
+              "start": 2,
+              "end": 6,
+              "error": null
+            },
+            {
+              "path": "worker/report.ts",
+              "start": 9,
+              "end": 18,
+              "error": null
+            },
+            {
+              "path": "worker/report.ts",
+              "start": 11,
+              "end": 15,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q04",
+          "run": 1,
+          "totalCitations": 9,
+          "validCitations": 9,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+              "start": 96,
+              "end": 122,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+              "start": 107,
+              "end": 122,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 27,
+              "end": 43,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 4,
+              "end": 25,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+              "start": 20,
+              "end": 31,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+              "start": 3,
+              "end": 18,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 312,
+              "end": 317,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 368,
+              "end": 378,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/lifecycle.rs",
+              "start": 35,
+              "end": 75,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q05",
+          "run": 1,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/workflow.ts",
+              "start": 256,
+              "end": 279,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 418,
+              "end": 420,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 268,
+              "end": 274,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 276,
+              "end": 278,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q06",
+          "run": 1,
+          "totalCitations": 6,
+          "validCitations": 6,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 4,
+              "end": 25,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 38,
+              "end": 46,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+              "start": 107,
+              "end": 122,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 47,
+              "end": 57,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 59,
+              "end": 66,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 68,
+              "end": 89,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q07",
+          "run": 1,
+          "totalCitations": 7,
+          "validCitations": 7,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/workflow.ts",
+              "start": 281,
+              "end": 425,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 281,
+              "end": 339,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 358,
+              "end": 370,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 372,
+              "end": 390,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 391,
+              "end": 425,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 403,
+              "end": 413,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 414,
+              "end": 425,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q08",
+          "run": 1,
+          "totalCitations": 6,
+          "validCitations": 6,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 13,
+              "end": 65,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 13,
+              "end": 22,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 37,
+              "end": 42,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 44,
+              "end": 54,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 55,
+              "end": 63,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 64,
+              "end": 64,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q09",
+          "run": 1,
+          "totalCitations": 5,
+          "validCitations": 5,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/engine.ts",
+              "start": 667,
+              "end": 687,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 711,
+              "end": 727,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 711,
+              "end": 715,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 717,
+              "end": 727,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 297,
+              "end": 308,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q10",
+          "run": 1,
+          "totalCitations": 7,
+          "validCitations": 7,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 312,
+              "end": 365,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 312,
+              "end": 319,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+              "start": 107,
+              "end": 122,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 321,
+              "end": 339,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 340,
+              "end": 351,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 353,
+              "end": 365,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 368,
+              "end": 378,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q11",
+          "run": 1,
+          "totalCitations": 5,
+          "validCitations": 5,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 183,
+              "end": 199,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 146,
+              "end": 180,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 168,
+              "end": 180,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 146,
+              "end": 166,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 32,
+              "end": 32,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q12",
+          "run": 1,
+          "totalCitations": 3,
+          "validCitations": 3,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/engine.ts",
+              "start": 701,
+              "end": 706,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 703,
+              "end": 704,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 702,
+              "end": 704,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q13",
+          "run": 1,
+          "totalCitations": 1,
+          "validCitations": 1,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/engine.ts",
+              "start": 728,
+              "end": 733,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q14",
+          "run": 1,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 13,
+              "end": 22,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 37,
+              "end": 64,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 34,
+              "end": 34,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 38,
+              "end": 38,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q15",
+          "run": 1,
+          "totalCitations": 1,
+          "validCitations": 1,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 6,
+              "end": 8,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q16",
+          "run": 1,
+          "totalCitations": 3,
+          "validCitations": 3,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "STRATEGY.md",
+              "start": 41,
+              "end": 42,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 667,
+              "end": 687,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 728,
+              "end": 733,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q17",
+          "run": 1,
+          "totalCitations": 6,
+          "validCitations": 6,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "STRATEGY.md",
+              "start": 34,
+              "end": 35,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 35,
+              "end": 35,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 32,
+              "end": 32,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 667,
+              "end": 687,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 701,
+              "end": 706,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 297,
+              "end": 308,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q18",
+          "run": 1,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 201,
+              "end": 219,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 209,
+              "end": 217,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 254,
+              "end": 276,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 39,
+              "end": 39,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q19",
+          "run": 1,
+          "totalCitations": 2,
+          "validCitations": 2,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+              "start": 53,
+              "end": 60,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+              "start": 46,
+              "end": 52,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q20",
+          "run": 1,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "STRATEGY.md",
+              "start": 56,
+              "end": 57,
+              "error": null
+            },
+            {
+              "path": "STRATEGY.md",
+              "start": 67,
+              "end": 69,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/tool-registry.ts",
+              "start": 878,
+              "end": 885,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/tool-registry.ts",
+              "start": 949,
+              "end": 956,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q01",
+          "run": 2,
+          "totalCitations": 5,
+          "validCitations": 5,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/engine.ts",
+              "start": 667,
+              "end": 687,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 678,
+              "end": 682,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 683,
+              "end": 685,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 673,
+              "end": 677,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 711,
+              "end": 715,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q02",
+          "run": 2,
+          "totalCitations": 3,
+          "validCitations": 3,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/tool-registry.ts",
+              "start": 878,
+              "end": 966,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/tool-registry.ts",
+              "start": 961,
+              "end": 965,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/tool-registry.ts",
+              "start": 963,
+              "end": 963,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q03",
+          "run": 2,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "worker/report.ts",
+              "start": 1,
+              "end": 18,
+              "error": null
+            },
+            {
+              "path": "worker/report.ts",
+              "start": 2,
+              "end": 6,
+              "error": null
+            },
+            {
+              "path": "worker/report.ts",
+              "start": 9,
+              "end": 18,
+              "error": null
+            },
+            {
+              "path": "worker/report.ts",
+              "start": 14,
+              "end": 15,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q04",
+          "run": 2,
+          "totalCitations": 9,
+          "validCitations": 9,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+              "start": 107,
+              "end": 122,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+              "start": 96,
+              "end": 105,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 43,
+              "end": 43,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 4,
+              "end": 25,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+              "start": 31,
+              "end": 31,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+              "start": 3,
+              "end": 18,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 317,
+              "end": 317,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 368,
+              "end": 378,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/lifecycle.rs",
+              "start": 35,
+              "end": 75,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q05",
+          "run": 2,
+          "totalCitations": 3,
+          "validCitations": 3,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/workflow.ts",
+              "start": 256,
+              "end": 279,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 418,
+              "end": 420,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 267,
+              "end": 278,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q06",
+          "run": 2,
+          "totalCitations": 7,
+          "validCitations": 7,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 4,
+              "end": 25,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 38,
+              "end": 46,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+              "start": 107,
+              "end": 122,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 47,
+              "end": 51,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 50,
+              "end": 57,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 59,
+              "end": 66,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 68,
+              "end": 89,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q07",
+          "run": 2,
+          "totalCitations": 8,
+          "validCitations": 8,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/workflow.ts",
+              "start": 281,
+              "end": 425,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 281,
+              "end": 339,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 358,
+              "end": 370,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 372,
+              "end": 390,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 391,
+              "end": 425,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 409,
+              "end": 412,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 256,
+              "end": 279,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 418,
+              "end": 420,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q08",
+          "run": 2,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 32,
+              "end": 65,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 13,
+              "end": 22,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 37,
+              "end": 42,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 44,
+              "end": 64,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q09",
+          "run": 2,
+          "totalCitations": 6,
+          "validCitations": 6,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/engine.ts",
+              "start": 667,
+              "end": 687,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 694,
+              "end": 700,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 711,
+              "end": 727,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 711,
+              "end": 715,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 717,
+              "end": 727,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 297,
+              "end": 308,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q10",
+          "run": 2,
+          "totalCitations": 7,
+          "validCitations": 7,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 312,
+              "end": 365,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 317,
+              "end": 319,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+              "start": 107,
+              "end": 122,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 321,
+              "end": 339,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 340,
+              "end": 351,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 353,
+              "end": 364,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 368,
+              "end": 378,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q11",
+          "run": 2,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 183,
+              "end": 199,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 32,
+              "end": 32,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 168,
+              "end": 180,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 146,
+              "end": 166,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q12",
+          "run": 2,
+          "totalCitations": 1,
+          "validCitations": 1,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/engine.ts",
+              "start": 701,
+              "end": 706,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q13",
+          "run": 2,
+          "totalCitations": 1,
+          "validCitations": 1,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/engine.ts",
+              "start": 728,
+              "end": 735,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q14",
+          "run": 2,
+          "totalCitations": 6,
+          "validCitations": 6,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 13,
+              "end": 22,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 37,
+              "end": 42,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 44,
+              "end": 64,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 34,
+              "end": 34,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 38,
+              "end": 38,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 38,
+              "end": 38,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q15",
+          "run": 2,
+          "totalCitations": 1,
+          "validCitations": 1,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 8,
+              "end": 8,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q16",
+          "run": 2,
+          "totalCitations": 3,
+          "validCitations": 3,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "STRATEGY.md",
+              "start": 41,
+              "end": 41,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 678,
+              "end": 682,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 728,
+              "end": 733,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q17",
+          "run": 2,
+          "totalCitations": 6,
+          "validCitations": 6,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "STRATEGY.md",
+              "start": 34,
+              "end": 35,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 35,
+              "end": 35,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 32,
+              "end": 32,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 667,
+              "end": 687,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 701,
+              "end": 706,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 297,
+              "end": 308,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q18",
+          "run": 2,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 201,
+              "end": 219,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 209,
+              "end": 214,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 254,
+              "end": 276,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 39,
+              "end": 39,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q19",
+          "run": 2,
+          "totalCitations": 2,
+          "validCitations": 2,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+              "start": 46,
+              "end": 60,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+              "start": 53,
+              "end": 60,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q20",
+          "run": 2,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "STRATEGY.md",
+              "start": 56,
+              "end": 57,
+              "error": null
+            },
+            {
+              "path": "STRATEGY.md",
+              "start": 69,
+              "end": 69,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 9,
+              "end": 9,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 36,
+              "end": 36,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q01",
+          "run": 3,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/engine.ts",
+              "start": 667,
+              "end": 687,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 668,
+              "end": 685,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 673,
+              "end": 676,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 711,
+              "end": 715,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q02",
+          "run": 3,
+          "totalCitations": 3,
+          "validCitations": 3,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/tool-registry.ts",
+              "start": 878,
+              "end": 966,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/tool-registry.ts",
+              "start": 964,
+              "end": 964,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/tool-registry.ts",
+              "start": 961,
+              "end": 965,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q03",
+          "run": 3,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "worker/report.ts",
+              "start": 1,
+              "end": 18,
+              "error": null
+            },
+            {
+              "path": "worker/report.ts",
+              "start": 2,
+              "end": 6,
+              "error": null
+            },
+            {
+              "path": "worker/report.ts",
+              "start": 9,
+              "end": 18,
+              "error": null
+            },
+            {
+              "path": "worker/report.ts",
+              "start": 11,
+              "end": 15,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q04",
+          "run": 3,
+          "totalCitations": 8,
+          "validCitations": 8,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+              "start": 107,
+              "end": 122,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+              "start": 96,
+              "end": 105,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 43,
+              "end": 43,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 4,
+              "end": 46,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+              "start": 31,
+              "end": 31,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+              "start": 3,
+              "end": 35,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 317,
+              "end": 317,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 312,
+              "end": 378,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q05",
+          "run": 3,
+          "totalCitations": 3,
+          "validCitations": 3,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/workflow.ts",
+              "start": 256,
+              "end": 279,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 267,
+              "end": 278,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 418,
+              "end": 420,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q06",
+          "run": 3,
+          "totalCitations": 7,
+          "validCitations": 7,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 4,
+              "end": 89,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 4,
+              "end": 25,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 38,
+              "end": 46,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/mod.rs",
+              "start": 107,
+              "end": 122,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 47,
+              "end": 57,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 59,
+              "end": 66,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/install.rs",
+              "start": 68,
+              "end": 89,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q07",
+          "run": 3,
+          "totalCitations": 5,
+          "validCitations": 5,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/workflow.ts",
+              "start": 281,
+              "end": 425,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 281,
+              "end": 339,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 363,
+              "end": 370,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 372,
+              "end": 425,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 403,
+              "end": 413,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q08",
+          "run": 3,
+          "totalCitations": 5,
+          "validCitations": 5,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 13,
+              "end": 65,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 13,
+              "end": 22,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 37,
+              "end": 42,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 44,
+              "end": 63,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 64,
+              "end": 64,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q09",
+          "run": 3,
+          "totalCitations": 5,
+          "validCitations": 5,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/engine.ts",
+              "start": 667,
+              "end": 687,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 711,
+              "end": 715,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 717,
+              "end": 727,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 701,
+              "end": 706,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 297,
+              "end": 308,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q10",
+          "run": 3,
+          "totalCitations": 6,
+          "validCitations": 6,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 312,
+              "end": 365,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 317,
+              "end": 320,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 321,
+              "end": 340,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 341,
+              "end": 351,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 353,
+              "end": 364,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/rollback.rs",
+              "start": 368,
+              "end": 378,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q11",
+          "run": 3,
+          "totalCitations": 6,
+          "validCitations": 6,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 183,
+              "end": 199,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 168,
+              "end": 180,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 146,
+              "end": 166,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 168,
+              "end": 180,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 146,
+              "end": 166,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 32,
+              "end": 32,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q12",
+          "run": 3,
+          "totalCitations": 1,
+          "validCitations": 1,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/engine.ts",
+              "start": 701,
+              "end": 706,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q13",
+          "run": 3,
+          "totalCitations": 1,
+          "validCitations": 1,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "src/engine.ts",
+              "start": 728,
+              "end": 733,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q14",
+          "run": 3,
+          "totalCitations": 7,
+          "validCitations": 7,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 13,
+              "end": 22,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 37,
+              "end": 65,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 16,
+              "end": 20,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 15,
+              "end": 15,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/ops/unattended-gate.ts",
+              "start": 44,
+              "end": 64,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 34,
+              "end": 34,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 38,
+              "end": 38,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q15",
+          "run": 3,
+          "totalCitations": 1,
+          "validCitations": 1,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 8,
+              "end": 8,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q16",
+          "run": 3,
+          "totalCitations": 3,
+          "validCitations": 3,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "STRATEGY.md",
+              "start": 41,
+              "end": 41,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 678,
+              "end": 682,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 728,
+              "end": 733,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q17",
+          "run": 3,
+          "totalCitations": 7,
+          "validCitations": 7,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "STRATEGY.md",
+              "start": 34,
+              "end": 35,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 32,
+              "end": 32,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 35,
+              "end": 35,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 667,
+              "end": 687,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 701,
+              "end": 706,
+              "error": null
+            },
+            {
+              "path": "src/engine.ts",
+              "start": 717,
+              "end": 727,
+              "error": null
+            },
+            {
+              "path": "src/workflow.ts",
+              "start": 297,
+              "end": 308,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q18",
+          "run": 3,
+          "totalCitations": 4,
+          "validCitations": 4,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 201,
+              "end": 219,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 209,
+              "end": 217,
+              "error": null
+            },
+            {
+              "path": "firstmate/extension/captain-grant.ts",
+              "start": 254,
+              "end": 276,
+              "error": null
+            },
+            {
+              "path": "docs/architecture/invariants.md",
+              "start": 39,
+              "end": 39,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q19",
+          "run": 3,
+          "totalCitations": 2,
+          "validCitations": 2,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+              "start": 46,
+              "end": 60,
+              "error": null
+            },
+            {
+              "path": "windows-app/crates/taskforge-core/src/deploy/upgrade.rs",
+              "start": 53,
+              "end": 60,
+              "error": null
+            }
+          ]
+        },
+        {
+          "questionId": "Q20",
+          "run": 3,
+          "totalCitations": 2,
+          "validCitations": 2,
+          "invalidCitations": 0,
+          "validityRate": 1,
+          "details": [
+            {
+              "path": "STRATEGY.md",
+              "start": 57,
+              "end": 57,
+              "error": null
+            },
+            {
+              "path": "STRATEGY.md",
+              "start": 69,
+              "end": 69,
+              "error": null
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
