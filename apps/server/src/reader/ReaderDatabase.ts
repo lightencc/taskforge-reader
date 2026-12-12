@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { makePathStore } from "./ReaderPathStore.ts";
 import * as ReaderNoteStore from "./ReaderNoteStore.ts";
 import * as ServerConfig from "../config.ts";
 
@@ -70,6 +71,7 @@ export class ReaderDatabase extends Context.Service<
       threadId: ThreadId,
     ) => Effect.Effect<readonly ReaderCard[], ReaderDatabaseError>;
     readonly stateDir: string | undefined;
+    readonly paths: Effect.Success<ReturnType<typeof makePathStore>>;
     readonly notes: ReaderNoteStore.Store;
     readonly upsertCodeRefs: (
       refs: ReadonlyArray<ReaderStoredCodeRef>,
@@ -290,6 +292,9 @@ const makeForFilename = Effect.fn("ReaderDatabase.makeForFilename")(function* (f
       .pipe(Effect.mapError((cause) => new ReaderDatabaseError({ operation: "delete", cause })));
   });
 
+  const paths = yield* makePathStore(sql).pipe(
+    Effect.mapError((cause) => new ReaderDatabaseError({ operation: "init", cause })),
+  );
   const notes = yield* ReaderNoteStore.make(sql).pipe(
     Effect.mapError((cause) => new ReaderDatabaseError({ operation: "init", cause })),
   );
@@ -297,6 +302,7 @@ const makeForFilename = Effect.fn("ReaderDatabase.makeForFilename")(function* (f
     saveCard,
     listCards,
     stateDir: filename === ":memory:" ? undefined : path.dirname(filename),
+    paths,
     notes,
     upsertCodeRefs,
     listCodeRefs,

@@ -28,6 +28,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [READER_WS_METHODS.saveCard]: AuthOrchestrationOperateScope, // reader-seam: S5
   [READER_WS_METHODS.reviewModelNode]: AuthFilesystemWriteScope, // reader-seam: S5
   ...READER_JOB_SCOPES, // reader-seam: S5
+  // reader-seam: S5
+  [READER_WS_METHODS.editPath]: AuthOrchestrationOperateScope,
+  [READER_WS_METHODS.saveTour]: AuthFilesystemWriteScope,
   ...READER_NOTE_WRITE_SCOPES, // reader-seam: S5
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.

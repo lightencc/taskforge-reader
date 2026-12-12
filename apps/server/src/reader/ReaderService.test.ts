@@ -1113,6 +1113,63 @@ describe("RefResolver & ReaderService", () => {
       ),
   );
 
+  it.effect(
+    "stores only explicit actions, links questions once, and detaches archived threads without losing the path",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const threadId = ThreadId.make("reading");
+        const nodeId = "flow.route";
+        const dbPath = path.join(root, "reader.sqlite");
+        const layer = () => makeTestLayer({ workspaceRoot: root, threadId, dbPath });
+        yield* Effect.gen(function* () {
+          const paths = yield* ReaderService.ReaderService;
+          yield* paths.editPath({ threadId, action: { kind: "link", nodeId } });
+          assert.deepStrictEqual(yield* paths.getPath(threadId), []);
+          yield* paths.editPath({ threadId, action: { kind: "unlink", nodeId } });
+          assert.deepStrictEqual(yield* paths.nodeThreads(threadId, nodeId), []);
+          for (const kind of ["add", "ask", "ask", "note"] as const)
+            yield* paths.editPath({ threadId, action: { kind, nodeId } });
+        }).pipe(Effect.provide(layer()));
+        yield* Effect.gen(function* () {
+          const paths = yield* ReaderService.ReaderService;
+          assert.deepStrictEqual(yield* paths.nodeThreads(threadId, nodeId), [threadId]);
+          const entries = yield* paths.getPath(threadId);
+          assert.deepStrictEqual(
+            entries.map((item) => item.kind),
+            ["add", "ask", "ask", "note"],
+          );
+          yield* paths.editPath({ threadId, action: { kind: "remove", id: entries[1]!.id } });
+          const reactor = yield* RefResolverReactor.RefResolverReactor;
+          yield* reactor.handle({
+            type: "thread.archived",
+            threadId,
+          } as OrchestrationV2DomainEvent);
+          assert.deepStrictEqual(yield* paths.nodeThreads(threadId, nodeId), []);
+          assert.deepStrictEqual(
+            (yield* paths.getPath(threadId)).map((item) => item.threadId),
+            [null, null, null],
+          );
+          const outside = yield* fs.makeTempDirectoryScoped();
+          yield* fs.symlink(outside, path.join(root, ".reader"));
+          yield* paths
+            .saveTour(
+              threadId,
+              {
+                title: "Start",
+                goal: "Trace",
+                steps: [{ title: "Entry", summary: "", anchors: [] }],
+              },
+              "human",
+            )
+            .pipe(Effect.flip);
+          assert.deepStrictEqual(yield* fs.readDirectory(outside), []);
+        }).pipe(Effect.provide(layer()));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("enforces AuthOrchestrationReadScope across ReaderServerRpcGroup handlers", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

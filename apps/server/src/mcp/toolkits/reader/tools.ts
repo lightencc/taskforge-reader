@@ -3,6 +3,8 @@ import {
   OrchestratorMcpFailure,
   PositiveInt,
   ReaderAnchorStatus,
+  ReaderTourInput,
+  ReaderTourResult,
   ReaderContentRef,
   ReaderOpenLocation,
   TrimmedNonEmptyString,
@@ -127,9 +129,30 @@ const ReaderListNotesTool = Tool.make("reader_list_notes", {
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false);
 
+const ReaderStartTourTool = Tool.make("reader_start_tour", {
+  description:
+    "Start a guided reading tour in this thread. Give ordered steps with workspace-relative code anchors (1-based lines) and optional questions. Plan or approval-required mode keeps it temporary. Otherwise saves a new .reader/tours/<tourId>.yaml.",
+  parameters: ReaderTourInput,
+  success: ReaderTourResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    ReaderService.ReaderService,
+  ],
+})
+  .annotate(Tool.Title, "Start reading tour")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const ReaderToolkit = Toolkit.make(
   ReaderCheckAnchorsTool,
   openLocation,
   showCard,
+  ReaderStartTourTool,
   ReaderListNotesTool,
 );

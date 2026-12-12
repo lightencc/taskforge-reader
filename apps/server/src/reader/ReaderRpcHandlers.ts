@@ -45,6 +45,13 @@ export const makeHandlers = Effect.gen(function* () {
     [READER_WS_METHODS.saveNote]: (input) => readerService.saveNote(input),
     [READER_WS_METHODS.deleteNote]: (input) => readerService.deleteNote(input),
     [READER_WS_METHODS.shareNote]: (input) => readerService.shareNote(input),
+    [READER_WS_METHODS.getPath]: ({ threadId }) => readerService.getPath(threadId),
+    [READER_WS_METHODS.editPath]: (input) => readerService.editPath(input),
+    [READER_WS_METHODS.nodeThreads]: ({ threadId, nodeId }) =>
+      readerService.nodeThreads(threadId, nodeId),
+    [READER_WS_METHODS.getTour]: ({ threadId, tourId }) => readerService.getTour(threadId, tourId),
+    [READER_WS_METHODS.saveTour]: ({ threadId, tour }) =>
+      readerService.saveTour(threadId, tour, "human"),
     [READER_WS_METHODS.getCodeRefs]: (input) => readerService.getCodeRefs(input),
     [READER_WS_METHODS.resolveCodeRef]: (input) => readerService.resolveCodeRef(input),
     [READER_WS_METHODS.checkAnchors]: (input) => readerService.checkAnchors(input),

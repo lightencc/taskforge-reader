@@ -45,6 +45,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { makeReaderJobs } from "./jobs/ReaderJobs.ts";
 import * as ReaderNotes from "./ReaderNotes.ts";
+import { makeReaderPaths } from "./ReaderPaths.ts";
 import * as ReaderEvents from "./ReaderEvents.ts";
 import { makeReaderModel, type ReaderModelMethods } from "./ReaderModel.ts";
 import * as ReaderDatabase from "./ReaderDatabase.ts";
@@ -112,7 +113,8 @@ function inferLanguage(filePath: string): string | null {
 
 export class ReaderService extends Context.Service<
   ReaderService,
-  ReaderNotes.Notes &
+  Effect.Success<ReturnType<typeof makeReaderPaths>> &
+    ReaderNotes.Notes &
     Effect.Success<ReturnType<typeof makeReaderJobs>>["handlers"] &
     Effect.Success<ReturnType<typeof ReaderEvents.make>> &
     ReaderModelMethods & {
@@ -784,6 +786,7 @@ const make = Effect.gen(function* () {
   return ReaderService.of({
     ...jobs.handlers,
     ...(yield* ReaderNotes.make({ checkAnchors, resolveCodeRef })),
+    ...(yield* makeReaderPaths()),
     ...events,
     ...model,
     getCodeRefs,
