@@ -113,6 +113,10 @@ export async function readCommit(
   const key = root + "\0" + sha;
   const cached = commits.get(key);
   if (cached) return cached;
+  // Neighboring PRs often have distinct bases sharing nearly all blobs.
+  const priorCommit =
+    previous ??
+    Array.from(commits.entries()).findLast(([entry]) => entry.startsWith(root + "\0"))?.[1];
   const tree = await git(root, ["ls-tree", "--full-tree", "-rlz", sha]);
   const files = new Map<string, BlobEntry>();
   const imports: Record<string, string[]> = Object.create(null);
@@ -132,13 +136,13 @@ export async function readCommit(
       warnings.push(path + ": missing or oversized Git blob");
       continue;
     }
-    if (previous?.files.get(path)?.oid === file.oid) {
-      const prior = previous.imports[path];
+    if (priorCommit?.files.get(path)?.oid === file.oid) {
+      const prior = priorCommit.imports[path];
       if (prior) {
         imports[path] = prior;
         continue;
       }
-      const text = previous.documents.get(path);
+      const text = priorCommit.documents.get(path);
       if (text !== undefined) {
         documents.set(path, text);
         continue;

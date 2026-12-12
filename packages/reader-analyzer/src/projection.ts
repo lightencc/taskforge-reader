@@ -4,7 +4,7 @@ import * as NodeTimersPromises from "node:timers/promises";
 import {
   parseReaderYaml,
   validateRepoRelativePath,
-  type ActualDependencyEdge,
+  type ProjectionInput,
   type ArchitectureModel,
   type DependencyRule,
 } from "@taskforge-reader/core";
@@ -12,12 +12,6 @@ import { analyzeDependencies } from "./dependencies.ts";
 import { checkCommits, readChanges, readCommit, type CommitFacts } from "./projectionGit.ts";
 import { ignoredByReader } from "./scanner.ts";
 
-interface Snapshot {
-  readonly architecture: Readonly<ArchitectureModel>;
-  readonly edges: readonly (Readonly<ActualDependencyEdge> & {
-    readonly paths: readonly string[];
-  })[];
-}
 interface Flow {
   readonly id: string;
   readonly title: string;
@@ -26,23 +20,6 @@ interface Flow {
 interface Invariant extends Flow {
   readonly scope: readonly string[];
 }
-interface ProjectionInput {
-  readonly base: string;
-  readonly head: string;
-  readonly before: Snapshot;
-  readonly after: Snapshot;
-  readonly changes: readonly {
-    readonly path: string;
-    readonly oldPath?: string;
-    readonly additions: number;
-    readonly deletions: number;
-    readonly hotspot: number;
-  }[];
-  readonly invariants: readonly Invariant[];
-  readonly flows: readonly Flow[];
-  readonly warnings: readonly string[];
-}
-
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -139,7 +116,7 @@ function snapshot(
   model: ArchitectureModel | undefined,
   ignore: readonly string[],
   warnings: string[],
-): Snapshot {
+): ProjectionInput["before"] {
   const paths = new Map<string, Set<string>>();
   const files = [...facts.files.values()].filter(
     (file) => !file.path.startsWith(".reader/") && !ignoredByReader(file.path, ignore),
@@ -196,6 +173,10 @@ export async function readProjectionInput(
   const after = readModel(next, warnings);
   // A PR must not conceal its own violations by deleting a rule, redirecting a glob or ignoring a file.
   const policy = before.model;
+  if (!policy)
+    warnings.push(
+      "No architecture model at base. Module boundaries are inferred and dependency rules are unavailable.",
+    );
   const headModel =
     policy && (policy.modules.length || policy.rules.length || policy.layers?.length)
       ? { ...policy, modules: withNewNodes(policy.modules, after.model?.modules ?? []) }

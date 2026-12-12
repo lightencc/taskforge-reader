@@ -101,6 +101,7 @@
     "@t3tools/ssh": "workspace:*",
     "@t3tools/tailscale": "workspace:*",
     "@t3tools/web": "workspace:*",
+    "@taskforge-reader/analyzer": "workspace:*",
     "@taskforge-reader/core": "workspace:*",
     "@taskforge/reader-relocation": "workspace:*",
     "@types/node": "catalog:",
