@@ -294,3 +294,24 @@ it("applies all RFC operations atomically and decodes pointer escapes", () => {
   for (const path of ["/a~1b/-", "/a~1b/01", "/a~1b/length", "/toString"])
     expect(() => applyJsonPatch(source, [{ op: "remove", path }])).toThrow();
 });
+it("does not let quotes inside JS/TS regex literals corrupt later anchor resolution", () => {
+  const source = [
+    'const cleaned = raw.replace(/(?:token)["\']?\\s*[:=]/gi, "$1");',
+    "export function targetFn(x: number) {",
+    "  return x + 1;",
+    "}",
+  ].join("\n");
+  const snippet = "export function targetFn(x: number) {\n  return x + 1;\n}";
+  const anchor: relocation.CodeAnchor = {
+    type: "code",
+    path: "scrub.ts",
+    range: [2, 4],
+    rev: { commit: "a".repeat(40), dirtyHash: null },
+    snippet,
+    snippetHash: relocation.hashNormalizedSnippet(snippet, "ts"),
+  };
+  expect(relocation.resolveCodeAnchor(anchor, { content: source, language: "ts" })).toMatchObject({
+    status: "exact",
+    resolvedRange: [2, 4],
+  });
+});

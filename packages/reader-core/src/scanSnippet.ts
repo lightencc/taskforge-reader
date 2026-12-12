@@ -15,8 +15,11 @@ export function scanSnippet(
   ) => void,
 ): string {
   const lang = language.toLowerCase();
-  const slash = ["ts", "tsx", "js", "jsx", "rs", "go", "java", "c", "cpp"].includes(lang);
+  const jsLike = ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"].includes(lang);
+  const slash = jsLike || ["rs", "go", "java", "c", "cpp"].includes(lang);
   const hash = ["ps1", "py", "sh", "yaml", "yml", "toml"].includes(lang);
+  const regexPrefix =
+    /(?:^|[[(,=:!?&|;{}~+\-*%^<>]|\b(?:return|case|throw|in|of|typeof|void|delete|await|yield|else|do))$/;
   let output = "",
     space = false;
   for (let i = 0; i < snippet.length;) {
@@ -63,6 +66,34 @@ export function scanSnippet(
       const stop = close < 0 ? snippet.length : close + delimiter.length;
       output += snippet.slice(i, stop);
       i = stop;
+    } else if (jsLike && c === "/" && regexPrefix.test(output.trimEnd())) {
+      let cursor = i + 1;
+      let inClass = false;
+      let closed = false;
+      while (cursor < snippet.length) {
+        const ch = snippet.charAt(cursor);
+        if (ch === "\n" || ch === "\r") break;
+        if (ch === "\\") {
+          cursor += 2;
+          continue;
+        }
+        if (ch === "[") inClass = true;
+        else if (ch === "]") inClass = false;
+        else if (ch === "/" && !inClass) {
+          cursor++;
+          while (cursor < snippet.length && /[a-z]/i.test(snippet.charAt(cursor))) cursor++;
+          closed = true;
+          break;
+        }
+        cursor++;
+      }
+      if (closed) {
+        output += snippet.slice(start, cursor);
+        i = cursor;
+      } else {
+        output += c;
+        i++;
+      }
     } else if (
       (c === "'" &&
         lang !== "md" &&

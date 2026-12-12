@@ -20,8 +20,17 @@ export const page = {
   relevantFiles: ["index.ts"],
   provenance: { author: "ai", model: "test" },
 };
+function safeTempRoot() {
+  const candidate = NodeOS.tmpdir();
+  const live = NodePath.join(NodeOS.homedir(), ".t3", "userdata");
+  const rel = NodePath.relative(live.toLowerCase(), NodePath.resolve(candidate).toLowerCase());
+  const overlapsLive =
+    !rel || (!rel.startsWith(".." + NodePath.sep) && rel !== ".." && !NodePath.isAbsolute(rel));
+  return overlapsLive ? "/tmp" : candidate;
+}
+
 export function fixture() {
-  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "reader-mcp-"));
+  const dir = NodeFS.mkdtempSync(NodePath.join(safeTempRoot(), "reader-mcp-"));
   const repo = NodePath.join(dir, "repo"),
     homeDir = NodePath.join(dir, "home"),
     readerDir = NodePath.join(repo, ".reader");
