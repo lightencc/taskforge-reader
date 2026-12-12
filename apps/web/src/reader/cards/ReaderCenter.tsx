@@ -1,3 +1,6 @@
+import "./reading.css";
+import { resolveComposerDraftKey, useComposerDraftStore } from "~/composerDraftStore";
+import { readerQuestions } from "../readerCodeRefContext";
 import { useModel, findNode } from "../model/model";
 import { useNotes } from "../notes/notes";
 import { displayName } from "./readerText";
@@ -21,8 +24,7 @@ import {
   ChevronRightIcon,
   ChevronsDownUpIcon,
   MessageSquarePlusIcon,
-  MessagesSquareIcon,
-  BookOpenIcon,
+  MinusIcon,
   PanelRightOpenIcon,
 } from "lucide-react";
 import { use, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -110,12 +112,36 @@ function ReadingPane({
   const view = useOwnerWindow();
   const background = use(BackgroundThreadContext);
   const previous = useRef<Reading | null>(null);
-  const [showChat, setShowChat] = useState(false);
+  const [chatPage, setChatPage] = useState<string | null>(null);
+  const lastQuestion = useRef<{ page: string; id: ComposerContextId } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const content = reading?.stack[reading.index];
   const positionKey = JSON.stringify([threadKey, reading?.cardId, content]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reposition the virtual list after it regains the reader's height.
+  const showChat = chatPage === positionKey;
+  const { draftTarget } = workspace;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Selection, note and code questions also target this thread's composer.
+  useLayoutEffect(() => {
+    if (!reading) return;
+    const reveal = (event: Event) => {
+      if (
+        event instanceof CustomEvent &&
+        event.detail === resolveComposerDraftKey(useComposerDraftStore.getState(), draftTarget)
+      ) {
+        setChatPage(positionKey);
+      }
+    };
+    readerQuestions.addEventListener("ask", reveal);
+    return () => readerQuestions.removeEventListener("ask", reveal);
+  }, [reading, draftTarget, positionKey]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Focus the existing editor only after it becomes interactive.
+  useLayoutEffect(() => {
+    if (showChat) composerRef.current?.focusAtEnd();
+  }, [showChat, composerRef]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Return to the original card after the floating conversation releases the timeline.
   useLayoutEffect(() => {
     const last = previous.current;
     previous.current = reading;
@@ -167,12 +193,12 @@ function ReadingPane({
         onKeyDown: (event) => {
           event.preventDefault();
           event.stopPropagation();
-          setReading(null);
-          setShowChat(false);
+          if (showChat) setChatPage(null);
+          else setReading(null);
         },
       },
     );
-  }, [reading, setReading, background, view]);
+  }, [reading, setReading, background, view, showChat]);
 
   if (!reading || !content) return null;
   const { stack, index } = reading;
@@ -184,7 +210,16 @@ function ReadingPane({
     });
   };
   const ask = (title: string, note?: UnknownContextRecord) => {
-    setShowChat(true);
+    setChatPage(positionKey);
+    const last = lastQuestion.current;
+    if (
+      last?.page === positionKey &&
+      useComposerDraftStore
+        .getState()
+        .getComposerDraft(draftTarget)
+        ?.readerRecords?.some((r) => r.contextId === last.id)
+    )
+      return;
     const page = scroller.current?.querySelector<HTMLElement>("[data-reader-node-id]");
     const nodeId =
       page?.dataset.readerNodeId ??
@@ -219,6 +254,7 @@ function ReadingPane({
           body: "",
         },
       });
+    lastQuestion.current = { page: positionKey, id: record.contextId };
     if (
       !invokeCodeRefAsk(
         note ? { ...record, label: sanitizeComposerContextLabel(title, READER_NOTE_KIND) } : record,
@@ -231,73 +267,90 @@ function ReadingPane({
     }
   };
 
+  const collapse = () => {
+    setChatPage(null);
+    setReading(null);
+  };
   return (
-    <section
-      className="@container/reading flex min-h-0 w-full shrink-0 flex-col border-b border-border bg-background"
-      aria-label={gt`Reading view`}
-      style={{ height: `max(0px, (100% - ${inset}px) * ${showChat ? 0.53 : 0.82})` }}
-    >
-      <header className="flex items-center gap-1 border-b border-border/60 px-2 py-1.5">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={gt`Back`}
-          disabled={!index}
-          onClick={() => setReading({ ...reading, index: index - 1 })}
-        >
-          <ArrowLeftIcon />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={gt`Forward`}
-          disabled={index === stack.length - 1}
-          onClick={() => setReading({ ...reading, index: index + 1 })}
-        >
-          <ArrowRightIcon />
-        </Button>
-        <Breadcrumb content={content} workspace={workspace} ask={ask} />
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={showChat ? gt`More room for reading` : gt`More room for chat`}
-          title={showChat ? gt`More room for reading` : gt`More room for chat`}
-          onClick={() => setShowChat(!showChat)}
-        >
-          {showChat ? <BookOpenIcon /> : <MessagesSquareIcon />}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={gt`Collapse reading view`}
-          onClick={() => {
-            setReading(null);
-            setShowChat(false);
+    <>
+      <section
+        data-reader-focus={showChat ? "chat" : "page"}
+        className="@container/reading absolute inset-0 z-20 flex min-h-0 flex-col bg-background data-[reader-focus=chat]:[&>[data-reader-scroll]]:opacity-60"
+        aria-label={gt`Reading view`}
+      >
+        <header className="flex items-center gap-1 border-b border-border/60 px-2 py-1.5">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={gt`Back`}
+            disabled={!index}
+            onClick={() => setReading({ ...reading, index: index - 1 })}
+          >
+            <ArrowLeftIcon />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={gt`Forward`}
+            disabled={index === stack.length - 1}
+            onClick={() => setReading({ ...reading, index: index + 1 })}
+          >
+            <ArrowRightIcon />
+          </Button>
+          <Breadcrumb content={content} workspace={workspace} ask={ask} showChat={showChat} />
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={gt`Collapse reading view`}
+            title={gt`Back to conversation`}
+            onClick={collapse}
+          >
+            <ChevronsDownUpIcon />
+            <span className="hidden @lg/reading:inline">{gt`Back to conversation`}</span>
+          </Button>
+        </header>
+        <div
+          key={positionKey}
+          ref={mountPage}
+          data-reader-scroll=""
+          className="min-h-0 flex-1 overflow-auto overscroll-contain pb-20"
+          onPointerDown={() => {
+            if (showChat) setChatPage(null);
           }}
         >
-          <ChevronsDownUpIcon />
-          <span className="hidden @lg/reading:inline">{gt`Collapse`}</span>
-        </Button>
-      </header>
-      <div
-        key={positionKey}
-        ref={mountPage}
-        data-reader-scroll=""
-        className="min-h-0 flex-1 overflow-auto overscroll-contain"
-      >
-        <div>
-          <ReaderContentView
-            workspace={workspace}
-            content={content}
-            open={open}
-            onBackground={() => {
-              setReading(null);
-              setShowChat(false);
-            }}
-          />
+          <div>
+            <ReaderContentView
+              workspace={workspace}
+              content={content}
+              open={open}
+              onBackground={collapse}
+            />
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+      {showChat && (
+        <div
+          data-reader-agent={typeof draftTarget === "string" ? "draft" : "thread"}
+          style={
+            typeof draftTarget === "string" ? { height: `calc(${inset}px + 2.75rem)` } : undefined
+          }
+          className="flex items-start rounded-2xl bg-popover shadow-2xl ring-1 ring-foreground/20"
+        >
+          <div className="flex h-10 w-full items-center justify-between border-b border-border ps-4 pe-2 text-sm font-medium">
+            <span>{gt`Conversation`}</span>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={gt`Minimize chat`}
+              title={gt`Minimize chat`}
+              onClick={() => setChatPage(null)}
+            >
+              <MinusIcon />
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -305,7 +358,9 @@ function Breadcrumb({
   content,
   workspace,
   ask,
+  showChat,
 }: {
+  showChat: boolean;
   content: ReaderContentRef;
   workspace: ReaderWorkspace;
   ask: (title: string, note?: UnknownContextRecord) => void;
@@ -363,17 +418,19 @@ function Breadcrumb({
       >
         <PanelRightOpenIcon />
       </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={gt`Ask about this content`}
-        title={gt`Ask about this content`}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => ask(title, note ? noteRecord(note.anchor, note) : undefined)}
-      >
-        <MessageSquarePlusIcon />
-        <span className="hidden @lg/reading:inline">{gt`Ask AI`}</span>
-      </Button>
+      {!showChat && (
+        <div className="absolute end-4 bottom-4 z-10 rounded-xl shadow-lg">
+          <Button
+            aria-label={gt`Ask about this content`}
+            title={gt`Ask about this content`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => ask(title, note ? noteRecord(note.anchor, note) : undefined)}
+          >
+            <MessageSquarePlusIcon />
+            {gt`Ask AI`}
+          </Button>
+        </div>
+      )}
     </>
   );
 }
