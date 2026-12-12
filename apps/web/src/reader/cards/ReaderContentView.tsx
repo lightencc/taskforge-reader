@@ -1,3 +1,4 @@
+import { AtlasView, useAtlasLabels } from "../atlas/AtlasView";
 import { displayName } from "./readerText";
 import { ReaderModelView } from "../model";
 import { ReaderNoteView } from "../notes";
@@ -17,7 +18,10 @@ export interface ReaderContentProps {
 
 export function useReaderLabel(content: ReaderContentRef) {
   const gt = useGT();
+  const labels = useAtlasLabels();
   switch (content.kind) {
+    case "atlas":
+      return { typeLabel: gt`System map`, title: labels[content.view] };
     case "wiki-page":
       return { typeLabel: gt`Wiki page`, title: displayName(content.nodeId, gt`Wiki page`) };
     case "diagram": {
@@ -53,9 +57,15 @@ export function ReaderContentView({
   workspace,
   content,
   open,
+  onAsk,
   onBackground,
-}: ReaderContentProps & { onBackground?: () => void }) {
+}: ReaderContentProps & {
+  onAsk?: ((text: string) => void) | undefined;
+  onBackground?: () => void;
+}) {
   switch (content.kind) {
+    case "atlas":
+      return <AtlasView workspace={workspace} content={content} open={open} onAsk={onAsk} />;
     case "wiki-page":
     case "review":
     case "diagram":

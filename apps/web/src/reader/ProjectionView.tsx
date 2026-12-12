@@ -233,7 +233,7 @@ export function ProjectionPreview(props: Pick<ReaderReportProps, "workspace" | "
   );
 }
 
-export function ProjectionView({ workspace, content }: ReaderReportProps) {
+export function ProjectionView({ workspace, content, open }: ReaderReportProps) {
   const gt = useGT();
   const { projectId, threadRef } = workspace;
   const { environmentId } = threadRef;
@@ -284,6 +284,19 @@ export function ProjectionView({ workspace, content }: ReaderReportProps) {
           {report.base.slice(0, 7)} → {report.head.slice(0, 7)}
         </code>
       </header>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() =>
+          open({
+            kind: "atlas",
+            view: "assurance",
+            comparison: { kind: "pr-report", base: report.base, head: report.head },
+          })
+        }
+      >
+        {gt`Check verification coverage`}
+      </Button>
       <ProjectionReportView
         report={report}
         onOptions={setOptions}

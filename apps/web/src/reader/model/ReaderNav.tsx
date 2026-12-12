@@ -238,11 +238,6 @@ function NavTree({
           )}
         </div>
       )}
-      {model.nodes.every((node) => node.status === "source") && (
-        <p className="max-w-md px-3 text-xs leading-relaxed text-muted-foreground">
-          {gt`Generate a Wiki to see how the code is organized and follow key flows.`}
-        </p>
-      )}
       {rows.length === 0 ? (
         needle || filter ? (
           <p className="px-3 text-xs text-muted-foreground">{gt`No matching pages.`}</p>

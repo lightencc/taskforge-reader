@@ -6,6 +6,7 @@ import {
   ChevronRightIcon,
   ClipboardCheckIcon,
   FileTextIcon,
+  MapIcon,
   NotebookPenIcon,
   RouteIcon,
 } from "lucide-react";
@@ -14,6 +15,7 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import ChatMarkdown from "../components/ChatMarkdown";
 
 const icons = {
+  atlas: MapIcon,
   "wiki-page": FileTextIcon,
   diagram: ChartNoAxesCombinedIcon,
   "pr-report": PullRequestGlyph.pullRequest,

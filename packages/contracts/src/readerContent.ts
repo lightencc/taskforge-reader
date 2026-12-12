@@ -11,7 +11,23 @@ export const ReaderReportRef = Schema.Struct({
 });
 export type ReaderReportRef = typeof ReaderReportRef.Type;
 
-export const ReaderContentRef = Schema.Union([
+export const ReaderAtlasRef = Schema.Struct({
+  kind: Schema.Literal("atlas"),
+  view: Schema.Literals([
+    "map",
+    "module",
+    "source",
+    "timeline",
+    "memory",
+    "assurance",
+    "tutor",
+    "explore",
+  ]),
+  focus: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4096))),
+  comparison: Schema.optionalKey(ReaderReportRef),
+});
+export type ReaderAtlasRef = typeof ReaderAtlasRef.Type;
+export const ReaderAgentContentRef = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("wiki-page"), nodeId: TrimmedNonEmptyString }),
   Schema.Struct({
     kind: Schema.Literal("diagram"),
@@ -28,6 +44,7 @@ export const ReaderContentRef = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("tour"), tourId: TrimmedNonEmptyString }),
   Schema.Struct({ kind: Schema.Literal("path") }),
 ]);
+export const ReaderContentRef = Schema.Union([ReaderAgentContentRef, ReaderAtlasRef]);
 export type ReaderContentRef = typeof ReaderContentRef.Type;
 
 export const ReaderReading = Schema.NullOr(

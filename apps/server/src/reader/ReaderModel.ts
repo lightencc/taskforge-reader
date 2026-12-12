@@ -42,7 +42,9 @@ import {
   record,
 } from "./readerModelFiles.ts";
 
-export interface ReaderModelMethods {
+import { makeAtlas, type AtlasMethods } from "./ReaderAtlas.ts";
+
+export interface ReaderModelMethods extends AtlasMethods {
   getModel: (input: ReaderModelInput) => Effect.Effect<ReaderModel, ReaderRpcError>;
   getModelNode: (input: ReaderModelNodeInput) => Effect.Effect<ReaderModelNode, ReaderRpcError>;
   reviewModelNode: (input: ReaderModelReviewInput) => Effect.Effect<void, ReaderRpcError>;
@@ -566,5 +568,10 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
     Effect.mapError(mapFailure),
   );
 
-  return { getModel, getModelNode, reviewModelNode } satisfies ReaderModelMethods;
+  return {
+    getModel,
+    getModelNode,
+    reviewModelNode,
+    ...(yield* makeAtlas(workspace)),
+  } satisfies ReaderModelMethods;
 }, Effect.provide(SecureRandom.layerWebCrypto));

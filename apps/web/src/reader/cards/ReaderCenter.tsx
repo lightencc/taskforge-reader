@@ -120,6 +120,20 @@ function ReadingPane({
 
   const showChat = chatPage === positionKey;
   const { draftTarget } = workspace;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Open the map once per newly visited repository, preserving restored reading sessions and subsequent chat drafts.
+  useLayoutEffect(() => {
+    if (typeof draftTarget !== "string" || reading || background) return;
+    const key =
+      "reader.first-map:" +
+      JSON.stringify([
+        workspace.threadRef.environmentId,
+        workspace.projectId,
+        workspace.workspaceRoot,
+      ]);
+    if (readLocalStorageValue(key, false, Schema.Boolean)) return;
+    writeLocalStorageValue(key, true, false, Schema.Boolean);
+    openReaderContent(workspace, { kind: "atlas", view: "map" });
+  }, [workspace, reading, draftTarget, background]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Selection, note and code questions also target this thread's composer.
   useLayoutEffect(() => {
@@ -220,7 +234,9 @@ function ReadingPane({
         ?.readerRecords?.some((r) => r.contextId === last.id)
     )
       return;
-    const page = scroller.current?.querySelector<HTMLElement>("[data-reader-node-id]");
+    const page = scroller.current?.querySelector<HTMLElement>(
+      "[data-reader-node-id], [data-reader-atlas]",
+    );
     const nodeId =
       page?.dataset.readerNodeId ??
       (content.kind === "wiki-page" || content.kind === "diagram" ? content.nodeId : undefined);
@@ -234,7 +250,7 @@ function ReadingPane({
         : "";
     const step = scroller.current?.querySelector<HTMLElement>("[data-reader-step]");
     const source = (
-      page?.querySelector("h2")?.textContent ||
+      page?.querySelector("h1, h2")?.textContent ||
       step?.querySelector("h3")?.textContent ||
       title
     ).slice(0, 1024);
@@ -323,6 +339,10 @@ function ReadingPane({
               workspace={workspace}
               content={content}
               open={open}
+              onAsk={(text) => {
+                setChatPage(positionKey);
+                composerRef.current?.insertTextAtEnd(text, { ensureLeadingBoundary: true });
+              }}
               onBackground={collapse}
             />
           </div>

@@ -5,6 +5,7 @@ import {
   ArrowLeftRightIcon,
   FolderGit2Icon,
   FolderPlusIcon,
+  MapIcon,
   NotebookPenIcon,
   RouteIcon,
 } from "lucide-react";
@@ -28,6 +29,10 @@ function ReadingPane(props: ReaderNavigationProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
       <div className={maximized ? "mx-2 flex max-w-md flex-col" : "mx-2 flex flex-col"}>
+        <Button variant="secondary" onClick={() => open({ kind: "atlas", view: "map" })}>
+          <MapIcon />
+          {gt`Explore system map`}
+        </Button>
         <JobProgressBadge workspace={workspace} open={open} />
       </div>
       <ReaderNav {...props} />
@@ -95,7 +100,7 @@ export function ReaderSidebarContent({
         <section className="space-y-2 border-b border-border px-3 py-4">
           <h2 className="text-sm font-semibold">{gt`Choose a repository`}</h2>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            {gt`Open a project folder, then generate a Wiki to explore the code.`}
+            {gt`Open a Git repository to explore its system map. No Wiki required.`}
           </p>
           {actions}
         </section>
