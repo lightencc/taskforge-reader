@@ -8,3 +8,4 @@ export { detectLanguage, scanRepository, type ScannedFile } from "./scanner.ts";
 export * from "./store.ts";
 export * from "./symbols.ts";
 export * from "./workflow.ts";
+export { wikiArchitecture, wikiIntent, wikiStructure, type WikiImport } from "./wiki.ts";

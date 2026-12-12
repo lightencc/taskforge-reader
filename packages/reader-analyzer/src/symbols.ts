@@ -8,15 +8,18 @@ const rustDeclaration = /\b(fn|struct|enum|trait|impl|mod)\b\s*(?:<[^>{}]+>\s*)?
 const powershellDeclaration = /\b(function|filter|class)\s+(?:\w+:)?([\w-]+)/gi;
 const method =
   /(?:^|(?<=[{};\n]))[ \t]*(?:(?:public|protected|private|override|static|readonly|abstract|async|get|set)\s+)*(#?[$\w]+)\s*(?:<[^(){}]*>)?\s*\(/gm;
-export function extractSymbols(content: string, language = "ts"): SymbolSpan[] {
-  const rust = language === "rs",
-    ps = language === "ps1" || language === "psm1";
-  if (!rust && !ps && !["ts", "tsx", "js", "jsx"].includes(language)) return [];
+export function maskLiterals(content: string, ps = false) {
   // Preserve offsets and newlines while hiding braces inside strings and comments.
   const literals = ps
     ? /<#[\s\S]*?#>|#[^\n]*|"(?:`.|[^"])*"|'(?:''|[^'])*'/g
     : /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/g;
-  const code = content.replace(literals, (m) => m.replace(/[^\n]/g, " "));
+  return content.replace(literals, (m) => m.replace(/[^\n]/g, " "));
+}
+export function extractSymbols(content: string, language = "ts"): SymbolSpan[] {
+  const rust = language === "rs",
+    ps = language === "ps1" || language === "psm1";
+  if (!rust && !ps && !["ts", "tsx", "js", "jsx"].includes(language)) return [];
+  const code = maskLiterals(content, ps);
   const ends = new Map<number, number>(),
     depth: number[] = [],
     lineAt: number[] = [],

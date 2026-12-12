@@ -1,3 +1,4 @@
+import { displayName } from "./readerText";
 import { ReaderModelView } from "../model";
 import { ReaderNoteView } from "../notes";
 import { openNoteTab } from "../openNoteTab";
@@ -18,7 +19,7 @@ export function useReaderLabel(content: ReaderContentRef) {
   const gt = useGT();
   switch (content.kind) {
     case "wiki-page":
-      return { typeLabel: gt`Wiki page`, title: content.nodeId };
+      return { typeLabel: gt`Wiki page`, title: displayName(content.nodeId, gt`Wiki page`) };
     case "diagram": {
       const typeLabel =
         content.diagram === "architecture"
@@ -26,7 +27,7 @@ export function useReaderLabel(content: ReaderContentRef) {
           : content.diagram === "flow"
             ? gt`Sequence diagram`
             : gt`Hotspots`;
-      return { typeLabel, title: content.nodeId ?? typeLabel };
+      return { typeLabel, title: displayName(content.nodeId ?? "", typeLabel) };
     }
     case "pr-report":
       return {
@@ -40,7 +41,7 @@ export function useReaderLabel(content: ReaderContentRef) {
     case "review":
       return { typeLabel: gt`Wiki`, title: gt`Review queue` };
     case "notes":
-      return { typeLabel: gt`Notes`, title: content.noteId ?? gt`All notes` };
+      return { typeLabel: gt`Notes`, title: content.noteId ? gt`Note` : gt`All notes` };
     case "tour":
       return { typeLabel: gt`Guided tour`, title: gt`Guided tour` };
     case "path":
@@ -59,16 +60,20 @@ export function ReaderContentView({
     case "review":
     case "diagram":
       return (
-        <>
-          <div className="mx-auto max-w-5xl p-4 sm:px-6">
-            <ReaderModelView workspace={workspace} content={content} open={open} />
-          </div>
-          {content.kind === "wiki-page" && typeof workspace.draftTarget !== "string" && (
-            <div className="mx-auto max-w-3xl px-4 pb-4">
+        <div
+          className={
+            content.kind === "wiki-page"
+              ? "mx-auto max-w-4xl space-y-5 px-5 py-6"
+              : "mx-auto max-w-6xl space-y-5 px-5 py-6"
+          }
+        >
+          <ReaderModelView workspace={workspace} content={content} open={open} />
+          {content.kind !== "review" &&
+            content.nodeId &&
+            typeof workspace.draftTarget !== "string" && (
               <ReaderNodeActions workspace={workspace} nodeId={content.nodeId} open={open} />
-            </div>
-          )}
-        </>
+            )}
+        </div>
       );
     case "job":
       return (

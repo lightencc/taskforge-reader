@@ -1,4 +1,5 @@
 import "~/index.css";
+import { indexQuery, target } from "../model/model";
 import { EnvironmentId, ProjectId, ThreadId, type ReaderJobSnapshot } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
@@ -40,6 +41,7 @@ it("shares one live job and opens review after finishing in the background", asy
       threadId: threadRef.threadId,
     },
   });
+  const pageIndex = indexQuery(target(workspace));
   const registry = AtomRegistry.make({
     initialValues: [
       [subscription, AsyncResult.success(job), { skipInitialRun: true }],
@@ -81,6 +83,35 @@ it("shares one live job and opens review after finishing in the background", asy
       screen.container.querySelectorAll('[role="progressbar"][aria-valuenow="100"]'),
     ).toHaveLength(3),
   );
+  await act(() =>
+    registry.ensureNode(pageIndex).setInitialValue(
+      AsyncResult.success({
+        project: "Fixture",
+        branch: "main",
+        snapshot: "one",
+        modules: [],
+        edges: [],
+        hotspots: [],
+        temporalCouplings: [],
+        historyDisabled: true,
+        nodes: [
+          {
+            kind: "overview" as const,
+            title: "Overview",
+            id: "overview",
+            status: "draft" as const,
+            summary: "Read this",
+            steps: [],
+            preview: "",
+            aliases: [],
+          },
+        ],
+      }),
+    ),
+  );
+  expect(screen.container.textContent).toContain("阅读总览");
+  await userEvent.click(screen.getByRole("button", { name: "阅读总览", exact: true }));
+  expect(open).toHaveBeenCalledWith({ kind: "wiki-page", nodeId: "overview" });
   await userEvent.click(screen.getByRole("button", { name: "查看待确认清单", exact: true }));
   expect(open).toHaveBeenCalledWith({ kind: "review" });
 });

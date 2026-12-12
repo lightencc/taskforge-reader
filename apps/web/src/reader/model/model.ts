@@ -30,7 +30,7 @@ export interface ModelProps {
   open: (ref: ModelRef) => void;
 }
 
-const indexQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+export const indexQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "reader:model",
   tag: READER_WS_METHODS.getModel,
   idleTtlMs: 30_000,
@@ -100,9 +100,22 @@ export function nodeRef(node: ReaderModelRow): ModelRef {
 }
 
 export function reviewQueue(model: ReaderModel) {
-  return model.nodes.filter(
-    (node) => node.status === "needs-review" || node.status === "stale" || node.status === "draft",
-  );
+  const rank = (node: ReaderModelRow) =>
+    node.status !== "draft"
+      ? 0
+      : node.kind === "overview"
+        ? 1
+        : node.kind === "intent"
+          ? 2
+          : node.kind === "architecture"
+            ? 3
+            : 4;
+  return model.nodes
+    .filter(
+      (node) =>
+        node.status === "needs-review" || node.status === "stale" || node.status === "draft",
+    )
+    .sort((a, b) => rank(a) - rank(b));
 }
 
 export function useReaderModelSummary(workspace: Workspace, content: ModelRef) {
@@ -114,7 +127,7 @@ export function useReaderModelSummary(workspace: Workspace, content: ModelRef) {
     const queue = reviewQueue(data);
     return {
       title: gt`Review queue`,
-      summary: gt`Needs review · ${{ count: queue.length }}`,
+      summary: gt`Pages in queue · ${{ count: queue.length }}`,
       preview: queue[0]?.title ?? "",
     };
   }

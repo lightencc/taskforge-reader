@@ -6,6 +6,8 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import type {
   AnchorStatus,
+  ArchitectureModel,
+  ActualDependencyEdge,
   Proposal,
   ReaderJobSnapshot,
   WikiPageDraft,
@@ -213,6 +215,29 @@ export class ReaderSqliteStore {
       .prepare("SELECT page_json FROM wiki_drafts WHERE repo_root=? ORDER BY node_id")
       .all(root)
       .map((row) => JSON.parse(String(row.page_json)));
+  }
+  draftViolations(root: string, id: string): QualityReport["violations"] {
+    const row = this.db
+      .prepare("SELECT quality_report_json FROM wiki_drafts WHERE repo_root=? AND node_id=?")
+      .get(root, id);
+    return row ? (JSON.parse(String(row.quality_report_json)) as QualityReport).violations : [];
+  }
+  latestAnalysis(root: string) {
+    // An empty incremental update has no analysis of its own. Keep the last published graph.
+    const row = this.db
+      .prepare(`SELECT json_extract(d.result_json,'$.architecture') AS architecture,
+        json_extract(d.result_json,'$.edges') AS edges,h.result_json AS hotspots
+      FROM jobs j JOIN job_stage_cache d ON d.job_id=j.job_id AND d.stage_id='data:dependencies'
+      LEFT JOIN job_stage_cache h ON h.job_id=j.job_id AND h.stage_id='data:hotspots'
+      WHERE j.repo_root=? AND j.phase='done' AND j.kind IN ('wiki-full','wiki-incremental')
+      ORDER BY j.updated_at DESC,j.rowid DESC LIMIT 1`)
+      .get(root);
+    if (!row?.architecture || !row.edges) return;
+    return {
+      architecture: JSON.parse(String(row.architecture)) as ArchitectureModel,
+      edges: JSON.parse(String(row.edges)) as ActualDependencyEdge[],
+      hotspots: JSON.parse(String(row.hotspots)) as unknown,
+    };
   }
   deleteDraft(root: string, id: string) {
     this.db.prepare("DELETE FROM wiki_drafts WHERE repo_root=? AND node_id=?").run(root, id);

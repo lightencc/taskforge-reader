@@ -144,7 +144,8 @@ export function analyzeDependencies(
     | string
     | {
         readonly readSource: (path: string) => string;
-        readonly onEdge: (from: string, to: string, path: string) => void;
+        readonly onEdge?: (from: string, to: string, path: string) => void;
+        readonly onFileEdge?: (from: string, to: string, specifier: string) => void;
       },
   files: readonly ScannedFile[],
   imports: Readonly<Record<string, string[]>>,
@@ -256,7 +257,7 @@ export function analyzeDependencies(
     const from = moduleFor(source),
       to = moduleFor(target);
     if (from && to && from !== to) {
-      if (typeof root !== "string") root.onEdge(from, to, source);
+      if (typeof root !== "string") root.onEdge?.(from, to, source);
       const key = from + "\0" + to;
       if (!edges.has(key) || confidence === "authoritative")
         edges.set(key, { from, to, confidence });
@@ -352,6 +353,7 @@ export function analyzeDependencies(
         .flatMap((c) => extensions.map((ext) => c + ext))
         .find((c) => names.has(c));
       if (target && file.path !== target) {
+        if (typeof root !== "string") root.onFileEdge?.(file.path, target, spec);
         fileEdges.push({ from: file.path, to: target, confidence: "heuristic" });
         connect(file.path, target, "heuristic");
       }

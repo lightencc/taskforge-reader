@@ -95,6 +95,7 @@ export const makeReaderJobs = Effect.fn("ReaderService.makeJobs")(function* (
       projectId: input.projectId,
       repoRoot: root,
       kind: input.kind,
+      ...(input.ai ? { ai: true } : {}),
       executors: makeExecutors(host, jobs.store),
     });
   });

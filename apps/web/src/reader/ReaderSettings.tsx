@@ -7,20 +7,21 @@ import { useAllowReaderCommands } from "./useReaderCommands";
 export function ReaderSettings() {
   const gt = useGT();
   const [remember, setRemember] = useRememberPanel();
-  const restore = gt`Remember whether the right panel was open`;
+  const restore = gt`Remember the right panel state`;
   const [allowed, setAllowed] = useAllowReaderCommands();
-  const title = gt`Allow agents to open code automatically`;
+  const title = gt`Let AI open code references`;
   return (
     <SettingsSection id="reader" title={gt`Repository reading`}>
       <SettingsRow
         title={title}
         devicePreference
-        description={gt`Only the conversation you are viewing can open a code reference in the right panel.`}
+        description={gt`Only the active conversation can open code in the right panel. You can always open references yourself.`}
         control={<Switch checked={allowed} onCheckedChange={setAllowed} aria-label={title} />}
       />
       <SettingsRow
         title={restore}
         devicePreference
+        description={gt`When off, the right panel starts closed when you return to reading.`}
         control={<Switch checked={remember} onCheckedChange={setRemember} aria-label={restore} />}
       />
     </SettingsSection>

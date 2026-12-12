@@ -761,8 +761,7 @@ function SurfaceIcon({
 }) {
   switch (surface.kind) {
     case "reader": {
-      // reader-seam: S3
-      const { Icon } = readerPanelMeta(surface);
+      const { Icon } = readerPanelMeta(surface); // reader-seam: S3
       return <Icon className="size-3 shrink-0" />;
     }
     case "preview":
@@ -1244,8 +1243,7 @@ function RightPanelTab(
               onClick={(event) => onActivate(surface, event.shiftKey)}
             >
               <span
-                // reader-seam: S3
-                className={cn("truncate", isPreviewSurface(surface) && "italic")}
+                className={cn("truncate", isPreviewSurface(surface) && "italic")} // reader-seam: S3
                 dir={sideChatShell === null ? undefined : textDirection(title)}
               >
                 {title}
@@ -1660,8 +1658,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   );
   const onCloseTab = useStableCallback(props.onCloseSurface);
   const onKeepSurfaceTab = useStableCallback((surface: RightPanelSurface) => {
-    // reader-seam: S3
-    if (props.onKeepSurface) props.onKeepSurface(surface.id);
+    if (props.onKeepSurface) props.onKeepSurface(surface.id); // reader-seam: S3
     else if (surface.kind === "file") props.onKeepFile?.(surface.relativePath);
   });
   const onTabAuxClick = useStableCallback(handleTabAuxClick);
@@ -1829,8 +1826,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       canRename={props.onRenameDevice !== undefined}
                       ownsDesktopTitleBar={ownsDesktopTitleBar}
                       onActivate={onActivateTab}
-                      // reader-seam: S3
-                      onKeepSurface={onKeepSurfaceTab}
+                      onKeepSurface={onKeepSurfaceTab} // reader-seam: S3
                       onClose={onCloseTab}
                       onAuxClick={onTabAuxClick}
                       onContextMenu={onTabContextMenu}

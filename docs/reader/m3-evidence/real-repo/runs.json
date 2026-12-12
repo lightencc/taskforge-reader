@@ -1,0 +1,177 @@
+{
+  "parcel": {
+    "files": 4,
+    "modules": 3,
+    "edges": 2,
+    "hotspots": 4,
+    "pages": 10,
+    "kinds": {
+      "overview": 1,
+      "architecture": 1,
+      "tour": 1,
+      "entity": 1,
+      "module": 3,
+      "flow": 2,
+      "intent": 1
+    },
+    "authors": {
+      "analyzer": 10
+    },
+    "citations": {
+      "exact": 26
+    },
+    "violations": {
+      "Q8": 5
+    }
+  },
+  "live": [
+    {
+      "values": [0, 0, 0],
+      "elapsedMs": 85,
+      "stageToDOM": 85
+    },
+    {
+      "values": [5, 5, 5],
+      "elapsedMs": 192,
+      "stageToDOM": 5
+    },
+    {
+      "values": [17, 17, 17],
+      "elapsedMs": 310,
+      "stageToDOM": 5
+    },
+    {
+      "values": [29, 29, 29],
+      "elapsedMs": 419,
+      "stageToDOM": 4
+    },
+    {
+      "values": [47, 47, 47],
+      "elapsedMs": 512,
+      "stageToDOM": 5
+    },
+    {
+      "values": [64, 64, 64],
+      "elapsedMs": 606,
+      "stageToDOM": 4
+    },
+    {
+      "values": [94, 94, 94],
+      "elapsedMs": 695,
+      "stageToDOM": 5
+    },
+    {
+      "values": [100, 100, 100],
+      "elapsedMs": 872,
+      "stageToDOM": 5
+    }
+  ],
+  "background": [
+    {
+      "values": ["0", "0", "0"],
+      "elapsedMs": 0
+    },
+    {
+      "values": ["5", "5", "5"],
+      "elapsedMs": 74
+    },
+    {
+      "values": ["5", "5"],
+      "elapsedMs": 168
+    },
+    {
+      "values": ["17", "17"],
+      "elapsedMs": 181
+    },
+    {
+      "values": ["29", "29"],
+      "elapsedMs": 284
+    },
+    {
+      "values": ["47", "47"],
+      "elapsedMs": 382
+    },
+    {
+      "values": ["64", "64"],
+      "elapsedMs": 478
+    },
+    {
+      "values": ["94", "94"],
+      "elapsedMs": 568
+    },
+    {
+      "values": ["100", "100"],
+      "elapsedMs": 770
+    },
+    {
+      "values": ["100", "100", "100", "100"],
+      "elapsedMs": 1151
+    }
+  ],
+  "readerCore": {
+    "files": 22,
+    "modules": 1,
+    "edges": 0,
+    "hotspots": 0,
+    "pages": 8,
+    "kinds": {
+      "overview": 1,
+      "architecture": 1,
+      "tour": 1,
+      "entity": 1,
+      "module": 1,
+      "flow": 2,
+      "intent": 1
+    },
+    "authors": {
+      "ai": 6,
+      "analyzer": 2
+    },
+    "citations": {
+      "exact": 28
+    },
+    "violations": {
+      "Q8": 3
+    }
+  },
+  "private": {
+    "files": 306,
+    "modules": 6,
+    "edges": 6,
+    "hotspots": 165,
+    "pages": 15,
+    "kinds": {
+      "overview": 1,
+      "architecture": 1,
+      "tour": 1,
+      "entity": 1,
+      "module": 6,
+      "flow": 4,
+      "intent": 1
+    },
+    "authors": {
+      "analyzer": 15
+    },
+    "citations": {
+      "exact": 62
+    },
+    "violations": {
+      "Q8": 10
+    }
+  },
+  "review": {
+    "unchangedUntilReview": true,
+    "actions": ["confirm", "refresh"],
+    "changedFiles": 1,
+    "decisionsIncludingOpen": 2
+  },
+  "sharing": {
+    "yamlFiles": [0, 1, 0]
+  },
+  "tabs": {
+    "initial": ["note", "README.md:5-23"],
+    "replaced": ["note", "index.ts:1-12"],
+    "reordered": ["index.ts:1-12", "note"],
+    "closed": ["note"]
+  }
+}

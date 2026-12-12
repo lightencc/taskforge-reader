@@ -4,23 +4,22 @@ import {
   analyzeDependencies,
   analyzeHotspots,
   currentRevision,
-  detectLanguage,
-  extractSymbols,
   git,
-  importDocument,
   importSpecifiers,
-  isIntentDocument,
   readSource,
   readProjectionInput,
   resolveGitAnchor,
   scanRepository,
   supportsDependencies,
+  wikiArchitecture,
+  wikiIntent,
+  wikiStructure,
+  type WikiImport,
   type ScannedFile,
 } from "@taskforge-reader/analyzer";
 import {
   checkWikiQuality,
   deriveNodeStatus,
-  hashNormalizedSnippet,
   mapFileToModule,
   parseReaderYaml,
   type AnchorStatus,
@@ -31,6 +30,7 @@ import {
   type WikiPageDraft,
 } from "@taskforge-reader/core";
 import { ReaderSqliteStore, ReaderWorkspace } from "@taskforge-reader/mcp";
+import { enrichWiki } from "./enrichWiki.ts";
 
 export interface StageSummary {
   status?: "done" | "warning" | "skipped";
@@ -39,6 +39,7 @@ export interface StageSummary {
   scope?: NonNullable<ReaderJobSnapshot["scope"]>;
 }
 interface Scan {
+  wikiVersion: number;
   commit: string;
   files: ScannedFile[];
   previous?: string;
@@ -50,6 +51,7 @@ interface Dependencies {
   imports: Record<string, string[]>;
   architecture: ArchitectureModel;
   edges: Graph["moduleEdges"];
+  fileImports: WikiImport[];
 }
 interface Checks {
   resolutions: Record<string, AnchorStatus[]>;
@@ -67,7 +69,19 @@ function send(message: StageSummary | { processed: number; total: number }) {
   process.stdout.write(JSON.stringify(message) + "\n");
 }
 
-function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): StageSummary {
+type ManagedDrafts = Record<string, { input: string; published: string; statuses: AnchorStatus[] }>;
+function digest(page: WikiPageDraft, staticInput = false) {
+  const text = JSON.stringify(page, (key, value) =>
+    staticInput && (key === "rev" || key === "atRevision") ? undefined : value,
+  );
+  return NodeCrypto.createHash("sha256").update(text).digest("hex");
+}
+
+async function analyze(
+  store: ReaderSqliteStore,
+  jobId: string,
+  sequence: number,
+): Promise<StageSummary> {
   const saved = store.getJob(jobId);
   if (!saved || saved.snapshot.sequence !== sequence || saved.snapshot.phase !== "running")
     throw new Error();
@@ -85,7 +99,7 @@ function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): Sta
   }
   const read = <A>(key: string, id = jobId): A =>
     JSON.parse(String(store.getStage(id, "data:" + key)?.result_json));
-  const finish = (data: unknown, summary: StageSummary) => {
+  const finish = (data: unknown, summary: StageSummary, extra?: Record<string, unknown>) => {
     store.transaction(() => {
       const current = store.getJob(jobId)?.snapshot;
       if (
@@ -97,6 +111,9 @@ function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): Sta
         throw new Error();
       }
       store.cacheStage(jobId, "data:" + stage, data);
+      for (const [key, value] of Object.entries(extra ?? {})) {
+        store.cacheStage(jobId, "data:" + key, value);
+      }
     });
     return summary;
   };
@@ -105,9 +122,7 @@ function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): Sta
       ignore?: string[];
     };
     const warnings: string[] = [];
-    const files = scanRepository(root, config.ignore, warnings).filter(
-      (f) => !f.path.startsWith(".reader/"),
-    );
+    const files = scanRepository(root, config.ignore, warnings);
     const diff = (commit: string) =>
       git(root, [
         "diff",
@@ -134,12 +149,18 @@ function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): Sta
         warnings.push(path);
       }
     }
-    const scan: Scan = { commit: rev.commit, files, dirty };
-    const status = warnings.length ? "warning" : "done";
-    if (!incremental) return finish(scan, { status, detail: String(files.length) });
     const previous = store
       .listJobs(snapshot.projectId, root)
       .find((s) => s.phase === "done" && s.kind !== "projection" && s.scope?.changedFiles !== 0);
+    const scan: Scan = {
+      wikiVersion: 3,
+      commit: rev.commit,
+      files,
+      dirty,
+      ...(previous && { previous: previous.jobId }),
+    };
+    const status = warnings.length ? "warning" : "done";
+    if (!incremental) return finish(scan, { status, detail: String(files.length) });
     if (!previous) return { error: "baseline" };
     const before = read<Scan>(previous.kind === "wiki-full" ? "scan" : "changes", previous.jobId);
     const oldPaths = new Set(before.files.map((f) => f.path));
@@ -150,8 +171,10 @@ function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): Sta
       else if (dirty[path]) changed.delete(path);
     }
     for (const path of oldPaths) if (!paths.has(path)) changed.add(path);
+    // Older jobs could publish a single generated bundle even when every source file was unchanged.
+    if (before.wikiVersion !== scan.wikiVersion) for (const path of paths) changed.add(path);
     return finish(
-      { ...scan, previous: previous.jobId, changed: [...changed] },
+      { ...scan, changed: [...changed] },
       {
         status,
         detail: String(changed.size),
@@ -165,7 +188,8 @@ function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): Sta
   const affected = (path: string) => !changed || changed.has(path);
   const files = scan.files.filter((f) => affected(f.path));
   if (stage === "dependencies") {
-    const previous = scan.previous ? read<Dependencies>("dependencies", scan.previous) : null;
+    const previous =
+      incremental && scan.previous ? read<Dependencies>("dependencies", scan.previous) : null;
     const imports: Record<string, string[]> = Object.create(null);
     const warnings: string[] = [];
     let processed = 0;
@@ -186,14 +210,24 @@ function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): Sta
     const raw = parseReaderYaml(
       workspace.readFile(".reader/structure/architecture.yaml") ?? "null",
     ) as ArchitectureModel | { body: ArchitectureModel } | null;
+    const configured = raw && "body" in raw ? raw.body : raw;
+    const fileImports: WikiImport[] = [];
     const graph = analyzeDependencies(
-      root,
+      {
+        readSource: (file) => readSource(root, file),
+        onFileEdge: (from, to, specifier) => fileImports.push({ from, to, specifier }),
+      },
       scan.files,
       imports,
-      raw && "body" in raw ? raw.body : (raw ?? undefined),
+      configured?.modules.length ? configured : wikiArchitecture(scan.files),
     );
     return finish(
-      { imports, architecture: graph.architecture, edges: graph.moduleEdges },
+      {
+        imports,
+        architecture: graph.architecture,
+        edges: graph.moduleEdges,
+        fileImports,
+      } satisfies Dependencies,
       {
         status: warnings.length || graph.warnings.length ? "warning" : "done",
         detail: `${processed}/${graph.moduleEdges.length}`,
@@ -204,7 +238,7 @@ function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): Sta
     const warnings: string[] = [];
     const results = analyzeHotspots(
       root,
-      files.map((f) => f.path),
+      scan.files.map((f) => f.path),
       50,
       warnings,
     );
@@ -215,107 +249,81 @@ function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): Sta
   }
   const nodes = workspace.readNodes();
   const existing = store.listDrafts(root);
+  const managed: ManagedDrafts = scan.previous
+    ? JSON.parse(String(store.getStage(scan.previous, "data:managed")?.result_json ?? "{}"))
+    : {};
   const protectedIds = new Set(
-    [...nodes, ...existing.filter((p) => p.provenance.author !== "analyzer")].flatMap((n) => [
-      n.id,
-      ...(n.aliases ?? []),
-    ]),
+    [
+      ...nodes,
+      ...existing.filter((p) => {
+        const previous = managed[p.id];
+        return (
+          p.provenance.author === "human" ||
+          (previous ? previous.published !== digest(p) : p.provenance.author !== "analyzer")
+        );
+      }),
+    ].flatMap((n) => [n.id, ...(n.aliases ?? [])]),
   );
-  if (stage === "intent" || stage === "structure" || stage === "redraft") {
-    const pages: WikiPageDraft[] = [];
+  const allowed = (p: WikiPageDraft) => !protectedIds.has(p.id);
+  if (stage === "intent" || stage === "structure" || stage === "behavior" || stage === "redraft") {
     let partial = false;
-    if (stage !== "structure") {
-      for (const { path } of files.filter((f) => isIntentDocument(f.path))) {
-        let content;
+    const input = {
+      files: scan.files,
+      dirty: scan.dirty,
+      rev,
+      read(path: string) {
         try {
-          content = readSource(root, path);
+          return readSource(root, path);
         } catch {
           partial = true;
-          continue;
+          return null;
         }
-        for (const n of importDocument(path, content, rev).nodes) {
-          pages.push({
-            ...n,
-            status: "draft",
-            provenance: { ...n.provenance, author: "analyzer" },
-            relevantFiles: [path],
-            body: n.summary + " [^1]",
-          });
-        }
-      }
-    }
-    if (stage !== "intent") {
-      const { architecture } = read<Dependencies>("dependencies");
-      const byModule = new Map<string, ScannedFile[]>();
-      for (const file of scan.files) {
-        if (!supportsDependencies(file.language)) continue;
-        const module = mapFileToModule(file.path, architecture.modules);
-        if (!module) continue;
-        const list = byModule.get(module) ?? [];
-        list.push(file);
-        byModule.set(module, list);
-      }
-      const affectedModules =
-        changed && new Set([...changed].map((p) => mapFileToModule(p, architecture.modules)));
-      for (const [name, members] of byModule) {
-        if (affectedModules && !affectedModules.has(name)) continue;
-        const anchors: CodeAnchor[] = [];
-        for (const file of members) {
-          if (anchors.length === 5) break;
-          let source;
-          try {
-            source = readSource(root, file.path);
-          } catch {
-            partial = true;
-            continue;
-          }
-          const symbol = extractSymbols(source, file.language)[0];
-          const lines = source.split(/\r?\n/);
-          const line = symbol?.startLine ?? lines.findIndex((l) => l.trim()) + 1;
-          const snippet = lines[line - 1];
-          if (!snippet || snippet.length > 4096) continue;
-          anchors.push({
-            type: "code",
-            path: file.path,
-            range: [line, line],
-            snippet,
-            snippetHash: hashNormalizedSnippet(snippet, detectLanguage(file.path)),
-            rev: { commit: rev.commit, dirtyHash: scan.dirty[file.path] ?? null },
-            ...(symbol && { sym: symbol.qualifiedName }),
-          });
-        }
-        if (!anchors.length) continue;
-        pages.push({
-          schemaVersion: 1,
-          id: "module." + NodeCrypto.createHash("sha256").update(name).digest("hex").slice(0, 16),
-          title: name,
-          kind: "module",
-          layer: "L2",
-          status: "draft",
-          aliases: [],
-          refs: {},
-          summary: anchors.map((a) => a.sym ?? a.path).join(" · "),
-          body: anchors
-            .map((a, i) => `- \`${a.path}\`${a.sym ? " · `" + a.sym + "`" : ""} [^${i + 1}]`)
-            .join("\n"),
-          relevantFiles: anchors.map((a) => a.path),
-          anchors,
-          provenance: { author: "analyzer", atRevision: rev },
-        });
-      }
-    }
-    const allowed = pages.filter((page) => !protectedIds.has(page.id));
-    return finish(allowed, {
-      status: partial ? "warning" : allowed.length ? "done" : "skipped",
-      detail: String(allowed.length),
+      },
+    };
+    const summary = (pages: WikiPageDraft[]): StageSummary => ({
+      status: partial ? "warning" : pages.length ? "done" : "skipped",
+      detail: String(pages.length),
     });
+    const intent =
+      stage === "intent" || incremental ? wikiIntent(input) : read<WikiPageDraft[]>("intent");
+    if (stage === "intent") {
+      const pages = intent.filter(allowed);
+      return finish(pages, summary(pages));
+    }
+    const { architecture, fileImports } = read<Dependencies>("dependencies");
+    const structure =
+      stage === "behavior"
+        ? [...read<WikiPageDraft[]>("structure"), ...read<WikiPageDraft[]>("flows")]
+        : wikiStructure(input, architecture, fileImports, intent);
+    if (stage === "structure") {
+      const pages = structure.filter((p) => p.kind !== "flow" && allowed(p));
+      return finish(pages, summary(pages), {
+        flows: structure.filter((p) => p.kind === "flow" && allowed(p)),
+      });
+    }
+    const drafts = [...structure, ...intent].filter(allowed);
+    const inputs = Object.fromEntries(drafts.map((p) => [p.id, digest(p, true)]));
+    const affectedModules =
+      changed && new Set([...changed].map((file) => mapFileToModule(file, architecture.modules)));
+    const candidates = drafts.filter(
+      (p) =>
+        !incremental ||
+        managed[p.id]?.input !== inputs[p.id] ||
+        p.relevantFiles?.some(
+          (file) =>
+            affected(file) ||
+            (p.kind === "module" &&
+              affectedModules?.has(mapFileToModule(file, architecture.modules))),
+        ),
+    );
+    const pages = candidates.length ? await enrichWiki(root, candidates) : [];
+    const ai = pages.filter((p) => p.provenance.author === "ai").length;
+    return finish(pages, { ...summary(pages), detail: `${ai}/${pages.length}` }, { inputs });
   }
 
-  const drafted = () =>
-    incremental
-      ? read<WikiPageDraft[]>("redraft")
-      : [...read<WikiPageDraft[]>("intent"), ...read<WikiPageDraft[]>("structure")];
+  const drafted = () => read<WikiPageDraft[]>(incremental ? "redraft" : "behavior").filter(allowed);
   const check = (items: ReaderNode[]): Checks => {
+    const verified = new Map<string, AnchorStatus>();
     const resolutions: Checks["resolutions"] = Object.create(null);
     const anchors: Checks["anchors"] = [],
       review: string[] = [];
@@ -332,7 +340,9 @@ function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): Sta
             ? "exact"
             : "lost";
         }
-        const status = resolveGitAnchor(root, a).status;
+        const key = JSON.stringify(a);
+        const status = verified.get(key) ?? resolveGitAnchor(root, a).status;
+        verified.set(key, status);
         anchors.push({ ...a, nodeId: n.id, status });
         return status;
       });
@@ -355,25 +365,50 @@ function analyze(store: ReaderSqliteStore, jobId: string, sequence: number): Sta
       detail: String(statuses.length),
     });
   }
-  const pages = drafted().filter((p) => !protectedIds.has(p.id));
+  const pages = drafted();
   const checks = read<Checks>("anchors");
   if (incremental) {
     const next = check(pages);
     checks.anchors.push(...next.anchors);
     Object.assign(checks.resolutions, next.resolutions);
   }
-  const report = checkWikiQuality(pages, { resolutions: checks.resolutions });
-  const ids = new Set(pages.map((p) => p.id));
+  const inputs = read<Record<string, string>>("inputs");
   const remove = existing
-    .filter(
-      (p) =>
-        p.provenance.author === "analyzer" && p.relevantFiles?.some(affected) && !ids.has(p.id),
-    )
+    .filter((p) => allowed(p) && !Object.hasOwn(inputs, p.id))
     .map((p) => p.id);
-  return finish({ pages, remove, anchors: checks.anchors, report } satisfies Publication, {
-    status: !report.passed && pages.length ? "warning" : "done",
-    detail: String(pages.length + checks.review.length),
-  });
+  const published = new Map(pages.map((page) => [page.id, page]));
+  const next: ManagedDrafts = Object.create(null);
+  const qualityPages = [...pages];
+  // Keep the original fingerprint across later runs even if an edit retained its analyzer author.
+  for (const p of existing) {
+    const original = managed[p.id];
+    if (!allowed(p) && original) next[p.id] = original;
+    if (!published.has(p.id) && !remove.includes(p.id)) {
+      qualityPages.push(p);
+      if (original?.published === digest(p)) checks.resolutions[p.id] = original.statuses;
+    }
+  }
+  for (const [id, input] of Object.entries(inputs)) {
+    if (protectedIds.has(id)) continue;
+    const page = published.get(id);
+    if (page) next[id] = { input, published: digest(page), statuses: checks.resolutions[id]! };
+    else if (managed[id]) next[id] = managed[id];
+  }
+  for (const node of nodes) {
+    if (typeof node.body !== "string") continue;
+    qualityPages.push({ ...node, body: node.body, status: "draft" });
+  }
+  const unchecked = qualityPages.filter((p) => !Object.hasOwn(checks.resolutions, p.id));
+  if (unchecked.length) Object.assign(checks.resolutions, check(unchecked).resolutions);
+  const report = checkWikiQuality(qualityPages, { resolutions: checks.resolutions });
+  return finish(
+    { pages, remove, anchors: checks.anchors, report } satisfies Publication,
+    {
+      status: !report.passed && pages.length ? "warning" : "done",
+      detail: String(pages.length + checks.review.length),
+    },
+    { managed: next },
+  );
 }
 
 export async function runStage(args: string[]) {
@@ -385,7 +420,7 @@ export async function runStage(args: string[]) {
 
   const store = new ReaderSqliteStore({ homeDir: args[0]! });
   try {
-    send(analyze(store, args[1]!, Number(args[2])));
+    send(await analyze(store, args[1]!, Number(args[2])));
   } catch {
     send({ error: "analysis" });
   } finally {

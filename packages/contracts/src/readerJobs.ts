@@ -26,7 +26,11 @@ const target = { ...workspace, jobId: Schema.NonEmptyString };
 const kind = Schema.Literals(["wiki-full", "wiki-incremental"]);
 export const ReaderJobWorkspace = Schema.Struct(workspace);
 export type ReaderJobWorkspace = typeof ReaderJobWorkspace.Type;
-export const ReaderStartJobInput = Schema.Struct({ ...workspace, kind });
+export const ReaderStartJobInput = Schema.Struct({
+  ...workspace,
+  kind,
+  ai: Schema.optionalKey(Schema.Boolean),
+});
 export type ReaderStartJobInput = typeof ReaderStartJobInput.Type;
 export const ReaderJobTarget = Schema.Struct(target);
 export type ReaderJobTarget = typeof ReaderJobTarget.Type;
@@ -38,6 +42,7 @@ export type ReaderRetryJobInput = typeof ReaderRetryJobInput.Type;
 
 export const ReaderJobSnapshot = Schema.Struct({
   jobId: Schema.String,
+  ai: Schema.optionalKey(Schema.Boolean),
   projectId: Schema.String,
   kind: Schema.Literals(["wiki-full", "wiki-incremental", "projection"]),
   phase: Schema.Literals(["queued", "running", "done", "failed", "cancelled", "interrupted"]),

@@ -4,6 +4,9 @@ import { useGT } from "gt-react";
 import { ArrowLeftIcon, ArrowRightIcon, DownloadIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
+import { findNode, nodeRef, useModel } from "../model/model";
+import { displayName } from "../cards/readerText";
+import ChatMarkdown from "../../components/ChatMarkdown";
 import { ThreadContextChip } from "../../components/ThreadContextChip";
 import { Button, InlineButton } from "../../components/ui/button";
 import { downloadPlanAsTextFile } from "../../proposedPlan";
@@ -58,7 +61,11 @@ export function ReaderNodeActions({ workspace, nodeId, open }: Navigation & { no
             <ThreadContextChip
               key={id}
               projectId={workspace.projectId}
-              record={{ environmentId, threadId: id, title: id }}
+              record={{
+                environmentId,
+                threadId: id,
+                title: id === threadId ? gt`Current thread` : gt`Related thread`,
+              }}
             />
           ))}
         </div>
@@ -79,23 +86,26 @@ function Locations({
   anchors: readonly ReaderPathAnchor[];
   nodeId: string | undefined;
 }) {
-  return anchors.map((anchor) => (
-    <InlineButton
-      key={locationLabel(anchor)}
-      tone="picker"
-      onClick={() =>
-        useRightPanelStore.getState().openReaderCodeRef(workspace.threadRef, {
-          ...anchor,
-          endLine: anchor.endLine ?? anchor.startLine,
-          ...(nodeId ? { nodeId } : {}),
-        })
-      }
-    >
-      <span className="font-mono text-xs whitespace-normal wrap-anywhere">
-        {locationLabel(anchor)}
-      </span>
-    </InlineButton>
-  ));
+  return Array.from(
+    new Map(anchors.map((anchor) => [locationLabel(anchor), anchor])).values(),
+    (anchor) => (
+      <InlineButton
+        key={locationLabel(anchor)}
+        tone="picker"
+        onClick={() =>
+          useRightPanelStore.getState().openReaderCodeRef(workspace.threadRef, {
+            ...anchor,
+            endLine: anchor.endLine ?? anchor.startLine,
+            ...(nodeId ? { nodeId } : {}),
+          })
+        }
+      >
+        <span className="font-mono text-xs whitespace-normal wrap-anywhere">
+          {locationLabel(anchor)}
+        </span>
+      </InlineButton>
+    ),
+  );
 }
 
 function Tour({ workspace, open, tourId }: Navigation & { tourId: string }) {
@@ -105,13 +115,20 @@ function Tour({ workspace, open, tourId }: Navigation & { tourId: string }) {
     readingTour({ environmentId, input: { threadId, tourId } }),
   );
   const [index, setIndex] = useState(0);
-  if (!data) return <p>{error ?? gt`Loading…`}</p>;
+  const { data: model } = useModel(workspace);
+  if (!data) return <p role={error ? "alert" : "status"}>{error ?? gt`Loading…`}</p>;
   const step = data.steps[Math.min(index, data.steps.length - 1)]!;
+  const page = model && findNode(model, step.nodeId);
+  const stepTitle = displayName(step.title, page?.title ?? gt`Reading step`);
+  const goal = displayName(data.goal, "");
+  const last = index >= data.steps.length - 1;
   return (
     <>
-      <h2 className="text-lg font-semibold">{data.title}</h2>
-      <p className="text-muted-foreground">{data.goal}</p>
-      <div className="flex items-center gap-3 border-y py-2">
+      <header className="space-y-2">
+        <h2 className="text-xl font-semibold">{displayName(data.title, gt`Guided tour`)}</h2>
+        {goal ? <p className="leading-relaxed text-muted-foreground">{goal}</p> : null}
+      </header>
+      <div className="flex flex-wrap items-center gap-3 border-y py-2">
         <Button
           size="sm"
           variant="outline"
@@ -121,35 +138,51 @@ function Tour({ workspace, open, tourId }: Navigation & { tourId: string }) {
           <ArrowLeftIcon />
           {gt`Previous`}
         </Button>
-        <span className="tabular-nums">
-          {Math.min(index + 1, data.steps.length)} / {data.steps.length}
+        <span className="flex-1 text-center text-xs font-medium tabular-nums">
+          {gt`Step ${{ current: index + 1 }} of ${{ count: data.steps.length }}`}
         </span>
         <Button
           size="sm"
-          variant="outline"
-          disabled={index >= data.steps.length - 1}
-          onClick={() => setIndex(index + 1)}
+          variant={last ? "outline" : "default"}
+          onClick={() => setIndex(last ? 0 : index + 1)}
         >
-          {gt`Next`}
-          <ArrowRightIcon />
+          {last ? gt`Start over` : gt`Next`}
+          {!last ? <ArrowRightIcon /> : null}
         </Button>
       </div>
-      <article aria-live="polite" className="space-y-3">
-        <h3 className="font-semibold">{step.title}</h3>
-        <p className="whitespace-pre-wrap">{step.summary}</p>
-        <div className="flex flex-wrap items-center gap-3">
-          {step.nodeId ? (
-            <InlineButton onClick={() => open({ kind: "wiki-page", nodeId: step.nodeId! })}>
-              {step.nodeId}
-            </InlineButton>
+      <article data-reader-step={step.summary} aria-live="polite" className="space-y-3">
+        <h3 className="text-lg font-semibold">{stepTitle}</h3>
+        {step.summary && step.summary !== stepTitle ? (
+          <ChatMarkdown
+            text={step.summary}
+            cwd={workspace.workspaceRoot}
+            threadRef={workspace.threadRef}
+            parseRawHtml={false}
+          />
+        ) : null}
+        <div className="flex flex-wrap items-center gap-3 empty:hidden">
+          {page ? (
+            <Button size="sm" variant="outline" onClick={() => open(nodeRef(page))}>
+              {gt`Open page`} <ArrowRightIcon />
+            </Button>
+          ) : step.nodeId && model ? (
+            <span className="text-xs text-muted-foreground">{gt`Page unavailable.`}</span>
           ) : null}
           <Locations workspace={workspace} anchors={step.anchors} nodeId={step.nodeId} />
         </div>
-        <ul className="list-disc space-y-2 ps-5">
-          {step.questions?.map((question) => (
-            <li key={question}>{question}</li>
-          ))}
-        </ul>
+        {step.questions?.length ? (
+          <div className="space-y-2 rounded-lg bg-muted/50 p-4">
+            <h4 className="font-medium">{gt`Questions to consider`}</h4>
+            <ul className="list-disc space-y-2 ps-5">
+              {step.questions.map((question) => (
+                <li key={question}>{question}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {last ? (
+          <p className="text-xs text-muted-foreground">{gt`End of tour. You can revisit earlier steps or ask about this one.`}</p>
+        ) : null}
       </article>
     </>
   );
@@ -167,7 +200,13 @@ function Path({ workspace, open }: Navigation) {
   const [failed, setFailed] = useState(false);
   const labels = { add: gt`Added to path`, ask: gt`Follow-up question`, note: gt`Notes` };
   const title = gt`Reading path`;
-  if (!data) return <p>{error ?? gt`Loading…`}</p>;
+  const { data: model } = useModel(workspace);
+  if (!data) return <p role={error ? "alert" : "status"}>{error ?? gt`Loading…`}</p>;
+  const titles = new Map<string, string>();
+  const fallback = gt`Wiki page`;
+  for (const page of model?.nodes ?? []) {
+    for (const id of [page.id, ...page.aliases]) titles.set(id, displayName(page.title, fallback));
+  }
   const groups = new Map<string | undefined, ReaderPathEntry[]>();
   for (const entry of data) {
     const items = groups.get(entry.nodeId);
@@ -178,46 +217,64 @@ function Path({ workspace, open }: Navigation) {
     <>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="me-auto text-lg font-semibold">{title}</h2>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!data.length}
-          onClick={() =>
-            downloadPlanAsTextFile("reading-path.md", pathMarkdown(data, title, labels))
-          }
-        >
-          <DownloadIcon />
-          {gt`Export Markdown`}
-        </Button>
-        <Button
-          size="sm"
-          disabled={!data.length || !canSave || saving}
-          onClick={async () => {
-            setSaving(true);
-            const result = await save({
-              environmentId,
-              input: { threadId, tour: pathTour(data, title, labels) },
-            });
-            setSaving(false);
-            setFailed(result._tag === "Failure");
-            if (result._tag === "Success") open({ kind: "tour", tourId: result.value.tourId });
-          }}
-        >{gt`Save as tour`}</Button>
+        {data.length ? (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                downloadPlanAsTextFile("reading-path.md", pathMarkdown(data, title, labels, titles))
+              }
+            >
+              <DownloadIcon />
+              {gt`Export Markdown`}
+            </Button>
+            <Button
+              size="sm"
+              disabled={!data.length || !canSave || saving}
+              onClick={async () => {
+                setSaving(true);
+                const result = await save({
+                  environmentId,
+                  input: { threadId, tour: pathTour(data, title, labels, titles) },
+                });
+                setSaving(false);
+                setFailed(result._tag === "Failure");
+                if (result._tag === "Success") open({ kind: "tour", tourId: result.value.tourId });
+              }}
+            >{gt`Save as tour`}</Button>
+          </>
+        ) : null}
       </div>
       {failed || error ? (
         <p role="alert">{error ?? gt`Could not update the reading path.`}</p>
       ) : null}
       {!data.length ? (
-        <p className="text-muted-foreground">{gt`Add a page, ask a follow-up question or write a note to start your path.`}</p>
-      ) : null}
+        <div className="space-y-3">
+          <p className="text-muted-foreground">{gt`Add a page, ask a follow-up question or write a note to start your path.`}</p>
+          {model?.nodes[0] ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                open(nodeRef(model.nodes.find((n) => n.kind === "overview") ?? model.nodes[0]!))
+              }
+            >
+              {gt`Start reading`} <ArrowRightIcon />
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <p className="text-xs leading-relaxed text-muted-foreground">{gt`Open a page to continue reading. Saving a tour writes its steps to .reader/tours/.`}</p>
+      )}
       {Array.from(groups, ([nodeId, items]) => (
-        <details key={nodeId ?? ""} open>
-          <summary className="cursor-pointer font-medium">
-            {nodeId ?? gt`Other activity`}{" "}
+        <details key={nodeId ?? ""} open className="border-t border-border pt-3">
+          <summary className="cursor-pointer font-semibold">
+            {(nodeId && titles.get(nodeId)) || items[0]?.anchors?.[0]?.path || gt`Other activity`}{" "}
             <span className="text-muted-foreground">({items.length})</span>
           </summary>
           <ol className="ms-1.5 space-y-4 border-s ps-4 pt-3">
-            {nodeId ? (
+            {nodeId && titles.has(nodeId) ? (
               <li>
                 <InlineButton
                   tone="picker"
@@ -243,13 +300,24 @@ function Path({ workspace, open }: Navigation) {
                   ) : (
                     <span>{labels[entry.kind]}</span>
                   )}
-                  <time className="text-xs text-muted-foreground" dateTime={entry.at}>
-                    {new Date(entry.at).toLocaleString()}
+                  <time
+                    className="text-xs text-muted-foreground"
+                    dateTime={entry.at}
+                    aria-description={new Date(entry.at).toLocaleString()}
+                  >
+                    {new Date(entry.at).toLocaleString(undefined, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
                   </time>
-                  {entry.threadId ? (
+                  {entry.threadId && entry.threadId !== threadId ? (
                     <ThreadContextChip
                       projectId={workspace.projectId}
-                      record={{ environmentId, threadId: entry.threadId, title: entry.threadId }}
+                      record={{
+                        environmentId,
+                        threadId: entry.threadId,
+                        title: gt`Related thread`,
+                      }}
                     />
                   ) : null}
                   {canEdit ? (
@@ -270,7 +338,7 @@ function Path({ workspace, open }: Navigation) {
                   ) : null}
                 </div>
                 {entry.note ? <p className="whitespace-pre-wrap">{entry.note}</p> : null}
-                <div className="flex flex-wrap gap-3">
+                <div className="flex flex-wrap gap-3 empty:hidden">
                   <Locations workspace={workspace} anchors={entry.anchors ?? []} nodeId={nodeId} />
                 </div>
               </li>
@@ -288,7 +356,7 @@ export function ReaderPathView({
   open,
 }: Navigation & { content: Extract<ReaderContentRef, { kind: "path" | "tour" }> }) {
   return (
-    <section className="mx-auto w-full max-w-3xl space-y-4 p-4 text-sm wrap-anywhere">
+    <section className="mx-auto w-full max-w-4xl space-y-4 px-5 py-6 text-sm wrap-anywhere select-text">
       {content.kind === "tour" ? (
         <Tour key={content.tourId} workspace={workspace} open={open} tourId={content.tourId} />
       ) : (

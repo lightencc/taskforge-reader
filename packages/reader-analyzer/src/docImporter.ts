@@ -5,12 +5,13 @@ export function isIntentDocument(path: string) {
 }
 export function importDocument(path: string, content: string, rev: AnchorRevision) {
   const nodes: ReaderNode[] = [];
+  const sourceLines: number[] = [];
   const invariants: InvariantEntry[] = [];
   let section = "",
     headers: string[] = [],
     fence = "";
   const seen = new Set<string>();
-  for (const line of content.split(/\r?\n/)) {
+  for (const [index, line] of content.split(/\r?\n/).entries()) {
     const delimiter = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
     if (delimiter) {
       if (!fence) fence = delimiter;
@@ -63,6 +64,7 @@ export function importDocument(path: string, content: string, rev: AnchorRevisio
         .slice(0, 16);
     if (seen.has(id)) continue;
     seen.add(id);
+    sourceLines.push(index + 1);
     const anchors: DocAnchor[] = [{ type: "doc", path, section }];
     if (kind === "invariant")
       invariants.push({ id, statement, scope: [], anchors, ...(guard ? { check: guard } : {}) });
@@ -81,5 +83,5 @@ export function importDocument(path: string, content: string, rev: AnchorRevisio
       body: { statement, scope: [], why, guard, automatic },
     });
   }
-  return { nodes, invariants };
+  return { nodes, invariants, sourceLines };
 }

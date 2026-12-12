@@ -30,13 +30,17 @@ export function ProjectionDiff({
   const [selection, setSelection] = useState<SelectedLineRange | null>(null);
   if (query.error)
     return (
-      <div className="space-y-3 p-4 text-sm">
-        {query.error}
+      <div className="space-y-2 p-4 text-sm wrap-anywhere">
+        <p role="alert">{gt`Could not load the diff.`}</p>
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer">{gt`Show details`}</summary>
+          {query.error}
+        </details>
         <Button variant="outline" size="sm" onClick={query.refresh}>{gt`Retry`}</Button>
       </div>
     );
   if (query.data === null)
-    return <p className="p-4 text-sm text-muted-foreground">{gt`Loading diff…`}</p>;
+    return <p role="status" className="p-4 text-sm text-muted-foreground">{gt`Loading diff…`}</p>;
   const patch = getRenderablePatch(query.data, "reader-projection", {}, messages);
   const file = patch?.kind === "files" && patch.files.length === 1 ? patch.files[0] : null;
   const selected =
@@ -54,18 +58,23 @@ export function ProjectionDiff({
   return (
     <section className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs">
-        <code className="break-all">
-          {input.path} · {input.base.slice(0, 7)} → {input.head.slice(0, 7)}
+        <strong className="min-w-0 truncate font-mono">{input.path}</strong>
+        <code className="text-muted-foreground">
+          {input.base.slice(0, 7)} → {input.head.slice(0, 7)}
         </code>
-        {draftTarget && selected ? (
+        {selected ? (
           <Button
             size="xs"
             onClick={() =>
-              askAboutProjection(draftTarget, input.path + " · " + selected.rangeLabel, {
-                ...input,
-                range: selected.rangeLabel,
-                diff: selected.diff.slice(0, 8000),
-              })
+              askAboutProjection(
+                draftTarget ?? threadRef,
+                input.path + " · " + selected.rangeLabel,
+                {
+                  ...input,
+                  range: selected.rangeLabel,
+                  diff: selected.diff.slice(0, 8000),
+                },
+              )
             }
           >{gt`Ask about selection`}</Button>
         ) : null}
@@ -83,10 +92,9 @@ export function ProjectionDiff({
               enableLineSelection: true,
               onLineSelectionEnd: (range) => {
                 setSelection(range);
-                if (draftTarget)
-                  readerDiffSelection(draftTarget)(range, {
-                    item: { type: "diff", fileDiff: file },
-                  });
+                readerDiffSelection(draftTarget ?? threadRef)(range, {
+                  item: { type: "diff", fileDiff: file },
+                });
               },
               preferredHighlighter: PREFERRED_HIGHLIGHTER,
             }}

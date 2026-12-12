@@ -45,6 +45,7 @@ function Workspace() {
     <>
       <ReaderSidebarTabs
         workspace={workspace}
+        repositoryName="Reader"
         read={() => null}
         git={Changes}
         open={(ref) => {
@@ -63,6 +64,7 @@ function Workspace() {
 
 it("keeps the thread mounted and hands a fullscreen Git selection back to the center", async () => {
   await using screen = await render(<Workspace />);
+  await screen.getByRole("button", { name: "Conversation history" }).click();
   const draft = screen.getByRole("textbox").element();
   await screen.getByText("Git", { exact: true }).click();
   await screen.getByRole("button", { name: "Maximize panel" }).click();

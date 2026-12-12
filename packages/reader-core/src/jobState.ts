@@ -29,7 +29,7 @@ const pending = (id: string): ReaderJobStage => ({
   error: null,
 });
 export function createReaderJob(
-  input: Pick<ReaderJobSnapshot, "jobId" | "projectId" | "kind" | "startedAt" | "scope">,
+  input: Pick<ReaderJobSnapshot, "jobId" | "projectId" | "kind" | "startedAt" | "scope" | "ai">,
 ): ReaderJobSnapshot {
   const stages = Object.keys(weights[input.kind]).map(pending);
   return {

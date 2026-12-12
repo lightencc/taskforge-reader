@@ -1,3 +1,5 @@
+import { displayName, pageText } from "./readerText";
+import { findNode, useModel } from "../model/model";
 import { useEnvironmentQuery } from "~/state/query";
 import { readingPath, readingTour } from "../paths/commands";
 import { ProjectionPreview } from "../ProjectionView";
@@ -62,33 +64,61 @@ function PathCard({
     content.kind === "path" ? readingPath({ environmentId, input: { threadId } }) : null,
   );
   const labels = { add: gt`Added to path`, ask: gt`Follow-up question`, note: gt`Notes` };
+  const { data: model } = useModel(workspace);
   const steps =
-    tour.data?.steps.map((step) => step.title) ??
-    path.data?.map((entry) => [entry.nodeId, labels[entry.kind]].filter(Boolean).join(" · "));
+    tour.data?.steps.slice(0, 3).map((step) => displayName(step.title, step.summary)) ??
+    path.data?.slice(-3).map((entry) => {
+      const page = model && findNode(model, entry.nodeId);
+      return [displayName(page?.title ?? "", entry.anchors?.[0]?.path ?? ""), labels[entry.kind]]
+        .filter(Boolean)
+        .join(" · ");
+    });
   return (
     <ContentCard
       {...label}
-      title={tour.data?.title ?? label.title}
+      title={displayName(tour.data?.title ?? "", label.title)}
       content={content}
       open={open}
-      summary={tour.data?.goal ?? workspace.workspaceRoot.split(/[\\/]/).at(-1) ?? label.typeLabel}
+      summary={
+        tour.data
+          ? displayName(tour.data.goal, "")
+          : path.data?.length
+            ? gt`Recorded actions · ${{ count: path.data.length }}`
+            : ""
+      }
       preview={
-        steps?.length ? steps.slice(0, 3).join(" → ") : (tour.error ?? path.error ?? label.title)
+        steps?.length
+          ? steps.join(" → ")
+          : (tour.error ??
+            path.error ??
+            (path.data
+              ? gt`Add a page, ask a follow-up question or write a note to start your path.`
+              : gt`Loading…`))
       }
     />
   );
 }
 function ModelCard({ workspace, content, open }: ReaderContentProps & { content: ModelRef }) {
   const label = useReaderLabel(content);
+  const gt = useGT();
   const model = useReaderModelSummary(workspace, content);
+  const { data } = useModel(workspace);
+  const inferred =
+    content.kind === "diagram" && content.diagram === "architecture" && data?.inferred;
+  const preview = model
+    ? pageText(model.preview, model.title, model.summary)
+        .replace(/\[\^\d+\]/g, "")
+        .replace(/\[\[[^\]\n]+\]\]/g, "")
+    : "";
   return (
     <ContentCard
       {...label}
       content={content}
       open={open}
-      summary={label.typeLabel}
-      preview={workspace.workspaceRoot}
-      {...model}
+      title={displayName(model?.title ?? "", label.title)}
+      summary={inferred ? gt`Dependencies inferred from code` : (model?.summary ?? "")}
+      status={model?.status}
+      preview={displayName(preview, "")}
     />
   );
 }
@@ -98,16 +128,32 @@ function NoteCard({
   open,
 }: ReaderContentProps & { content: Extract<ReaderContentProps["content"], { kind: "notes" }> }) {
   const gt = useGT();
-  const { notes } = useNotes(workspace);
+  const { notes, loading } = useNotes(workspace);
+  const { data: model } = useModel(workspace);
   const note = content.noteId ? notes.find((n) => n.id === content.noteId) : notes[0];
   return (
     <ContentCard
       typeLabel={gt`Notes`}
-      title={content.noteId && note ? noteSource(note.anchor) : gt`All notes`}
+      title={
+        !content.noteId
+          ? gt`All notes`
+          : note?.anchor.kind === "code"
+            ? noteSource(note.anchor)
+            : note?.anchor.messageThread
+              ? gt`Note on a reply`
+              : (model && findNode(model, note?.anchor.nodeId)?.title) || gt`Note`
+      }
       content={content}
       open={open}
-      summary={note?.body ?? gt`Notes`}
-      preview={note ? noteQuote(note.anchor) : workspace.workspaceRoot}
+      summary={
+        note?.body ??
+        (loading
+          ? gt`Loading…`
+          : content.noteId
+            ? gt`Note unavailable.`
+            : gt`Select text to add a note.`)
+      }
+      preview={note ? noteQuote(note.anchor) : ""}
     />
   );
 }

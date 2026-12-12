@@ -1,5 +1,6 @@
 import {
   deriveNodeStatus,
+  generateMapMarkdown,
   extractLines,
   hashNormalizedSnippet,
   parseReaderYaml,
@@ -76,7 +77,10 @@ function rowFor({ node, source }: Entry, evidence: readonly ReaderModelEvidence[
     summary: node.summary.slice(0, 500),
     ...(node.parentId ? { parentId: node.parentId } : {}),
     preview: preview.slice(0, 180),
-    steps: flowSteps(node).map((step) => String(step.action ?? "").slice(0, 120)),
+    steps:
+      node.kind === "flow" && node.call
+        ? [node.call.action]
+        : flowSteps(node).map((step) => String(step.action ?? "").slice(0, 120)),
     status: source
       ? "source"
       : deriveNodeStatus(
@@ -100,7 +104,7 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
       try: () => drafts?.listDrafts(root) ?? [],
       catch: mapFailure,
     });
-    return yield* files.load(root, pages);
+    return yield* files.load(root, pages, drafts);
   });
   const snapshots = new Map<
     string,
@@ -208,7 +212,48 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
     const evidence = yield* assess(root, head)(entry.node);
     const version = computeSnippetHash(yield* encode([entry, head, evidence]));
     const { node } = entry;
+    const issues =
+      node.status === "draft" && drafts
+        ? yield* Effect.try({ try: () => drafts.draftViolations(root, node.id), catch: mapFailure })
+        : [];
+    const qualityIssues = Array.from(
+      new Set(
+        issues.map(
+          (v) =>
+            (
+              {
+                "Missing overview": "目录缺少仓库总览",
+                "Missing layer L1": "目录缺少项目目标或约束说明",
+                "Missing layer L2": "目录缺少架构说明",
+                "Missing layer L3": "目录缺少有调用证据的流程",
+                "Missing layer L4": "目录缺少有源码依据的数据结构或状态说明",
+                "Missing section intent": "目录缺少项目目标或约束说明",
+                "Missing section architecture": "目录缺少架构说明",
+                "Missing section flow": "目录缺少有调用证据的流程",
+                "Missing section tour": "目录缺少阅读导览",
+              } as Record<string, string>
+            )[v.message] ??
+            {
+              Q1: "页面标题、来源或层级信息需要核对",
+              Q2: "部分说明缺少出处",
+              Q3: "部分引用无法核实",
+              Q5: "页面间的链接不完整",
+              Q6_auto: "图表标注不完整",
+              Q7: "正文重复或缺少内容",
+              Q8: "正文篇幅未达到建议范围",
+              Q10_auto: "语言或标识符需核对",
+            }[v.rule],
+        ),
+      ),
+    );
     const detail: ReaderModelNode = {
+      ...(node.kind === "flow" && node.call ? { call: node.call } : {}),
+      ...(node.provenance.author === "ai" ||
+      node.provenance.author === "analyzer" ||
+      node.provenance.author === "human"
+        ? { generator: node.provenance.author }
+        : {}),
+      ...(qualityIssues.length ? { qualityIssues } : {}),
       ...rowFor(entry, evidence),
       summary: node.summary,
       version,
@@ -498,6 +543,22 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
       );
       if (fromCache && drafts) {
         yield* Effect.try({ try: () => drafts.deleteDraft(root, node.id), catch: mapFailure });
+      }
+      if (confirming || disputing || amending) {
+        const nodes = Array.from(entries.values(), (item) =>
+          item.node.id === node.id ? next : item.node,
+        );
+        const map = generateMapMarkdown({
+          nodes,
+          maxTokens: 4000,
+          anchorStatuses: { [node.id]: detail.evidence.map((e) => e.status) },
+        });
+        yield* Effect.gen(function* () {
+          if ((yield* files.readModelFile(root, ".cache/.gitignore")) === null) {
+            yield* files.replace(root, ".cache/.gitignore", "*\n");
+          }
+          yield* files.replace(root, ".cache/MAP.md", map);
+        }).pipe(Effect.ignore);
       }
       for (const [key, snapshot] of snapshots) if (snapshot.root === root) snapshots.delete(key);
     },

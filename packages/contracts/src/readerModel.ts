@@ -61,6 +61,10 @@ export const ReaderModel = Schema.Struct({
   branch: Schema.String,
   snapshot: Schema.String,
   nodes: Schema.Array(row),
+  inferred: Schema.optionalKey(Schema.Boolean),
+  reviewStats: Schema.optionalKey(
+    Schema.Struct({ confirmed: Schema.Int, edited: Schema.Int, consecutive: Schema.Int }),
+  ),
   modules: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })),
   edges: Schema.Array(edge),
   hotspots: Schema.Array(
@@ -105,6 +109,11 @@ export type ReaderModelEvidence = typeof evidence.Type;
 
 export const ReaderModelNode = Schema.Struct({
   ...row.fields,
+  call: Schema.optionalKey(
+    Schema.Struct({ site: Schema.Int, definition: Schema.Int, action: Schema.String }),
+  ),
+  generator: Schema.optionalKey(Schema.Literals(["ai", "analyzer", "human"])),
+  qualityIssues: Schema.optionalKey(Schema.Array(Schema.String)),
   version: Schema.String,
   body: Schema.Json,
   refs: Schema.Array(Schema.String),

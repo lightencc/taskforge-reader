@@ -1,6 +1,6 @@
 import type { ReaderNoteEntry, ReaderNoteSelection } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { NotebookPenIcon } from "lucide-react";
+import { NotebookPenIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, useLayoutEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "~/components/ui/button";
@@ -166,14 +166,8 @@ function SelectionLayer(props: NoteProps) {
     const point = at ?? position.current;
     setOverlay({
       content,
-      left: Math.max(8, Math.min(innerWidth - 344, point.left)),
-      top: Math.max(
-        8,
-        Math.min(
-          innerHeight - (content.mode === "actions" ? 110 : Math.min(innerHeight * 0.7, 448) + 8),
-          point.top + 8,
-        ),
-      ),
+      left: point.left,
+      top: point.top + 8,
     });
   }
 
@@ -292,7 +286,7 @@ function SelectionLayer(props: NoteProps) {
         createPortal(
           <div
             data-reader-annotation=""
-            className="fixed inset-x-0 bottom-8 z-[60] mx-auto flex w-fit items-center gap-2 rounded-lg border bg-popover p-2 text-xs shadow"
+            className="fixed inset-x-2 bottom-8 z-[60] mx-auto flex w-fit max-w-[calc(100vw-1rem)] items-center gap-2 rounded-lg border bg-popover p-2 text-xs text-popover-foreground shadow"
           >
             {gt`Select a new passage or code range to reattach this note.`}
             <Button size="xs" variant="ghost" onClick={() => setMoving(null)}>{gt`Cancel`}</Button>
@@ -305,9 +299,12 @@ function SelectionLayer(props: NoteProps) {
           <div
             data-reader-annotation=""
             role="dialog"
-            aria-label={gt`Selection note`}
-            className="fixed z-[60] grid max-h-[min(70vh,28rem)] w-[min(21rem,calc(100vw-1rem))] gap-2 overflow-auto rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg"
-            style={{ left: overlay.left, top: overlay.top }}
+            aria-label={content.mode === "actions" ? gt`Selection actions` : gt`Selection note`}
+            className="fixed z-[60] grid max-h-[min(70vh,28rem)] w-[min(21rem,calc(100vw-1rem))] grid-cols-1 gap-2 overflow-auto rounded-xl border bg-popover p-2.5 text-popover-foreground shadow-lg"
+            style={{
+              left: `clamp(8px, ${overlay.left}px, 100vw - 21rem - 8px)`,
+              top: `clamp(8px, ${overlay.top}px, 100vh - ${content.mode === "actions" ? "7rem" : "min(70vh, 28rem)"} - 8px)`,
+            }}
           >
             {content.mode === "view" ? (
               current && <NoteDetail key={current.id} {...props} note={current} close={close} />
@@ -326,16 +323,16 @@ function SelectionLayer(props: NoteProps) {
                 close={close}
               />
             ) : content.mode === "actions" ? (
-              <div className="flex flex-wrap gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 {canEdit && (
                   <Button
                     size="xs"
+                    variant="outline"
                     onClick={() => show({ ...content, mode: "add" }, overlay)}
                   >{gt`Add note`}</Button>
                 )}
                 <Button
                   size="xs"
-                  variant="outline"
                   onClick={(event) => {
                     ask(workspace, content.selection, event.currentTarget);
                     close();
@@ -348,19 +345,48 @@ function SelectionLayer(props: NoteProps) {
                     onClick={() => show({ ...content, mode: "right" }, overlay)}
                   >{gt`Note in right panel`}</Button>
                 )}
+                <div className="ms-auto">
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt`Close`}
+                    onClick={close}
+                  >
+                    <XIcon />
+                  </Button>
+                </div>
               </div>
             ) : (
               <>
-                <div className="line-clamp-2 border-s-2 border-warning/60 ps-2 text-xs wrap-anywhere text-muted-foreground">
-                  {noteQuote(content.selection)}
+                <div className="text-xs font-medium">
+                  {content.id
+                    ? gt`Reattach note`
+                    : content.mode === "right"
+                      ? gt`Note in right panel`
+                      : gt`Add note`}
                 </div>
+                <blockquote className="line-clamp-3 border-s-2 border-warning/60 ps-2 text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+                  {content.selection.kind === "code"
+                    ? content.selection.snippet
+                    : content.selection.quote}
+                </blockquote>
                 <NoteEditor
                   workspace={workspace}
                   note={current}
                   selection={content.selection}
                   onClose={close}
                   onSave={(id) => {
-                    if (content.mode === "right") openNoteTab(id, noteSource(content.selection));
+                    if (content.mode === "right") {
+                      const source = content.selection;
+                      openNoteTab(
+                        id,
+                        source.kind === "code"
+                          ? noteSource(source)
+                          : source.messageThread
+                            ? gt`AI response`
+                            : source.quote.slice(0, 60),
+                      );
+                    }
                     close();
                   }}
                 />
