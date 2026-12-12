@@ -26,10 +26,7 @@ export function mapFileToModule(
 ): string | null {
   return modules.find((m) => m.paths.some((p) => matchGlob(p, filePath)))?.id ?? null;
 }
-export function computeArchitectureDrift(
-  architecture: ArchitectureModel,
-  actualEdges: readonly ActualDependencyEdge[],
-) {
+export function dependencyRules(architecture: ArchitectureModel) {
   const rules = architecture.rules
     .map((rule) => {
       const allow = "allow" in rule;
@@ -42,24 +39,34 @@ export function computeArchitectureDrift(
     .sort((a, b) => compare(a.text, b.text));
   const layers = architecture.layers ?? [];
   const ranks = new Map(architecture.modules.map((m) => [m.id, layers.indexOf(m.layer ?? m.id)]));
-  const convergent: ActualDependencyEdge[] = [];
-  const divergent: (ActualDependencyEdge & { violatedRule: string })[] = [];
-  const absent: { from: string; to: string; rule: string }[] = [];
-  const matches = (r: (typeof rules)[number], from: string, to: string) =>
-    matchGlob(r.from, from) && matchGlob(r.to, to);
-  const edges = [...actualEdges].sort(
-    (a, b) => compare(a.from, b.from) || compare(a.to, b.to) || compare(a.confidence, b.confidence),
-  );
-  for (const edge of edges) {
-    const applicable = rules.filter((r) => matches(r, edge.from, edge.to));
+  const matching = (from: string, to: string) =>
+    rules.filter((r) => matchGlob(r.from, from) && matchGlob(r.to, to));
+  function violatedRule(edge: ActualDependencyEdge) {
+    const applicable = matching(edge.from, edge.to);
     const forbid = applicable.find((r) => !r.allow);
     const source = ranks.get(edge.from) ?? -1,
       target = ranks.get(edge.to) ?? -1;
-    const violation = forbid
+    return forbid
       ? "forbid: " + forbid.text
       : !applicable.length && target >= 0 && source > target
         ? "layers: " + layers[source] + " -> " + layers[target]
         : null;
+  }
+  return { matching, violatedRule };
+}
+export function computeArchitectureDrift(
+  architecture: ArchitectureModel,
+  actualEdges: readonly ActualDependencyEdge[],
+) {
+  const { matching, violatedRule } = dependencyRules(architecture);
+  const convergent: ActualDependencyEdge[] = [];
+  const divergent: (ActualDependencyEdge & { violatedRule: string })[] = [];
+  const absent: { from: string; to: string; rule: string }[] = [];
+  const edges = [...actualEdges].sort(
+    (a, b) => compare(a.from, b.from) || compare(a.to, b.to) || compare(a.confidence, b.confidence),
+  );
+  for (const edge of edges) {
+    const violation = violatedRule(edge);
     if (violation) divergent.push({ ...edge, violatedRule: violation });
     else convergent.push(edge);
   }
@@ -67,7 +74,7 @@ export function computeArchitectureDrift(
   for (const from of ids)
     for (const to of ids) {
       if (from === to || edges.some((e) => e.from === from && e.to === to)) continue;
-      const applicable = rules.filter((r) => matches(r, from, to));
+      const applicable = matching(from, to);
       const allow = applicable.find((r) => r.allow);
       if (allow && applicable.every((r) => r.allow)) absent.push({ from, to, rule: allow.text });
     }
@@ -78,6 +85,6 @@ export function computeArchitectureDrift(
     summary: { convergent: convergent.length, divergent: divergent.length, absent: absent.length },
   };
 }
-function compare(a: string, b: string) {
+export function compare(a: string, b: string) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
