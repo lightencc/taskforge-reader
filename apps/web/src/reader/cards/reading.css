@@ -1,0 +1,45 @@
+/* Keep the thread mounted at its original size behind the page for scroll and draft restoration. */
+[data-reader-focus="page"]
+  ~ :is([data-workspace-area="conversation"], [data-chat-composer-overlay]) {
+  visibility: hidden;
+  interactivity: inert;
+}
+
+/* ChatView owns these two siblings. Float its live timeline and editor inside one frame. */
+[data-reader-agent],
+[data-reader-agent] ~ :is([data-workspace-area="conversation"], [data-chat-composer-overlay]) {
+  --agent-height: min(36rem, 76%);
+  --agent-gap: min(1rem, 2%);
+  position: absolute;
+  inset-inline: auto var(--agent-gap);
+  bottom: var(--agent-gap);
+  width: min(38rem, 96%);
+  z-index: 21;
+}
+
+[data-reader-agent] {
+  height: var(--agent-height);
+  max-height: var(--agent-height);
+}
+
+[data-reader-agent="draft"] ~ [data-workspace-area="conversation"] {
+  visibility: hidden;
+  interactivity: inert;
+}
+
+[data-reader-agent="thread"] ~ [data-workspace-area="conversation"] {
+  height: calc(var(--agent-height) - 2.625rem);
+  border-radius: 0 0 1rem 1rem;
+  overflow: hidden;
+}
+
+[data-reader-agent] ~ [data-chat-composer-overlay] {
+  max-height: calc(var(--agent-height) - 2.625rem);
+  overflow-y: auto;
+  border-radius: 0 0 1rem 1rem;
+  background: var(--background);
+}
+
+[data-reader-agent] ~ [data-workspace-area="conversation"] [data-reader-card] {
+  display: none;
+}
