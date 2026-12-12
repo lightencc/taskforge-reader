@@ -25,6 +25,10 @@ export const makeHandlers = Effect.gen(function* () {
     [READER_WS_METHODS.projectionRisk]: projections.risk,
     [READER_WS_METHODS.projectionDiff]: projections.diff,
     [READER_WS_METHODS.narrateProjection]: projections.narrate,
+    [READER_WS_METHODS.getLayout]: ({ threadId, clientId }) =>
+      readerService.getLayout(threadId, clientId),
+    [READER_WS_METHODS.saveLayout]: ({ threadId, clientId, layout }) =>
+      readerService.saveLayout(threadId, clientId, layout),
     [READER_WS_METHODS.listCards]: ({ threadId }) => readerService.listCards(threadId),
     [READER_WS_METHODS.saveCard]: ({ threadId, card }) => readerService.saveCard(threadId, card),
     [READER_WS_METHODS.subscribeCards]: ({ threadId }) =>

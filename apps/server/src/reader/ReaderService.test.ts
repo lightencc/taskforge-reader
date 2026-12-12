@@ -1020,9 +1020,23 @@ describe("RefResolver & ReaderService", () => {
             "workspace_not_found",
           );
           const db = yield* ReaderDatabase.ReaderDatabase;
+          const layout = {
+            reading: { cardId, stack: [content], index: 0 },
+            tabs: [
+              { id: "reader:page:flow", kind: "reader", subkind: "page", tabMode: "kept", content },
+            ],
+            active: "reader:page:flow",
+            open: true,
+            maximized: false,
+          } as const;
+          yield* events.saveLayout(threadId, "client", layout);
+          assert.isNull(yield* events.getLayout(other, "client"));
+          assert.isNull(yield* events.getLayout(threadId, "other"));
           yield* db.deleteThreadData(threadId, "thread.archived");
           assert.deepStrictEqual(yield* events.listCards(threadId), [saved]);
+          assert.deepStrictEqual(yield* events.getLayout(threadId, "client"), layout);
           yield* db.deleteThreadData(threadId, "thread.deleted");
+          assert.isNull(yield* events.getLayout(threadId, "client"));
           assert.deepStrictEqual(yield* events.listCards(threadId), []);
         }).pipe(Effect.provide(makeTestLayer({ workspaceRoot: root, threadId })));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

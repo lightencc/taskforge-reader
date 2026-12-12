@@ -28,7 +28,7 @@ import {
 } from "./readerProjection.ts";
 export * from "./readerProjection.ts";
 
-import { ReaderCard, ReaderUiCommand } from "./readerContent.ts";
+import { ReaderCard, ReaderLayout, ReaderUiCommand } from "./readerContent.ts";
 
 import * as Model from "./readerModel.ts";
 
@@ -49,6 +49,8 @@ export const READER_WS_METHODS = {
   getTour: "reader.getTour",
   saveTour: "reader.saveTour",
   listCards: "reader.listCards",
+  getLayout: "reader.getLayout",
+  saveLayout: "reader.saveLayout",
   saveCard: "reader.saveCard",
   subscribeCards: "reader.subscribeCards",
   subscribeUiCommands: "reader.subscribeUiCommands",
@@ -253,6 +255,20 @@ export const ReaderRpcGroup = RpcGroup.make(
     success: Schema.String,
     error: ReaderRpcFailure,
   }),
+  Rpc.make(READER_WS_METHODS.getLayout, {
+    payload: { threadId: ThreadId, clientId: Schema.String.check(Schema.isUUID()) },
+    success: Schema.NullOr(ReaderLayout),
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.saveLayout, {
+    payload: {
+      threadId: ThreadId,
+      clientId: Schema.String.check(Schema.isUUID()),
+      layout: ReaderLayout,
+    },
+    success: Schema.Void,
+    error: ReaderRpcFailure,
+  }),
   Rpc.make(READER_WS_METHODS.listCards, {
     payload: readerThread,
     success: Schema.Array(ReaderCard),
@@ -353,6 +369,7 @@ export * from "./readerPaths.ts";
 
 export const READER_WRITE_SCOPES = {
   [READER_WS_METHODS.narrateProjection]: AuthOrchestrationOperateScope,
+  [READER_WS_METHODS.saveLayout]: AuthOrchestrationOperateScope,
   [READER_WS_METHODS.saveCard]: AuthOrchestrationOperateScope,
   [READER_WS_METHODS.reviewModelNode]: AuthFilesystemWriteScope,
   [READER_WS_METHODS.editPath]: AuthOrchestrationOperateScope,
