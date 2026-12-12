@@ -609,6 +609,7 @@ export function useComposerSend(input: ComposerSendInput) {
         };
       }
     }
+    const draftAtSend = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget); // reader-seam: S8
     const startDraftAttachmentUploads = (
       attachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>,
     ) => {
@@ -688,6 +689,7 @@ export function useComposerSend(input: ComposerSendInput) {
       if (warnStrandedThreadContext(prompt, sendCtx.threadContexts)) return;
       const snapshot = snapshotComposerSend({
         ...sendCtx,
+        readerRecords: draftAtSend?.readerRecords, // reader-seam: S8
         prompt,
         sendableTerminalContexts,
         replyTo,
@@ -1014,6 +1016,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     const threadIdForSend = activeThread.id;
     const sendSnapshot = snapshotComposerSend({
+      readerRecords: draftAtSend?.readerRecords, // reader-seam: S8
       prompt: promptForSend,
       images: composerImages,
       files: composerFiles,
@@ -1155,6 +1158,7 @@ export function useComposerSend(input: ComposerSendInput) {
         reviewComments: composerReviewCommentsSnapshot,
         previewAnnotations: composerPreviewAnnotationsSnapshot,
         threadContexts: composerThreadContextsSnapshot,
+        readerRecords: sendSnapshot.readerRecords, // reader-seam: S8
         environmentContexts: composerEnvironmentContextsSnapshot,
         replyTo,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({

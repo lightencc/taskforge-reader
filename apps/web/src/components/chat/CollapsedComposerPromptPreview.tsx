@@ -1,3 +1,4 @@
+import { isReaderRef, readerDraftChip } from "../../reader/readerContextPresentation"; // reader-seam: S8
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import type { ServerProviderSkill } from "@t3tools/contracts";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
@@ -93,6 +94,7 @@ export function CollapsedComposerPromptPreview(props: {
           />
         );
       case "context-reference": {
+        if (isReaderRef(segment)) return readerDraftChip(segment, key); // reader-seam: S8
         const entry = resolvedContextRecord(props.contextRecords, segment.kind, segment.contextId);
         return entry ? (
           <ContextChipShell

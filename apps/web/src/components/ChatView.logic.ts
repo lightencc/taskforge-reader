@@ -1,3 +1,4 @@
+import * as Reader from "../reader/readerDraftRecords"; // reader-seam: S8
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
@@ -102,7 +103,6 @@ import {
 import {
   formatInlineContextReference,
   removeInlineContextReference,
-  stripInlineContextReferences,
 } from "~/lib/composerContextReferences";
 import {
   previewAnnotationContextLabel,
@@ -816,7 +816,7 @@ export function deriveComposerSendState(options: {
   expiredTerminalContextCount: number;
   hasSendableContent: boolean;
 } {
-  const trimmedPrompt = stripInlineContextReferences(options.prompt).trim();
+  const trimmedPrompt = Reader.textForSendCommands(options.prompt); // reader-seam: S8
   const sendableTerminalContexts = filterTerminalContextsWithText(options.terminalContexts);
   const expiredTerminalContextCount =
     options.terminalContexts.length - sendableTerminalContexts.length;
@@ -1442,6 +1442,7 @@ export function makeModelDisabledReason(
 
 /** What the composer held when the user pressed send, after a direct annotation merged in. */
 export interface ComposerSendContents {
+  readerRecords?: Reader.ReaderDraftFields["readerRecords"]; // reader-seam: S8
   readonly prompt: string;
   readonly images: ReadonlyArray<ComposerImageAttachment>;
   readonly files: ReadonlyArray<ComposerFileAttachment>;
@@ -1478,6 +1479,7 @@ export function snapshotComposerSend(contents: ComposerSendContents) {
     files,
     attachments: [...images, ...files],
     terminalContexts,
+    ...Reader.referencedReaderRecords(messageText, contents.readerRecords), // reader-seam: S8
     previewAnnotations: [...contents.previewAnnotations],
     reviewComments: [...contents.reviewComments],
     threadContexts: [...contents.threadContexts],

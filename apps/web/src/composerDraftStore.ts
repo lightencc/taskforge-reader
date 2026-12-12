@@ -1,3 +1,4 @@
+import * as Reader from "./reader/readerDraftRecords"; // reader-seam: S8
 import {
   composerFileAttachmentMimeType,
   composerImageDedupKey,
@@ -365,6 +366,7 @@ const PersistedComposerThreadDraftState = Schema.Struct({
   reviewComments: Schema.optionalKey(Schema.Array(ReviewCommentContextSchema)),
   threadContexts: Schema.optionalKey(Schema.Array(ThreadContextRecord)),
   environmentContexts: Schema.optionalKey(Schema.Array(EnvironmentContextRecord)),
+  readerRecords: Reader.persistedReaderRecords, // reader-seam: S8
   replyTo: Schema.optionalKey(ResponseContextRecord),
   modelSelectionByProvider: Schema.optionalKey(Schema.Record(ProviderInstanceId, ModelSelection)),
   activeProvider: Schema.optionalKey(Schema.NullOr(ProviderInstanceId)),
@@ -484,6 +486,7 @@ export type ComposerContextInsertionHandler = (
   references: ReadonlyArray<ComposerContextReference>,
 ) => boolean;
 const contextInsertionHandlers = new Map<string, ComposerContextInsertionHandler>();
+export const draftInsertionHandler = (key: string) => contextInsertionHandlers.get(key); // reader-seam: S8
 
 export interface ComposerThreadDraftState {
   prompt: string;
@@ -495,6 +498,7 @@ export interface ComposerThreadDraftState {
   previewAnnotations: PreviewAnnotationPayload[];
   reviewComments: ReviewCommentContext[];
   threadContexts: ThreadContextRecord[];
+  readerRecords?: Reader.ReaderDraftFields["readerRecords"]; // reader-seam: S8
   environmentContexts: EnvironmentContextRecord[];
   /** The response this message replies to. It becomes a context record when the message is sent. */
   replyTo: ResponseContextRecord | null;
@@ -951,8 +955,10 @@ const EMPTY_THREAD_DRAFT = Object.freeze<ComposerThreadDraftState>({
   interactionMode: null,
 });
 
+export { createEmptyThreadDraft }; // reader-seam: S8
 function createEmptyThreadDraft(): ComposerThreadDraftState {
   return {
+    readerRecords: undefined, // reader-seam: S8
     prompt: "",
     images: EMPTY_IMAGES,
     files: EMPTY_FILES,
@@ -2401,6 +2407,7 @@ function normalizePersistedDraftsByThreadId(
     nextDraftsByThreadKey[normalizedThreadKey] = {
       prompt,
       attachments,
+      ...Reader.normalizeReaderRecords(draftCandidate.readerRecords), // reader-seam: S8
       ...(files.length > 0 ? { files } : {}),
       ...(terminalContexts.length > 0 ? { terminalContexts } : {}),
       ...(previewAnnotations.length > 0 ? { previewAnnotations } : {}),
@@ -2572,6 +2579,7 @@ export function partializeComposerDraftStoreState(
       ...(draft.environmentContexts.length > 0
         ? { environmentContexts: draft.environmentContexts.map((record) => ({ ...record })) }
         : {}),
+      ...Reader.referencedReaderRecords(draft.prompt, draft.readerRecords), // reader-seam: S8
       ...(draft.replyTo
         ? { replyTo: { ...draft.replyTo } as DeepMutable<ResponseContextRecord> }
         : {}),
@@ -2863,6 +2871,7 @@ function toHydratedThreadDraft(
     reviewComments: persistedDraft.reviewComments?.map((comment) => ({ ...comment })) ?? [],
     threadContexts: persistedDraft.threadContexts?.map((record) => ({ ...record })) ?? [],
     environmentContexts: persistedDraft.environmentContexts?.map((record) => ({ ...record })) ?? [],
+    readerRecords: persistedDraft.readerRecords?.slice(), // reader-seam: S8
     replyTo: persistedDraft.replyTo ?? null,
     modelSelectionByProvider,
     activeProvider,

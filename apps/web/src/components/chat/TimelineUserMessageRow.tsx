@@ -830,6 +830,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       <span data-thread-find-ignore>
         <UserMessageContextReferenceChip
           reference={reference}
+          extension={resolvedContext.recordsById.get(reference.contextId)} // reader-seam: S8
           record={record}
           annotationImage={annotationImage}
           attachment={attachment}

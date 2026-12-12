@@ -1,3 +1,4 @@
+import { renderReaderContext, type ReaderExtension } from "../../reader/readerContextPresentation"; // reader-seam: S8
 import { msg, T, useGT, useMessages } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import { useNativeFileDrag } from "../../useNativeFileDrag";
@@ -544,6 +545,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
 
 export function UserMessageContextReferenceChip(props: {
   reference: ChatMarkdownContextReference;
+  extension?: ReaderExtension | undefined; // reader-seam: S8
   record: KnownComposerContextRecord | undefined;
   annotationImage: ChatImageAttachment | null;
   attachment: ChatImageAttachment | ChatFileAttachment | null;
@@ -558,6 +560,8 @@ export function UserMessageContextReferenceChip(props: {
     contextId: props.reference.contextId as ComposerContextId,
     label: props.reference.label,
   });
+  const reader = renderReaderContext(props.reference.kind, props.extension, copyMarkdown); // reader-seam: S8
+  if (reader) return reader;
   return userMessageContextPresentationRegistry.render(props.reference.kind, props.record, {
     reference: props.reference,
     annotationImage: props.annotationImage,
