@@ -1,0 +1,10 @@
+{
+  "before": "node-0005",
+  "display": {
+    "panels": 1,
+    "panelBottom": 444,
+    "viewportBottom": 538.1875
+  },
+  "after": "node-0006",
+  "operations": 2
+}

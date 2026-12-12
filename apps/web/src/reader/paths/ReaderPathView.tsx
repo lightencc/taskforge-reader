@@ -165,7 +165,7 @@ function Path({ workspace, open }: Navigation) {
   const canEdit = useAtomValue(editPath.permissionAtom(environmentId));
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const labels = { add: gt`Added to path`, ask: gt`Follow-up question`, note: gt`Note` };
+  const labels = { add: gt`Added to path`, ask: gt`Follow-up question`, note: gt`Notes` };
   const title = gt`Reading path`;
   if (!data) return <p>{error ?? gt`Loading…`}</p>;
   const groups = new Map<string | undefined, ReaderPathEntry[]>();

@@ -1,0 +1,9 @@
+{
+  "initiallyOpen": false,
+  "first": ["node-0000", "queue.ts:3-6"],
+  "replaced": ["node-0000", "queue.ts:8-11"],
+  "pinned": ["node-0000", "queue.ts:8-11", "queue.ts:3-6"],
+  "reordered": ["queue.ts:3-6", "node-0000", "queue.ts:8-11"],
+  "fullWidth": 1234,
+  "closed": ["node-0000", "queue.ts:8-11"]
+}

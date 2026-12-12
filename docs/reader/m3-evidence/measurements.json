@@ -1,0 +1,36 @@
+{
+  "nodes": 2048,
+  "switchMs": {
+    "count": 30,
+    "p95": 79,
+    "max": 115.6
+  },
+  "frameMs": {
+    "count": 120,
+    "p95": 16.8,
+    "max": 16.8
+  },
+  "blankSamples": 0,
+  "mountedButtons": [24, 27],
+  "cardOpenMs": {
+    "count": 8,
+    "p95": 26.2,
+    "max": 26.2
+  },
+  "collapseOffsetPx": {
+    "count": 8,
+    "p95": 0,
+    "max": 0
+  },
+  "progressServerStageToDOMms": {
+    "count": 8,
+    "p95": 255.5,
+    "max": 255.5
+  },
+  "progressReceiveToDOMms": {
+    "count": 8,
+    "p95": 29.3,
+    "max": 29.3
+  },
+  "recalled": 10
+}

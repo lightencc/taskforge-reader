@@ -1,0 +1,241 @@
+{
+  "timeUnit": "ms",
+  "job": 4,
+  "measurements": [
+    {
+      "percent": 0,
+      "stage": "scan",
+      "cells": {
+        "sidebar": 0,
+        "detail": 0,
+        "card": 0
+      },
+      "stageTimestampToDOM": 35.2,
+      "receiveToDOM": 29.3
+    },
+    {
+      "percent": 5,
+      "stage": "dependencies",
+      "cells": {
+        "sidebar": 5,
+        "detail": 5,
+        "card": 5
+      },
+      "stageTimestampToDOM": 4.7,
+      "receiveToDOM": 3.2
+    },
+    {
+      "percent": 17,
+      "stage": "hotspots",
+      "cells": {
+        "sidebar": 17,
+        "detail": 17,
+        "card": 17
+      },
+      "stageTimestampToDOM": 4.6,
+      "receiveToDOM": 3.0
+    },
+    {
+      "percent": 29,
+      "stage": "intent",
+      "cells": {
+        "sidebar": 29,
+        "detail": 29,
+        "card": 29
+      },
+      "stageTimestampToDOM": 9.1,
+      "receiveToDOM": 5.3
+    },
+    {
+      "percent": 47,
+      "stage": "structure",
+      "cells": {
+        "sidebar": 47,
+        "card": 47
+      },
+      "stageTimestampToDOM": 2.6,
+      "receiveToDOM": 1.4
+    },
+    {
+      "percent": 94,
+      "stage": "anchors",
+      "cells": {
+        "sidebar": 94,
+        "card": 94
+      },
+      "stageTimestampToDOM": 2.8,
+      "receiveToDOM": 1.4
+    },
+    {
+      "percent": 98,
+      "stage": "anchors",
+      "cells": {
+        "sidebar": 98,
+        "card": 98
+      },
+      "stageTimestampToDOM": 255.5,
+      "receiveToDOM": 1.7
+    },
+    {
+      "percent": 100,
+      "stage": "pending-confirm",
+      "cells": {
+        "sidebar": 100,
+        "card": 100
+      },
+      "stageTimestampToDOM": 3.4,
+      "receiveToDOM": 1.4
+    }
+  ],
+  "changes": [
+    {
+      "t": 1529.2999999523163,
+      "cells": [
+        ["sidebar", 0],
+        ["detail", 0],
+        ["card", 0]
+      ]
+    },
+    {
+      "t": 1724.7999999523163,
+      "cells": [
+        ["sidebar", 5],
+        ["detail", 5],
+        ["card", 5]
+      ]
+    },
+    {
+      "t": 1869.7000000476837,
+      "cells": [
+        ["sidebar", 17],
+        ["detail", 17],
+        ["card", 17]
+      ]
+    },
+    {
+      "t": 2278.2000000476837,
+      "cells": [
+        ["sidebar", 29],
+        ["detail", 29],
+        ["card", 29]
+      ]
+    },
+    {
+      "t": 2403.600000143051,
+      "cells": [
+        ["sidebar", 29],
+        ["card", 29]
+      ]
+    },
+    {
+      "t": 2542.7000000476837,
+      "cells": [
+        ["sidebar", 47],
+        ["card", 47]
+      ]
+    },
+    {
+      "t": 2741.9000000953674,
+      "cells": [
+        ["sidebar", 94],
+        ["card", 94]
+      ]
+    },
+    {
+      "t": 2994.600000143051,
+      "cells": [
+        ["sidebar", 98],
+        ["card", 98]
+      ]
+    },
+    {
+      "t": 3031.5,
+      "cells": [
+        ["sidebar", 100],
+        ["card", 100]
+      ]
+    }
+  ],
+  "pushes": [
+    {
+      "job": 4,
+      "t": 1500,
+      "sequence": 0,
+      "percent": 0,
+      "stage": "scan",
+      "server": 1494.10009765625
+    },
+    {
+      "job": 4,
+      "t": 1524.4000000953674,
+      "sequence": 1,
+      "percent": 0,
+      "stage": "scan",
+      "server": 1495.10009765625
+    },
+    {
+      "job": 4,
+      "t": 1529.7999999523163,
+      "sequence": 1,
+      "percent": 0,
+      "stage": "scan",
+      "server": 1495.10009765625
+    },
+    {
+      "job": 4,
+      "t": 1721.6000001430511,
+      "sequence": 3,
+      "percent": 5,
+      "stage": "dependencies",
+      "server": 1720.10009765625
+    },
+    {
+      "job": 4,
+      "t": 1866.7000000476837,
+      "sequence": 5,
+      "percent": 17,
+      "stage": "hotspots",
+      "server": 1865.10009765625
+    },
+    {
+      "job": 4,
+      "t": 2272.9000000953674,
+      "sequence": 7,
+      "percent": 29,
+      "stage": "intent",
+      "server": 2269.10009765625
+    },
+    {
+      "job": 4,
+      "t": 2541.2999999523163,
+      "sequence": 9,
+      "percent": 47,
+      "stage": "structure",
+      "server": 2540.10009765625
+    },
+    {
+      "job": 4,
+      "t": 2740.5,
+      "sequence": 13,
+      "percent": 94,
+      "stage": "anchors",
+      "server": 2739.10009765625
+    },
+    {
+      "job": 4,
+      "t": 2992.9000000953674,
+      "sequence": 15,
+      "percent": 98,
+      "stage": "anchors",
+      "server": 2739.10009765625
+    },
+    {
+      "job": 4,
+      "t": 3030.100000143051,
+      "sequence": 17,
+      "percent": 100,
+      "stage": "pending-confirm",
+      "server": 3028.10009765625
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "menu": [
+    "Terminal",
+    "T",
+    "Files",
+    "F",
+    "Diff",
+    "D",
+    "Pull request",
+    "P",
+    "Linked items",
+    "L",
+    "Subagents",
+    "A",
+    "Side chat",
+    "S"
+  ],
+  "settings": [],
+  "Labs": ["Read aloud", "Voice", "Settings", "/", "General"],
+  "Scheduled tasks": ["No settings found", "", "Settings", "/", "General"],
+  "Mobile app": ["No settings found", "", "Settings", "/", "General"],
+  "T3 Code": ["Environments", "Environments", "Settings", "/", "General"],
+  "Provider": [
+    "Provider update checks",
+    "Maintenance",
+    "Providers",
+    "Providers",
+    "Usage providers"
+  ],
+  "palette": []
+}

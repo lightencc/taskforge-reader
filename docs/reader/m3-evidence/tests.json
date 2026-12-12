@@ -1,0 +1,297 @@
+{
+  "passed": 69,
+  "failed": 0,
+  "suites": [
+    {
+      "file": "ReaderService.test.ts",
+      "assertions": [
+        {
+          "title": "flags a forbidden dependency and an invariant touch on independent PR heads",
+          "status": "passed"
+        },
+        {
+          "title": "extracts markdown, inline code, #L, and file:// links in exact order while skipping fences and traversal",
+          "status": "passed"
+        },
+        {
+          "title": "resolves clean git commits, dirty working tree edits, and non-git directories",
+          "status": "passed"
+        },
+        {
+          "title": "resolveCodeRef reports exact, moved (line shift & rename), changed with oldSnippet, and lost (unreachable commit & out-of-bounds)",
+          "status": "passed"
+        },
+        {
+          "title": "rejects path traversal and invalid revision refs in resolveCodeRef and checkAnchors",
+          "status": "passed"
+        },
+        {
+          "title": "checkAnchors validates batches, registers nodeId/sym, and streams monotonic subscribeCodeRefs updates",
+          "status": "passed"
+        },
+        {
+          "title": "RefResolverReactor resolves on checkpoint/turn-item events, cleans up on thread delete, and persists to isolated reader.sqlite",
+          "status": "passed"
+        },
+        {
+          "title": "refreshes only reviewed M1 evidence and refuses stale edits or another project",
+          "status": "passed"
+        },
+        {
+          "title": "keeps imported drafts private to their repository and requires individual decisions",
+          "status": "passed"
+        },
+        {
+          "title": "retains cards on reconnect but never replays a code reveal or delivers it across threads",
+          "status": "passed"
+        },
+        {
+          "title": "keeps personal notes outside Git and revalidates their original code across edits and branch changes",
+          "status": "passed"
+        },
+        {
+          "title": "stores only explicit actions, links questions once, and detaches archived threads without losing the path",
+          "status": "passed"
+        },
+        {
+          "title": "enforces AuthOrchestrationReadScope across ReaderServerRpcGroup handlers",
+          "status": "passed"
+        },
+        {
+          "title": "hashes full untruncated range for spans longer than the 4000-char display snippet",
+          "status": "passed"
+        },
+        {
+          "title": "runs real analysis, streams scoped snapshots and republishes only affected drafts",
+          "status": "passed"
+        },
+        {
+          "title": "cancels, restores interruption and retries a real parse failure at its cached stage",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "relocate.corpus.test.ts",
+      "assertions": [
+        {
+          "title": "uses context and hash captured by reader-core",
+          "status": "passed"
+        },
+        {
+          "title": "quoted example cannot impersonate deleted source",
+          "status": "passed"
+        },
+        {
+          "title": "selected boundary comments move with the code",
+          "status": "passed"
+        },
+        {
+          "title": "comment-only selection preserved at original line",
+          "status": "passed"
+        },
+        {
+          "title": "single-line selection",
+          "status": "passed"
+        },
+        {
+          "title": "multi-line selection",
+          "status": "passed"
+        },
+        {
+          "title": "CRLF checkout",
+          "status": "passed"
+        },
+        {
+          "title": "trailing tabs",
+          "status": "passed"
+        },
+        {
+          "title": "indentation reformat",
+          "status": "passed"
+        },
+        {
+          "title": "new line comment",
+          "status": "passed"
+        },
+        {
+          "title": "block comment rewritten",
+          "status": "passed"
+        },
+        {
+          "title": "function moved down",
+          "status": "passed"
+        },
+        {
+          "title": "function moved up",
+          "status": "passed"
+        },
+        {
+          "title": "block moves down between statements",
+          "status": "passed"
+        },
+        {
+          "title": "block moves up between statements",
+          "status": "passed"
+        },
+        {
+          "title": "two imports inserted above",
+          "status": "passed"
+        },
+        {
+          "title": "header deleted",
+          "status": "passed"
+        },
+        {
+          "title": "symbol renamed with identical selected body",
+          "status": "passed"
+        },
+        {
+          "title": "function body edited in place",
+          "status": "passed"
+        },
+        {
+          "title": "function body edited after shift",
+          "status": "passed"
+        },
+        {
+          "title": "two copies with identical context",
+          "status": "passed"
+        },
+        {
+          "title": "three identical helper blocks",
+          "status": "passed"
+        },
+        {
+          "title": "original line occupied by an indistinguishable duplicate",
+          "status": "passed"
+        },
+        {
+          "title": "context identifies second copy",
+          "status": "passed"
+        },
+        {
+          "title": "duplicate symbol with distinct bodies",
+          "status": "passed"
+        },
+        {
+          "title": "exact file rename",
+          "status": "passed"
+        },
+        {
+          "title": "renamed and shifted file",
+          "status": "passed"
+        },
+        {
+          "title": "renamed and edited function",
+          "status": "passed"
+        },
+        {
+          "title": "two renamed files contain the selection",
+          "status": "passed"
+        },
+        {
+          "title": "dirty edit above function",
+          "status": "passed"
+        },
+        {
+          "title": "dirty edit inside function",
+          "status": "passed"
+        },
+        {
+          "title": "squashed commit with deleted file",
+          "status": "passed"
+        },
+        {
+          "title": "squashed commit with unrelated current file",
+          "status": "passed"
+        },
+        {
+          "title": "squashed commit with surviving content",
+          "status": "passed"
+        },
+        {
+          "title": "truncated file ends above anchor",
+          "status": "passed"
+        },
+        {
+          "title": "truncated partial range cannot clamp",
+          "status": "passed"
+        },
+        {
+          "title": "empty file",
+          "status": "passed"
+        },
+        {
+          "title": "deleted file",
+          "status": "passed"
+        },
+        {
+          "title": "line budget exceeded",
+          "status": "passed"
+        },
+        {
+          "title": "byte budget counts UTF-8",
+          "status": "passed"
+        },
+        {
+          "title": "Rust item moved",
+          "status": "passed"
+        },
+        {
+          "title": "Python nested body edited",
+          "status": "passed"
+        },
+        {
+          "title": "PowerShell function moved",
+          "status": "passed"
+        },
+        {
+          "title": "inserted comment line expands function span",
+          "status": "passed"
+        },
+        {
+          "title": "caller-supplied symbol span",
+          "status": "passed"
+        },
+        {
+          "title": "symbol and unique hash identify different functions",
+          "status": "passed"
+        },
+        {
+          "title": "long display snippet retains full-content hash",
+          "status": "passed"
+        },
+        {
+          "title": "lines after multi-line JS regex with odd backticks relocate exactly",
+          "status": "passed"
+        },
+        {
+          "title": "rejects indistinguishable copies across seeded insertion positions",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "security.test.ts",
+      "assertions": [
+        {
+          "title": "validates paths and revisions before committing any part of a batch",
+          "status": "passed"
+        },
+        {
+          "title": "stages proposals and failed revisions without changing a confirmed file",
+          "status": "passed"
+        },
+        {
+          "title": "rejects live userdata and isolates model prose, drafts and response budgets",
+          "status": "passed"
+        },
+        {
+          "title": "uses an external model directory and resolves renamed, changed and missing code",
+          "status": "passed"
+        }
+      ]
+    }
+  ]
+}
