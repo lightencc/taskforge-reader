@@ -32,6 +32,7 @@ function manifest(file: string, content: string, workspaces: Workspace[]): Packa
     if (Array.isArray(members) && members.every((p) => typeof p === "string"))
       workspaces.push({ manifest: file, patterns: members, exclude: [] });
     name = json.name ?? (path.dirname(file) === "." ? "root" : path.basename(path.dirname(file)));
+    if (typeof name !== "string") throw new Error("Invalid package name");
     for (const group of [
       json.dependencies,
       json.devDependencies,
@@ -139,12 +140,19 @@ export function supportsDependencies(language: string) {
   return supported.has(language);
 }
 export function analyzeDependencies(
-  root: string,
+  root:
+    | string
+    | {
+        readonly readSource: (path: string) => string;
+        readonly onEdge: (from: string, to: string, path: string) => void;
+      },
   files: readonly ScannedFile[],
   imports: Readonly<Record<string, string[]>>,
   architecture?: ArchitectureModel,
   cargoMetadata = false,
 ) {
+  const read =
+    typeof root === "string" ? (file: string) => readSource(root, file) : root.readSource;
   const packages: Package[] = [],
     warnings: string[] = [],
     uncovered: string[] = [];
@@ -153,11 +161,11 @@ export function analyzeDependencies(
   for (const file of files) {
     try {
       if (/(?:^|\/)(?:package\.json|Cargo\.toml)$/.test(file.path)) {
-        const pkg = manifest(file.path, readSource(root, file.path), workspaceDefinitions);
+        const pkg = manifest(file.path, read(file.path), workspaceDefinitions);
         if (pkg) packages.push(pkg);
       }
       if (path.basename(file.path) === "tsconfig.json") {
-        const content = readSource(root, file.path)
+        const content = read(file.path)
           .replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) =>
             m.startsWith("/") ? "" : m,
           )
@@ -178,7 +186,7 @@ export function analyzeDependencies(
       uncovered.push(file.path);
     }
   }
-  if (cargoMetadata) {
+  if (cargoMetadata && typeof root === "string") {
     const indexed = new Set<string>();
     const manifests = files
       .map((f) => f.path)
@@ -235,10 +243,20 @@ export function analyzeDependencies(
     edges = new Map<string, ActualDependencyEdge>();
   const fileEdges: ActualDependencyEdge[] = [],
     directoryFallback: ActualDependencyEdge[] = [];
+  const modules = new Map<string, string | null>();
+  const directoryGlobs = model.modules.every((m) =>
+    m.paths.every((p) => p === "**" || /^[^*?]+\/\*\*$/.test(p)),
+  );
+  function moduleFor(file: string) {
+    const key = directoryGlobs ? path.dirname(file) : file;
+    if (!modules.has(key)) modules.set(key, mapFileToModule(file, model.modules));
+    return modules.get(key);
+  }
   function connect(source: string, target: string, confidence: ActualDependencyEdge["confidence"]) {
-    const from = mapFileToModule(source, model.modules),
-      to = mapFileToModule(target, model.modules);
+    const from = moduleFor(source),
+      to = moduleFor(target);
     if (from && to && from !== to) {
+      if (typeof root !== "string") root.onEdge(from, to, source);
       const key = from + "\0" + to;
       if (!edges.has(key) || confidence === "authoritative")
         edges.set(key, { from, to, confidence });
@@ -277,7 +295,7 @@ export function analyzeDependencies(
       uncovered.push(file.path);
       directoryFallback.push({
         from: file.path,
-        to: mapFileToModule(file.path, model.modules) ?? path.dirname(file.path),
+        to: moduleFor(file.path) ?? path.dirname(file.path),
         confidence: "directory-fallback",
       });
       continue;

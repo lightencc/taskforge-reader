@@ -21,6 +21,7 @@ import {
   extractSymbols,
   initReader,
   keepConfirmedCommitRef,
+  readProjectionInput,
   readText,
   resolveGitAnchor,
   reviewNode,
@@ -207,6 +208,156 @@ function snapshot(root: string) {
       }),
   );
 }
+it("projects only committed blobs and base history even when the PR removes its guardrails", async () => {
+  using f = fixture({
+    "api/旧 名.ts": "export const value = 1;\n",
+    "api/deleted.ts": "export const old = 1;\n",
+    "ui/main.ts": "export const application = 1;\n",
+    "ui/package.json": '{"name":"client"}',
+    "api/package.json": '{"name":"server"}',
+    "tsconfig.json": '{"compilerOptions":{"paths":{"@api/*":["api/*"]}}}',
+    ".reader/structure/architecture.yaml": `kind: architecture
+body:
+  modules:
+    - {id: ui, paths: ["ui/**"]}
+    - {id: api, paths: ["api/**"]}
+  rules: [{forbid: "ui -> api"}]`,
+    ".reader/intent/invariants.yaml": `- id: invariant.one
+  title: Single owner
+  anchors: [{type: code, path: api/deleted.ts}]
+  body: {scope: ["ui/**"]}
+- id: invariant.two
+  statement: Keep value
+  scope: ["api/**"]`,
+    ".reader/behavior/flows/open.yaml": `id: flow.open
+title: Open
+anchors: [{path: ui/main.ts}]
+body:
+  steps:
+    - anchors: [{path: "api/旧 名.ts"}]`,
+  });
+  f.write("api/旧 名.ts", "export const value = 2;\n");
+  f.commit();
+  const base = currentRevision(f.root).commit;
+  git(f.root, ["mv", "api/旧 名.ts", "api/新 名.ts"]);
+  git(f.root, ["rm", "-qr", ".reader", "api/deleted.ts"]);
+  f.write("ui/main.ts", "import { value } from '@api/新 名';\n");
+  f.write("ui/package.json", '{"name":"client","dependencies":{"server":"*"}}');
+  f.write("asset.bin", "\0binary");
+  f.commit();
+  const head = currentRevision(f.root).commit;
+  f.write("api/新 名.ts", "future\n");
+  f.write("ui/main.ts", "future\n");
+  f.commit();
+  f.write("ui/package.json", "{}");
+  f.write("tsconfig.json", "{}");
+  f.write(".gitattributes", "*.ts -diff\n");
+  git(f.root, ["config", "diff.external", "false"]);
+  const untouched = snapshot(f.root);
+  const projection = await readProjectionInput(f.root, base, head);
+  expect(projection.before.edges).toEqual([]);
+  expect(projection.after.architecture.rules).toEqual([{ forbid: "ui -> api" }]);
+  expect(projection.after.edges).toEqual([
+    {
+      from: "ui",
+      to: "api",
+      confidence: "authoritative",
+      paths: ["ui/main.ts", "ui/package.json"],
+    },
+  ]);
+  expect(projection.invariants).toEqual([
+    { id: "invariant.one", title: "Single owner", paths: ["api/deleted.ts"], scope: ["ui/**"] },
+    { id: "invariant.two", title: "Keep value", paths: [], scope: ["api/**"] },
+  ]);
+  expect(projection.flows).toEqual([
+    { id: "flow.open", title: "Open", paths: ["ui/main.ts", "api/旧 名.ts"] },
+  ]);
+  expect(projection.changes).toEqual(
+    expect.arrayContaining([
+      { path: "api/新 名.ts", oldPath: "api/旧 名.ts", additions: 0, deletions: 0, hotspot: 4 },
+      { path: "api/deleted.ts", additions: 0, deletions: 1, hotspot: 2 },
+      { path: "ui/main.ts", additions: 1, deletions: 1, hotspot: 2 },
+      { path: "asset.bin", additions: 0, deletions: 0, hotspot: 0 },
+    ]),
+  );
+  expect(snapshot(f.root)).toEqual(untouched);
+});
+it("requires full commit IDs and infers dependencies from a bare repository", async () => {
+  using f = fixture({ "ui/a.ts": "import '../core/b';", "core/b.ts": "export {};" });
+  const base = currentRevision(f.root).commit;
+  f.write("ui/a.ts", "export {};");
+  f.commit();
+  const head = currentRevision(f.root).commit;
+  const bare = NodePath.join(f.tmp, "bare");
+  git(f.tmp, ["clone", "--bare", f.root, bare]);
+  for (const invalid of [
+    "HEAD",
+    base.slice(0, 8),
+    "--help",
+    base + "^",
+    git(f.root, ["rev-parse", "HEAD^{tree}"]).trim(),
+  ]) {
+    await expect(readProjectionInput(bare, invalid, head)).rejects.toThrow();
+  }
+  const projection = await readProjectionInput(bare, base, head);
+  expect(projection.before.edges).toEqual([
+    { from: "ui", to: "core", confidence: "heuristic", paths: ["ui/a.ts"] },
+  ]);
+  expect(projection.after.edges).toEqual([]);
+
+  git(f.root, ["config", "uploadpack.allowFilter", "true"]);
+  const partial = NodePath.join(f.tmp, "partial");
+  git(f.tmp, ["clone", "--no-checkout", "--filter=blob:none", "file://" + f.root, partial]);
+  const untouched = snapshot(partial);
+  const missing = await readProjectionInput(partial, base, base);
+  expect(missing.before.edges).toEqual([]);
+  expect(missing.warnings).toContainEqual(expect.stringContaining("ui/a.ts"));
+  expect(snapshot(partial)).toEqual(untouched);
+});
+it("keeps base module mappings and step anchors in a shallow repository", async () => {
+  using f = fixture({
+    "crates/engine/Cargo.toml": '[package]\nname = "engine"\n',
+    "crates/front/Cargo.toml": '[package]\nname = "front"\n',
+    "crates/front/src/lib.rs": "pub fn run() {}",
+    ".reader/structure/architecture.yaml": `modules:
+  - {id: ui, paths: ["crates/front/**"]}
+  - {id: core, paths: ["crates/engine/**"]}
+rules: [{forbid: "ui -> core"}]`,
+    ".reader/behavior/flows/run.yml": `id: flow.run
+title: Run
+steps: [{anchors: [{path: crates/front/src/lib.rs}]}]`,
+  });
+  const base = currentRevision(f.root).commit;
+  f.write("crates/front/Cargo.toml", '[package]\nname = "front"\n[dependencies]\nengine = "*"\n');
+  f.write("crates/front/src/lib.rs", "use engine::run;");
+  f.write(".reader/structure/architecture.yaml", 'modules: [{id: all, paths: ["**"]}]\nrules: []');
+  f.write(".reader/reader.yaml", 'ignore: ["crates/**"]');
+  f.write(".reader/behavior/flows/broken.yaml", "invalid: [");
+  f.commit();
+  const head = currentRevision(f.root).commit;
+  const clone = NodePath.join(f.tmp, "shallow");
+  git(f.tmp, ["clone", "--depth", "2", "file://" + f.root, clone]);
+  const input = await readProjectionInput(clone, base, head);
+  expect(input.after.architecture.rules).toEqual([{ forbid: "ui -> core" }]);
+  expect(input.after.edges).toEqual([
+    {
+      from: "ui",
+      to: "core",
+      confidence: "authoritative",
+      paths: ["crates/front/Cargo.toml", "crates/front/src/lib.rs"],
+    },
+  ]);
+  expect(input.flows).toEqual([
+    { id: "flow.run", title: "Run", paths: ["crates/front/src/lib.rs"] },
+  ]);
+  expect(input.changes.every((change) => change.hotspot === 0)).toBe(true);
+  expect(input.warnings).toEqual(
+    expect.arrayContaining([
+      expect.stringContaining("shallow-clone"),
+      expect.stringContaining("broken.yaml"),
+    ]),
+  );
+});
 it("keeps read-only analysis, confirmations and their Git refs outside the target", () => {
   using f = fixture({
     "invariants.md":
