@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { ReaderNoteSelection } from "./readerNotes.ts";
 import { ProjectId, ThreadId } from "./baseSchemas.ts";
 
 export const ReaderModelInput = Schema.Struct({
@@ -18,7 +19,8 @@ export const ReaderModelReviewInput = Schema.Struct({
   ...ReaderModelInput.fields,
   nodeId: Schema.NonEmptyString,
   version: Schema.NonEmptyString,
-  action: Schema.Literals(["confirm", "reject", "refresh", "edit", "dispute"]),
+  action: Schema.Literals(["confirm", "reject", "refresh", "edit", "dispute", "amend"]),
+  evidence: Schema.optionalKey(ReaderNoteSelection),
   summary: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(8192))),
   body: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256_000))),
 });

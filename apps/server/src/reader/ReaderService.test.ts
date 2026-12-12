@@ -882,7 +882,36 @@ describe("RefResolver & ReaderService", () => {
           snapshot: refreshed.snapshot,
           nodeId: node.id,
         });
-        yield* service.reviewModelNode({ ...review, version: fresh.version, action: "dispute" });
+        const amend = { ...review, version: fresh.version, action: "amend" as const };
+        const evidence = {
+          kind: "code",
+          path: "check.ts",
+          range: [1, 1],
+          snippet: "check();",
+        } as const;
+        yield* service.reviewModelNode({ ...amend, evidence }).pipe(Effect.flip);
+        yield* fs.writeFileString(path.join(root, "check.ts"), evidence.snippet);
+        yield* service.reviewModelNode({ ...amend, evidence });
+        const readNode = Effect.gen(function* () {
+          const index = yield* service.getModel(input);
+          return yield* service.getModelNode({
+            ...input,
+            snapshot: index.snapshot,
+            nodeId: node.id,
+          });
+        });
+        const withEvidence = yield* readNode;
+        assert.strictEqual(withEvidence.evidence[1]?.current, evidence.snippet);
+        yield* service.reviewModelNode({ ...amend, summary: "New description" }).pipe(Effect.flip);
+        yield* service.reviewModelNode({
+          ...amend,
+          version: withEvidence.version,
+          summary: "New description",
+        });
+        const amended = yield* readNode;
+        assert.strictEqual(amended.summary, "New description");
+        assert.strictEqual(amended.status, "confirmed");
+        yield* service.reviewModelNode({ ...review, version: amended.version, action: "dispute" });
         assert.strictEqual((yield* service.getModel(input)).nodes[0]?.status, "disputed");
       }).pipe(Effect.provide(makeTestLayer({ workspaceRoot: root, ...input })));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

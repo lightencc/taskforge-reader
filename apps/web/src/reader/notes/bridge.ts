@@ -11,7 +11,10 @@ export function noteTarget(target: ComposerThreadTarget) {
 export interface NoteHost {
   readonly notes: readonly ReaderNoteEntry[];
   readonly canEdit: boolean;
-  readonly select: (selection: ReaderNoteSelection, mode: "actions" | "add" | "right") => void;
+  readonly select: (
+    selection: ReaderNoteSelection,
+    mode: "actions" | "add" | "right" | "evidence",
+  ) => void;
   readonly edit: (note: ReaderNoteEntry, rect: DOMRect) => void;
   readonly reattach: (note: ReaderNoteEntry) => void;
   readonly locate: (id: string) => void;

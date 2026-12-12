@@ -37,7 +37,7 @@ export function CodeRefSelectionPopover({
 }) {
   const gt = useGT();
   const notes = useNoteHost(target);
-  function addNote(mode: "add" | "right") {
+  function addNote(mode: "add" | "right" | "evidence") {
     if (!surface.path || !notes) return;
     notes.select(
       {
@@ -101,6 +101,11 @@ export function CodeRefSelectionPopover({
             variant="outline"
             onClick={() => addNote("right")}
           >{gt`Note in right panel`}</Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => addNote("evidence")}
+          >{gt`Mark as evidence`}</Button>
         </>
       )}
       <Button size="sm" onClick={ask}>{gt`Ask AI`}</Button>

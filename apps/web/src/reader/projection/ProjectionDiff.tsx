@@ -10,6 +10,7 @@ import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { buildDiffReviewComment } from "~/reviewCommentContext";
 import { useEnvironmentQuery } from "~/state/query";
 import type { CodeRefPanelProps } from "../CodeRefPanel";
+import { readerDiffSelection } from "../notes/diffSelection";
 import { askAboutProjection } from "./projectionContext";
 import { projectionDiff } from "./projectionState";
 
@@ -80,7 +81,13 @@ export function ProjectionDiff({
               diffStyle: "unified",
               disableFileHeader: true,
               enableLineSelection: true,
-              onLineSelectionEnd: setSelection,
+              onLineSelectionEnd: (range) => {
+                setSelection(range);
+                if (draftTarget)
+                  readerDiffSelection(draftTarget)(range, {
+                    item: { type: "diff", fileDiff: file },
+                  });
+              },
               preferredHighlighter: PREFERRED_HIGHLIGHTER,
             }}
           />
