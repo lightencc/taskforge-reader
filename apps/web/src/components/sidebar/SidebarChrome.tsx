@@ -239,7 +239,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   });
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
-  const [hiddenEntries] = useHiddenNavigationEntries();
+  const [savedEntries] = useHiddenNavigationEntries();
+  const hiddenEntries = [...savedEntries, "issues", "usage", "pullRequests"];
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);

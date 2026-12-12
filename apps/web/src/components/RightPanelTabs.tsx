@@ -1,3 +1,4 @@
+import { readerPanelAction } from "~/reader/uiVisibility";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -84,8 +85,7 @@ import {
 import { isElectron } from "~/env";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import { linkedThreadTitle } from "~/linkedThreadSurface";
-// reader-seam: S3
-import { readerPanelMeta } from "~/reader/readerPanelMeta";
+import { readerPanelMeta } from "~/reader/readerPanelMeta"; // reader-seam: S3
 import { isPreviewSurface, type RightPanelSurface } from "~/rightPanelStore";
 import { cn } from "~/lib/utils";
 import { issueStatePresentation } from "~/components/issue/issuePresentation";
@@ -166,8 +166,7 @@ export interface RightPanelTabsProps {
   previewRuntimeTabId?: ((tabId: string) => string) | undefined;
   terminalLabelsById: ReadonlyMap<string, string>;
   onActivate: (surface: RightPanelSurface) => void;
-  // reader-seam: S3
-  onKeepSurface?: (surfaceId: string) => void;
+  onKeepSurface?: (surfaceId: string) => void; // reader-seam: S3
   onKeepFile?: (relativePath: string) => void;
   onRenameDevice?: (surfaceId: string, title: string) => void;
   onCloseSurface: (surface: RightPanelSurface) => void;
@@ -491,7 +490,7 @@ function RightPanelEmptyState(props: {
           },
         ]
       : []),
-  ] as const;
+  ].filter(readerPanelAction);
 
   type SurfaceAction = (typeof actions)[number];
 
@@ -665,8 +664,7 @@ function surfaceTitle(
   resolve: MessageResolver = m,
 ): string {
   switch (surface.kind) {
-    // reader-seam: S3
-    case "reader":
+    case "reader": // reader-seam: S3
       return readerPanelMeta(surface).title;
     case "diff":
       return resolve(msg("Diff"));
@@ -762,8 +760,8 @@ function SurfaceIcon({
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
 }) {
   switch (surface.kind) {
-    // reader-seam: S3
     case "reader": {
+      // reader-seam: S3
       const { Icon } = readerPanelMeta(surface);
       return <Icon className="size-3 shrink-0" />;
     }
@@ -1226,8 +1224,7 @@ function RightPanelTab(
               type="button"
               onDoubleClick={(event) => {
                 if (!event.shiftKey && isPreviewSurface(surface)) {
-                  // reader-seam: S3
-                  onKeepSurface(surface);
+                  onKeepSurface(surface); // reader-seam: S3
                 }
                 if (!event.shiftKey && surface.kind === "device" && props.canRename) {
                   onStartRename(surface.id);
@@ -1466,7 +1463,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
-  ] as const;
+  ].filter(readerPanelAction);
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
   if ((props.open === false || !canAddSurface) && addSurfaceMenuOpen) setAddSurfaceMenuOpen(false);
@@ -1598,8 +1595,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         break;
       case "keep-open":
         if (isPreviewSurface(surface)) {
-          // reader-seam: S3
-          onKeepSurfaceTab(surface);
+          onKeepSurfaceTab(surface); // reader-seam: S3
         }
         break;
       case "rename":
@@ -1663,8 +1659,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     },
   );
   const onCloseTab = useStableCallback(props.onCloseSurface);
-  // reader-seam: S3
   const onKeepSurfaceTab = useStableCallback((surface: RightPanelSurface) => {
+    // reader-seam: S3
     if (props.onKeepSurface) props.onKeepSurface(surface.id);
     else if (surface.kind === "file") props.onKeepFile?.(surface.relativePath);
   });

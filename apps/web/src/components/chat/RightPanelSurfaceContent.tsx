@@ -111,8 +111,7 @@ export function RightPanelSurfaceContent(props: {
   const gt = useGT();
   if (surface === null) return null;
   switch (surface.kind) {
-    // reader-seam: S3
-    case "reader":
+    case "reader": // reader-seam: S3
       return readerPanelContent(surface, props);
     case "preview":
       return (

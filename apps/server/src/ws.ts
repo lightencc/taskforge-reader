@@ -1225,7 +1225,6 @@ const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
 type OtherWsRpc = Exclude<ServerWsRpc, SplitWsRpc | ReaderRpc.ReaderWsRpc>; // reader-seam: S6
 const isOtherWsRpc = (rpc: ServerWsRpc): rpc is OtherWsRpc =>
-  // reader-seam: S6
   !isSplitWsRpc(rpc) && !ReaderRpc.isReaderWsRpc(rpc); // reader-seam: S6
 const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
 const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));

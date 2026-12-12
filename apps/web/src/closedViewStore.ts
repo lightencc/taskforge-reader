@@ -62,8 +62,7 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
   const surface = view.surface;
   if (!surface || typeof surface.id !== "string") return false;
   switch (surface.kind) {
-    // reader-seam: S2
-    case "reader":
+    case "reader": // reader-seam: S2
       return ["coderef", "page", "note", "projection-diff"].includes(surface.subkind);
     case "diff":
     case "files":

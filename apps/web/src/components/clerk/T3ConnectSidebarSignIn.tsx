@@ -1,3 +1,4 @@
+import { showUpstreamOffers } from "~/reader/uiVisibility";
 import { UserButton, useAuth } from "@clerk/react";
 import { T, useMessages } from "gt-react";
 import { LogInIcon, RotateCwIcon } from "lucide-react";
@@ -11,7 +12,7 @@ import { useT3ConnectAuthPrompt } from "./useT3ConnectAuthPrompt";
 export function T3ConnectSidebarSignIn() {
   if (!hasCloudPublicConfig()) return null;
 
-  return <ConfiguredT3ConnectSidebarSignIn />;
+  return showUpstreamOffers ? <ConfiguredT3ConnectSidebarSignIn /> : null;
 }
 
 export function T3ConnectSidebarAvatar() {

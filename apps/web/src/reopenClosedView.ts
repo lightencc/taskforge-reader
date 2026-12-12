@@ -121,8 +121,7 @@ export async function reopenClosedView(
   )
     return false;
   switch (surface.kind) {
-    // reader-seam: S2
-    case "reader":
+    case "reader": // reader-seam: S2
       panels.openReaderSurface(ref, surface);
       break;
     case "preview":
