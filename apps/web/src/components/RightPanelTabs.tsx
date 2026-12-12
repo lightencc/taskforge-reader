@@ -84,7 +84,9 @@ import {
 import { isElectron } from "~/env";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import { linkedThreadTitle } from "~/linkedThreadSurface";
-import { isPreviewFileSurface, type RightPanelSurface } from "~/rightPanelStore";
+// reader-seam: S3
+import { readerPanelMeta } from "~/reader/readerPanelMeta";
+import { isPreviewSurface, type RightPanelSurface } from "~/rightPanelStore";
 import { cn } from "~/lib/utils";
 import { issueStatePresentation } from "~/components/issue/issuePresentation";
 import { issueEnvironment } from "~/state/issues";
@@ -164,6 +166,8 @@ export interface RightPanelTabsProps {
   previewRuntimeTabId?: ((tabId: string) => string) | undefined;
   terminalLabelsById: ReadonlyMap<string, string>;
   onActivate: (surface: RightPanelSurface) => void;
+  // reader-seam: S3
+  onKeepSurface?: (surfaceId: string) => void;
   onKeepFile?: (relativePath: string) => void;
   onRenameDevice?: (surfaceId: string, title: string) => void;
   onCloseSurface: (surface: RightPanelSurface) => void;
@@ -661,6 +665,9 @@ function surfaceTitle(
   resolve: MessageResolver = m,
 ): string {
   switch (surface.kind) {
+    // reader-seam: S3
+    case "reader":
+      return readerPanelMeta(surface).title;
     case "diff":
       return resolve(msg("Diff"));
     case "files":
@@ -755,6 +762,11 @@ function SurfaceIcon({
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
 }) {
   switch (surface.kind) {
+    // reader-seam: S3
+    case "reader": {
+      const { Icon } = readerPanelMeta(surface);
+      return <Icon className="size-3 shrink-0" />;
+    }
     case "preview":
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
     case "diff":
@@ -1050,7 +1062,7 @@ function SortableTabList(props: {
 }
 
 interface RightPanelTabHandlers {
-  onKeepFile: (relativePath: string) => void;
+  onKeepSurface: (surface: RightPanelSurface) => void; // reader-seam: S3
   onActivate: (surface: RightPanelSurface, extendSelection: boolean) => void;
   onClose: (surface: RightPanelSurface) => void;
   onAuxClick: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
@@ -1095,7 +1107,7 @@ function RightPanelTab(
     audio,
     audioRuntimeTabId,
     onActivate,
-    onKeepFile,
+    onKeepSurface, // reader-seam: S3
     onClose,
     onAuxClick,
     onContextMenu,
@@ -1213,8 +1225,9 @@ function RightPanelTab(
             <button
               type="button"
               onDoubleClick={(event) => {
-                if (!event.shiftKey && isPreviewFileSurface(surface)) {
-                  onKeepFile(surface.relativePath);
+                if (!event.shiftKey && isPreviewSurface(surface)) {
+                  // reader-seam: S3
+                  onKeepSurface(surface);
                 }
                 if (!event.shiftKey && surface.kind === "device" && props.canRename) {
                   onStartRename(surface.id);
@@ -1234,7 +1247,8 @@ function RightPanelTab(
               onClick={(event) => onActivate(surface, event.shiftKey)}
             >
               <span
-                className={cn("truncate", isPreviewFileSurface(surface) && "italic")}
+                // reader-seam: S3
+                className={cn("truncate", isPreviewSurface(surface) && "italic")}
                 dir={sideChatShell === null ? undefined : textDirection(title)}
               >
                 {title}
@@ -1248,6 +1262,8 @@ function RightPanelTab(
                 environmentId={props.environmentId}
                 title={title}
               />
+            ) : surface.kind === "reader" ? (
+              readerPanelMeta(surface).tooltip // reader-seam: S3
             ) : (
               title
             )
@@ -1517,7 +1533,10 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     if ((surface.kind === "thread" || surface.kind === "linked-thread") && props.onOpenInMainView) {
       items.push({ id: "open-in-main-view", label: gt`Open in main view` });
     }
-    if (isPreviewFileSurface(surface) && props.onKeepFile) {
+    if (
+      isPreviewSurface(surface) && // reader-seam: S3
+      (props.onKeepSurface || (surface.kind === "file" && props.onKeepFile))
+    ) {
       items.push({ id: "keep-open", label: gt`Keep open` });
     }
     if (surface.kind === "device" && props.onRenameDevice)
@@ -1578,8 +1597,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         }
         break;
       case "keep-open":
-        if (isPreviewFileSurface(surface)) {
-          props.onKeepFile?.(surface.relativePath);
+        if (isPreviewSurface(surface)) {
+          // reader-seam: S3
+          onKeepSurfaceTab(surface);
         }
         break;
       case "rename":
@@ -1643,8 +1663,10 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     },
   );
   const onCloseTab = useStableCallback(props.onCloseSurface);
-  const onKeepFileTab = useStableCallback((relativePath: string) => {
-    props.onKeepFile?.(relativePath);
+  // reader-seam: S3
+  const onKeepSurfaceTab = useStableCallback((surface: RightPanelSurface) => {
+    if (props.onKeepSurface) props.onKeepSurface(surface.id);
+    else if (surface.kind === "file") props.onKeepFile?.(surface.relativePath);
   });
   const onTabAuxClick = useStableCallback(handleTabAuxClick);
   const onTabContextMenu = useStableCallback(
@@ -1811,7 +1833,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       canRename={props.onRenameDevice !== undefined}
                       ownsDesktopTitleBar={ownsDesktopTitleBar}
                       onActivate={onActivateTab}
-                      onKeepFile={onKeepFileTab}
+                      // reader-seam: S3
+                      onKeepSurface={onKeepSurfaceTab}
                       onClose={onCloseTab}
                       onAuxClick={onTabAuxClick}
                       onContextMenu={onTabContextMenu}

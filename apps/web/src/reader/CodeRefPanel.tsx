@@ -1,0 +1,304 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { VirtualizedFile, type SelectedLineRange } from "@pierre/diffs";
+import { File, Virtualizer } from "@pierre/diffs/react";
+import { msg, useMessages, useGT } from "gt-react";
+import { useEffect, useRef, useState } from "react";
+import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";
+import { resolveCenteredFileLineScrollTop } from "~/components/files/fileLineReveal";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import type { ComposerThreadTarget } from "~/composerDraftStore";
+import { useTheme } from "~/hooks/useTheme";
+import { useDiffThemeName } from "~/lib/diffRendering";
+import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+import { CodeRefSelectionPopover } from "./CodeRefSelectionPopover";
+import type { CodeRefAskHandler } from "./codeRefAskHandler";
+import type { ReaderSurface } from "./readerSurface";
+
+export interface CodeRefResolution extends Pick<
+  ReaderSurface,
+  "startLine" | "endLine" | "path" | "status" | "commitUnreachable" | "relocationReason"
+> {
+  contents?: string;
+  truncated?: boolean;
+}
+
+export interface CodeRefPanelProps {
+  surface: ReaderSurface;
+  threadRef: ScopedThreadRef;
+  workspaceRoot?: string | undefined;
+  draftTarget?: ComposerThreadTarget;
+  loadCodeRef?: (surface: ReaderSurface, threadRef: ScopedThreadRef) => Promise<CodeRefResolution>;
+  onAskSelection?: CodeRefAskHandler;
+}
+
+export function CodeRefPanel(props: CodeRefPanelProps) {
+  if (props.loadCodeRef) return <ResolvedCodeRef {...props} loadCodeRef={props.loadCodeRef} />;
+  if (props.surface.status === "lost")
+    return <CodeRefView {...props} result={{ status: "lost" }} />;
+  return <WorkspaceCodeRef {...props} />;
+}
+
+function WorkspaceCodeRef(props: CodeRefPanelProps) {
+  const gt = useGT();
+  const { data, error } = useProjectFileQuery(
+    props.threadRef.environmentId,
+    props.workspaceRoot ?? "",
+    props.surface.path ?? null,
+    Boolean(props.workspaceRoot && props.surface.path),
+  );
+  return (
+    <CodeRefView
+      {...props}
+      result={data ?? null}
+      error={
+        !props.workspaceRoot || !props.surface.path
+          ? gt`Workspace or file path unavailable.`
+          : error
+      }
+    />
+  );
+}
+
+function ResolvedCodeRef(
+  props: CodeRefPanelProps & Required<Pick<CodeRefPanelProps, "loadCodeRef">>,
+) {
+  const { surface, threadRef, loadCodeRef } = props;
+  const [loaded, setLoaded] = useState<{
+    surface: ReaderSurface;
+    result?: CodeRefResolution;
+    error?: string;
+  } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- load the resolved anchor and discard replies after navigation
+  useEffect(() => {
+    let active = true;
+    void loadCodeRef(surface, threadRef).then(
+      (result) => {
+        if (active) setLoaded({ surface, result });
+      },
+      (reason) => {
+        if (active)
+          setLoaded({ surface, error: reason instanceof Error ? reason.message : String(reason) });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [surface, threadRef, loadCodeRef]);
+  return (
+    <CodeRefView
+      {...props}
+      result={loaded?.surface === surface ? (loaded.result ?? null) : null}
+      error={loaded?.surface === surface ? loaded.error : undefined}
+    />
+  );
+}
+
+const statuses = {
+  exact: [msg("Exact"), "success"],
+  moved: [msg("Moved"), "info"],
+  changed: [msg("Needs review"), "warning"],
+  lost: [msg("Stale / Lost"), "error"],
+} as const;
+
+function CodeRefView(
+  props: CodeRefPanelProps & {
+    result: CodeRefResolution | null;
+    error?: string | null | undefined;
+  },
+) {
+  const { result, error } = props;
+  const surface = { ...props.surface, ...result };
+  const gt = useGT();
+  const messages = useMessages();
+  const [compare, setCompare] = useState(false);
+  const lines = result?.contents?.split(/\r\n|\n|\r/);
+  if (lines?.at(-1) === "") lines.pop();
+  const start = surface.startLine ?? 1;
+  const end = surface.endLine ?? start;
+  const invalid =
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    start < 1 ||
+    end < start ||
+    (lines !== undefined && end > lines.length);
+  const truncatedRange = result?.truncated && lines !== undefined && end >= lines.length;
+  const current = lines?.slice(start - 1, end).join("\n");
+  const status =
+    invalid || (!lines && result)
+      ? "lost"
+      : (result?.status ??
+        (lines &&
+        surface.snippet != null &&
+        current !== surface.snippet &&
+        surface.status !== "lost"
+          ? "changed"
+          : (surface.status ?? "exact")));
+  const [label, variant] = statuses[status];
+
+  return (
+    <section className="relative flex h-full min-h-0 flex-1 flex-col text-sm">
+      <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+        <strong className="break-all font-mono text-xs">{surface.path}</strong>
+        <span>
+          L{start}–{end}
+        </span>
+        {surface.rev && (
+          <code>
+            {surface.rev.commit?.slice(0, 8)}
+            {surface.rev.dirtyHash && "+dirty"}
+          </code>
+        )}
+        {surface.sym && <Badge variant="outline">{surface.sym}</Badge>}
+        {((result && !truncatedRange && !error) || surface.status === "lost") && (
+          <Badge variant={variant}>{messages(label)}</Badge>
+        )}
+        {status === "moved" && surface.relocationReason && <span>{surface.relocationReason}</span>}
+        {status === "changed" && surface.snippet != null && (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-expanded={compare}
+            onClick={() => setCompare(!compare)}
+          >{gt`Compare snippets`}</Button>
+        )}
+      </header>
+      {error && (
+        <p role="alert" className="p-3">
+          {error}
+        </p>
+      )}
+      {truncatedRange && (
+        <p
+          role="alert"
+          className="p-3"
+        >{gt`The file preview ends before this range can be verified.`}</p>
+      )}
+      {status === "lost" || error ? (
+        <div className="overflow-auto p-3">
+          {surface.commitUnreachable && <p>{gt`Original commit unreachable`}</p>}
+          {surface.snippet != null && (
+            <>
+              <h3>{gt`Saved snippet`}</h3>
+              <pre>{surface.snippet}</pre>
+            </>
+          )}
+        </div>
+      ) : !result ? (
+        <p role="status" className="p-3">{gt`Loading code reference…`}</p>
+      ) : (
+        !truncatedRange &&
+        lines &&
+        result.contents !== undefined && (
+          <>
+            {compare && status === "changed" && (
+              <div className="max-h-48 overflow-auto border-b p-3">
+                <h3>{gt`Saved snippet`}</h3>
+                <pre>{surface.snippet}</pre>
+                <h3>{gt`Current lines`}</h3>
+                <pre>{current}</pre>
+              </div>
+            )}
+            <CodeRange
+              key={JSON.stringify([surface.id, surface.revealRequestId, start, end])}
+              {...props}
+              surface={surface}
+              start={start}
+              end={end}
+              lines={lines}
+              contents={result.contents}
+            />
+          </>
+        )
+      )}
+    </section>
+  );
+}
+
+const rangeCSS = `
+[data-line], [data-column-number] { opacity: .56; }
+[data-line]:hover, [data-column-number]:hover, [data-reader-range] { opacity: 1; }
+[data-reader-range] { background: color-mix(in srgb, var(--primary, #558bea) 14%, transparent); }
+[data-column-number][data-reader-range] { box-shadow: inset 3px 0 var(--primary, #558bea); }
+`;
+
+function CodeRange({
+  surface,
+  start,
+  end,
+  contents,
+  lines,
+  threadRef,
+  draftTarget,
+  onAskSelection,
+}: CodeRefPanelProps & { start: number; end: number; contents: string; lines: string[] }) {
+  const [selection, setSelection] = useState<SelectedLineRange | null>(null);
+  const { resolvedTheme } = useTheme();
+  const theme = useDiffThemeName(resolvedTheme);
+  const revealed = useRef<HTMLElement | null>(null);
+  return (
+    <>
+      <Virtualizer className="file-preview-virtualizer min-h-0 flex-1 overflow-auto">
+        <File
+          file={{ name: surface.path ?? "", contents }}
+          options={{
+            disableFileHeader: true,
+            enableLineSelection: true,
+            onLineSelectionEnd: setSelection,
+            unsafeCSS: rangeCSS,
+            theme,
+            themeType: resolvedTheme,
+            preferredHighlighter: PREFERRED_HIGHLIGHTER,
+            onPostRender(host, instance, phase) {
+              if (phase === "unmount") {
+                revealed.current = null;
+                return;
+              }
+              for (const row of host.shadowRoot?.querySelectorAll<HTMLElement>(
+                "[data-line], [data-column-number]",
+              ) ?? []) {
+                const n = Number(row.dataset.line ?? row.dataset.columnNumber);
+                row.toggleAttribute("data-reader-range", n >= start && n <= end);
+              }
+              const scroller = host.closest<HTMLElement>(".file-preview-virtualizer");
+              if (!scroller || revealed.current === host || !(instance instanceof VirtualizedFile))
+                return;
+              const estimatedLine = instance.getLinePosition(start);
+              if (!estimatedLine || !scroller.clientHeight) return;
+              host.style.minHeight = `${Math.ceil(instance.height)}px`;
+              const viewportTop = scroller.getBoundingClientRect().top;
+              const top = resolveCenteredFileLineScrollTop({
+                scrollTop: scroller.scrollTop,
+                scrollHeight: scroller.scrollHeight,
+                viewportTop,
+                viewportHeight: scroller.clientHeight,
+                fileTop: scroller.scrollTop + host.getBoundingClientRect().top - viewportTop,
+                estimatedLine,
+              });
+              scroller.scrollTo({
+                top,
+                behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                  ? "instant"
+                  : "smooth",
+              });
+              revealed.current = host;
+            },
+          }}
+          selectedLines={selection}
+        />
+      </Virtualizer>
+      {selection && (
+        <CodeRefSelectionPopover
+          surface={surface}
+          startLine={Math.min(selection.start, selection.end)}
+          endLine={Math.max(selection.start, selection.end)}
+          lines={lines}
+          threadRef={threadRef}
+          target={draftTarget ?? threadRef}
+          onAskSelection={onAskSelection}
+          dismiss={() => setSelection(null)}
+        />
+      )}
+    </>
+  );
+}

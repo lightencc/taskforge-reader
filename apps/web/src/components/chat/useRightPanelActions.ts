@@ -23,6 +23,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { ReaderCodeRefTarget } from "../../reader/readerSurface"; // reader-seam: S3
 import { useDiffPanelStore } from "../../diffPanelStore";
 import { type ThreadPanelPresentation } from "../../rightPanelLayout";
 import {
@@ -207,11 +208,15 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     useRightPanelStore.getState().openFile(activeThreadRef, relativePath, undefined, tabMode);
   };
   const openFileSurfaceStable = useStableCallback(openFileSurface);
-  const keepFileSurface = (relativePath: string) => {
+  // reader-seam: S3
+  const openReaderCodeRef = useStableCallback((target: ReaderCodeRefTarget) => {
+    if (activeThreadRef) useRightPanelStore.getState().openReaderCodeRef(activeThreadRef, target);
+  });
+  const keepSurface = (surfaceId: string) => {
     if (!activeThreadRef) return;
-    useRightPanelStore.getState().keepFile(activeThreadRef, relativePath);
+    useRightPanelStore.getState().keepSurface(activeThreadRef, surfaceId);
   };
-  const keepFileSurfaceStable = useStableCallback(keepFileSurface);
+  const keepSurfaceStable = useStableCallback(keepSurface);
   const closePreviewPanel = () => {
     if (activeThreadRef) {
       const source = panelSurfaceMiniPlayerSource(activeRightPanelSurface);
@@ -390,7 +395,8 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     createBrowserSurface,
     createBrowserSurfaceStable,
     duplicateBrowserSurfaceStable,
-    keepFileSurfaceStable,
+    openReaderCodeRef, // reader-seam: S3
+    keepSurfaceStable,
     moveRightPanelSurfacesStable,
     onOpenToolDiffStable,
     onToggleDiffStable,

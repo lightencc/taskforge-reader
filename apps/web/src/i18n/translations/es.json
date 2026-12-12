@@ -23353,5 +23353,25 @@
     ]
   ],
   "41c31c6ea26aba37": "Organizar",
-  "cdba86ce40c29852": "Transferir"
+  "cdba86ce40c29852": "Transferir",
+  "e969dfa74af38774": "Exacta",
+  "c67a42ee8df723af": "Reubicada",
+  "d6f79f38195c3115": "Requiere revisión",
+  "6f9d5978eeda2c23": "Obsoleta / Perdida",
+  "1413af9fd395b32b": "El espacio de trabajo o la ruta del archivo no están disponibles.",
+  "f0a302238bf17e04": "Comparar fragmentos",
+  "1777243fca0da263": "La vista previa del archivo termina antes de que pueda verificarse este intervalo.",
+  "4d20abb51b6672f7": "No se puede acceder al commit original",
+  "d14553b60f0ed059": "Fragmento guardado",
+  "caceeec314014e86": "Cargando referencia de código…",
+  "d7e07c559eb12e44": "Líneas actuales",
+  "cded7512327b8598": "El editor de mensajes no está disponible.",
+  "0f5371d99eec6e3a": "Líneas seleccionadas",
+  "f8c9d52ca3162ad6": "Preguntar a la IA",
+  "fcb32bfbaf553b60": "No se pudo copiar la referencia.",
+  "813bf01605f3f75d": "Copiar referencia",
+  "f977c0e04878bbcc": "No hay ninguna página relacionada que mostrar.",
+  "b6cf97c5db386443": "No hay ninguna nota que mostrar.",
+  "68dadbe03bcb0c80": "Página relacionada",
+  "4558a3e06c1bb1a1": "Referencia de código"
 }
