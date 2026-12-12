@@ -4,6 +4,9 @@ import { computeSnippetHash, normalizeSnippet } from "@taskforge/reader-relocati
 import {
   EnvironmentId,
   ProjectId,
+  RunId,
+  ReaderTourResult,
+  type RuntimeMode,
   ProviderInstanceId,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -69,7 +72,11 @@ const mcpClient = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 
-function makeReaderMcpLayer(workspaceRoot: string) {
+function makeReaderMcpLayer(
+  workspaceRoot: string,
+  runtimeMode: RuntimeMode = "approval-required",
+  interactionMode: "default" | "plan" = "default",
+) {
   const projectLayer = Layer.succeed(ProjectService.ProjectService, {
     getById: (id: ProjectId) =>
       Effect.succeed(
@@ -91,10 +98,12 @@ function makeReaderMcpLayer(workspaceRoot: string) {
               id: threadId,
               projectId,
               worktreePath: null,
-              activeRunId: "run:reader-mcp-test",
-              providerInstanceId: threadScope.thread?.providerInstanceId,
-              deletedAt: null,
+              runtimeMode,
+              interactionMode,
+              activeRunId: RunId.make("reader-run"),
+              providerInstanceId: ProviderInstanceId.make("codex"),
               archivedAt: null,
+              deletedAt: null,
             } as unknown as OrchestrationV2ThreadShell)
           : null,
       ),
@@ -129,6 +138,77 @@ const callCheckAnchors = (
   );
 
 describe("ReaderToolkit", () => {
+  it.effect(
+    "limits temporary tours to the caller and writes YAML only when editing is allowed",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const input = {
+          title: "Start",
+          goal: "Trace a request",
+          steps: [
+            {
+              title: "Route",
+              summary: "Entry",
+              nodeId: "flow.route",
+              anchors: [{ path: "src/app.ts", startLine: 1, endLine: 2 }],
+              questions: ["Who calls this?"],
+            },
+          ],
+        };
+        for (const [mode, interaction, temporary] of [
+          ["approval-required", "default", true],
+          ["full-access", "plan", true],
+          ["auto-accept-edits", "default", false],
+        ] as const) {
+          const root = yield* fs.makeTempDirectoryScoped();
+          yield* Effect.gen(function* () {
+            const server = yield* McpServer.McpServer;
+            const call = (args: typeof input) =>
+              server
+                .callTool({ name: "reader_start_tour", arguments: args })
+                .pipe(
+                  Effect.provideService(McpInvocationContext.McpInvocationContext, threadScope),
+                  Effect.provideService(McpSchema.McpServerClient, mcpClient),
+                );
+            const step = input.steps[0]!;
+            expect(
+              (yield* call({
+                ...input,
+                steps: [{ ...step, anchors: [{ path: "../x", startLine: 1, endLine: 2 }] }],
+              })).isError,
+            ).toBe(true);
+            const result = yield* call(input);
+            expect(result.isError).not.toBe(true);
+            const { tourId, temporary: actual } = ReaderTourResult.make(
+              result.structuredContent as typeof ReaderTourResult.Type,
+            );
+            expect(actual).toBe(temporary);
+            const paths = yield* ReaderService.ReaderService;
+            expect(yield* paths.listCards(threadId)).toMatchObject([
+              { content: { kind: "tour", tourId } },
+            ]);
+            expect(yield* paths.getTour(threadId, tourId)).toEqual({
+              ...input,
+              schemaVersion: 1,
+              id: tourId,
+              createdBy: "ai",
+            });
+            expect(yield* fs.exists(path.join(root, ".reader"))).toBe(!temporary);
+            if (temporary) {
+              yield* paths.detach(threadId);
+              yield* paths.getTour(threadId, tourId).pipe(Effect.flip);
+            } else {
+              expect(yield* fs.exists(path.join(root, ".reader", "tours", tourId + ".yaml"))).toBe(
+                true,
+              );
+            }
+          }).pipe(Effect.provide(makeReaderMcpLayer(root, mode, interaction)));
+        }
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("returns only consented, unchanged team notes from the calling thread", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

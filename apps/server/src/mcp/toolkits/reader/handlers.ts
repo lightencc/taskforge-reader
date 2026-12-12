@@ -25,6 +25,23 @@ const toFailure = (error: ReaderRpcError) =>
   });
 
 const handlers = {
+  reader_start_tour: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const { thread } = yield* McpInvocationContext.requireThreadScope(
+        scope,
+        "Start a reading tour",
+      );
+      const reader = yield* ReaderService.ReaderService;
+      const tour = yield* reader
+        .saveTour(thread.threadId, input, "ai")
+        .pipe(Effect.mapError(toFailure));
+      yield* reader
+        .showCard(thread.threadId, { kind: "tour", tourId: tour.tourId }, true)
+        .pipe(Effect.mapError(toFailure));
+      return tour;
+    }),
+  ),
   reader_show_card: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;

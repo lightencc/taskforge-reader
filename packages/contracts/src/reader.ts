@@ -3,7 +3,15 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { MessageId, ProjectId, ThreadId } from "./baseSchemas.ts";
+import {
+  ReaderPathEdit,
+  ReaderPathEntry,
+  ReaderTour,
+  ReaderTourInput,
+  ReaderTourResult,
+} from "./readerPaths.ts";
+import { MessageId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+
 import { READER_JOB_METHODS, readerJobRpcs } from "./readerJobs.ts";
 export * from "./readerJobs.ts";
 
@@ -31,6 +39,11 @@ export const READER_WS_METHODS = {
   projectionRisk: "reader.projectionRisk",
   projectionDiff: "reader.projectionDiff",
   narrateProjection: "reader.narrateProjection",
+  getPath: "reader.getPath",
+  editPath: "reader.editPath",
+  nodeThreads: "reader.nodeThreads",
+  getTour: "reader.getTour",
+  saveTour: "reader.saveTour",
   listCards: "reader.listCards",
   saveCard: "reader.saveCard",
   subscribeCards: "reader.subscribeCards",
@@ -300,6 +313,31 @@ export const ReaderRpcGroup = RpcGroup.make(
     success: Schema.Void,
     error: ReaderRpcFailure,
   }),
+  Rpc.make(READER_WS_METHODS.getPath, {
+    payload: { threadId: ThreadId },
+    success: Schema.Array(ReaderPathEntry),
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.editPath, {
+    payload: ReaderPathEdit,
+    success: Schema.Void,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.nodeThreads, {
+    payload: { threadId: ThreadId, nodeId: TrimmedNonEmptyString },
+    success: Schema.Array(ThreadId),
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.getTour, {
+    payload: { threadId: ThreadId, tourId: TrimmedNonEmptyString },
+    success: ReaderTour,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.saveTour, {
+    payload: { threadId: ThreadId, tour: ReaderTourInput },
+    success: ReaderTourResult,
+    error: ReaderRpcFailure,
+  }),
   WsReaderGetCodeRefsRpc,
   WsReaderResolveCodeRefRpc,
   WsReaderCheckAnchorsRpc,
@@ -307,3 +345,4 @@ export const ReaderRpcGroup = RpcGroup.make(
 );
 
 export * from "./readerContent.ts";
+export * from "./readerPaths.ts";
