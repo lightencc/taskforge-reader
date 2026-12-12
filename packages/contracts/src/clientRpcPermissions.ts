@@ -3,6 +3,7 @@ import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./gi
 import {
   AuthAccessWriteScope,
   AuthFilesystemReadScope, // reader-seam: S5
+  AuthFilesystemWriteScope, // reader-seam: S5
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -23,6 +24,7 @@ import { WS_METHODS } from "./rpc.ts";
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [READER_WS_METHODS.narrateProjection]: AuthOrchestrationOperateScope, // reader-seam: S5
   [READER_WS_METHODS.saveCard]: AuthOrchestrationOperateScope, // reader-seam: S5
+  [READER_WS_METHODS.reviewModelNode]: AuthFilesystemWriteScope, // reader-seam: S5
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,

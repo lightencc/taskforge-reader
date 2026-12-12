@@ -31,6 +31,9 @@ export const makeHandlers = Effect.gen(function* () {
       Stream.unwrap(readerService.subscribeCards(threadId)),
     [READER_WS_METHODS.subscribeUiCommands]: ({ threadId }) =>
       Stream.unwrap(readerService.subscribeUiCommands(threadId)),
+    [READER_WS_METHODS.getModel]: (input) => readerService.getModel(input),
+    [READER_WS_METHODS.getModelNode]: (input) => readerService.getModelNode(input),
+    [READER_WS_METHODS.reviewModelNode]: (input) => readerService.reviewModelNode(input),
     [READER_WS_METHODS.getCodeRefs]: (input) => readerService.getCodeRefs(input),
     [READER_WS_METHODS.resolveCodeRef]: (input) => readerService.resolveCodeRef(input),
     [READER_WS_METHODS.checkAnchors]: (input) => readerService.checkAnchors(input),

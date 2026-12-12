@@ -16,6 +16,10 @@ export * from "./readerProjection.ts";
 
 import { ReaderCard, ReaderUiCommand } from "./readerContent.ts";
 
+import * as Model from "./readerModel.ts";
+
+export * from "./readerModel.ts";
+
 export const READER_WS_METHODS = {
   getProjection: "reader.getProjection",
   projectionRisk: "reader.projectionRisk",
@@ -25,6 +29,9 @@ export const READER_WS_METHODS = {
   saveCard: "reader.saveCard",
   subscribeCards: "reader.subscribeCards",
   subscribeUiCommands: "reader.subscribeUiCommands",
+  getModel: "reader.getModel",
+  getModelNode: "reader.getModelNode",
+  reviewModelNode: "reader.reviewModelNode",
   getCodeRefs: "reader.getCodeRefs",
   resolveCodeRef: "reader.resolveCodeRef",
   checkAnchors: "reader.checkAnchors",
@@ -242,6 +249,21 @@ export const ReaderRpcGroup = RpcGroup.make(
     success: ReaderUiCommand,
     error: ReaderRpcFailure,
     stream: true,
+  }),
+  Rpc.make(READER_WS_METHODS.getModel, {
+    payload: Model.ReaderModelInput,
+    success: Model.ReaderModel,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.getModelNode, {
+    payload: Model.ReaderModelNodeInput,
+    success: Model.ReaderModelNode,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.reviewModelNode, {
+    payload: Model.ReaderModelReviewInput,
+    success: Schema.Void,
+    error: ReaderRpcFailure,
   }),
   WsReaderGetCodeRefsRpc,
   WsReaderResolveCodeRefRpc,

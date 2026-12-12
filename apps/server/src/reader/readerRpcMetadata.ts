@@ -1,5 +1,6 @@
 import {
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationReadScope,
   READER_WS_METHODS,
 } from "@t3tools/contracts";
@@ -11,6 +12,9 @@ export const READER_RPC_REQUIRED_SCOPES = {
   [READER_WS_METHODS.listCards]: AuthOrchestrationReadScope,
   [READER_WS_METHODS.subscribeCards]: AuthOrchestrationReadScope,
   [READER_WS_METHODS.subscribeUiCommands]: AuthOrchestrationReadScope,
+  [READER_WS_METHODS.getModel]: AuthFilesystemReadScope,
+  [READER_WS_METHODS.getModelNode]: AuthFilesystemReadScope,
+  [READER_WS_METHODS.reviewModelNode]: AuthFilesystemWriteScope,
   [READER_WS_METHODS.getCodeRefs]: AuthOrchestrationReadScope,
   [READER_WS_METHODS.resolveCodeRef]: AuthOrchestrationReadScope,
   [READER_WS_METHODS.checkAnchors]: AuthOrchestrationReadScope,
@@ -26,6 +30,9 @@ export const READER_RPC_AGGREGATES = {
   [READER_WS_METHODS.listCards]: "reader",
   [READER_WS_METHODS.subscribeCards]: "reader",
   [READER_WS_METHODS.subscribeUiCommands]: "reader",
+  [READER_WS_METHODS.getModel]: "reader",
+  [READER_WS_METHODS.getModelNode]: "reader",
+  [READER_WS_METHODS.reviewModelNode]: "reader",
   [READER_WS_METHODS.getCodeRefs]: "reader",
   [READER_WS_METHODS.resolveCodeRef]: "reader",
   [READER_WS_METHODS.checkAnchors]: "reader",
