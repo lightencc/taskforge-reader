@@ -1,0 +1,157 @@
+import type { ReaderJobSnapshot, ReaderJobKind, ReaderJobStage } from "./types.ts";
+
+const weights = {
+  "wiki-full": {
+    scan: 5,
+    dependencies: 10,
+    hotspots: 10,
+    intent: 15,
+    structure: 15,
+    behavior: 25,
+    anchors: 5,
+    "pending-confirm": 15,
+  },
+  "wiki-incremental": {
+    changes: 1,
+    dependencies: 1,
+    hotspots: 1,
+    anchors: 1,
+    redraft: 1,
+    review: 1,
+  },
+  projection: { projection: 1 },
+} satisfies Record<ReaderJobKind, Record<string, number>>;
+const pending = (id: string): ReaderJobStage => ({
+  id,
+  status: "pending",
+  percent: null,
+  detail: null,
+  error: null,
+});
+export function createReaderJob(
+  input: Pick<ReaderJobSnapshot, "jobId" | "projectId" | "kind" | "startedAt" | "scope">,
+): ReaderJobSnapshot {
+  const stages = Object.keys(weights[input.kind]).map(pending);
+  return {
+    ...input,
+    phase: "queued",
+    currentStage: stages[0]!.id,
+    currentStep: "",
+    stages,
+    sequence: 0,
+    percent: 0,
+    endedAt: null,
+    etaSeconds: null,
+  };
+}
+export type ReaderJobEvent =
+  | { type: "start"; stage: string }
+  | { type: "progress"; stage: string; percent: number | null; detail: string }
+  | { type: "finish"; stage: string; status?: "done" | "warning" | "skipped"; detail?: string }
+  | { type: "fail"; error: string }
+  | { type: "cancel" | "interrupt" | "resume" }
+  | { type: "retry"; mode: "from-failed" | "from-start" };
+export function advanceReaderJob(
+  job: ReaderJobSnapshot,
+  event: ReaderJobEvent,
+  at: string,
+  options: { elapsedSeconds?: number; stageWeights?: Readonly<Record<string, number>> } = {},
+): ReaderJobSnapshot {
+  const stages = [...job.stages];
+  const i = stages.findIndex((s) => s.id === job.currentStage);
+  const current = stages[i]!;
+  let phase = job.phase,
+    stageId = job.currentStage,
+    detail = job.currentStep;
+  const active = phase === "queued" || phase === "running";
+  function requireState(ok: boolean) {
+    if (!ok) throw new TypeError("Invalid job transition: " + event.type);
+  }
+  switch (event.type) {
+    case "start":
+      requireState(active && event.stage === current.id && current.status === "pending");
+      stages[i] = { ...current, status: "running" };
+      phase = "running";
+      break;
+    case "progress":
+      requireState(
+        phase === "running" &&
+          current.status === "running" &&
+          event.stage === current.id &&
+          (event.percent === null ||
+            (Number.isFinite(event.percent) && event.percent >= 0 && event.percent <= 100)),
+      );
+      stages[i] = { ...current, percent: event.percent, detail: event.detail };
+      detail = event.detail;
+      break;
+    case "finish": {
+      requireState(
+        phase === "running" && current.status === "running" && event.stage === current.id,
+      );
+      stages[i] = {
+        ...current,
+        status: event.status ?? "done",
+        percent: 100,
+        detail: event.detail ?? current.detail,
+      };
+      const next = stages[i + 1];
+      detail = "";
+      if (next) stageId = next.id;
+      else phase = "done";
+      break;
+    }
+    case "cancel":
+    case "interrupt":
+      requireState(active);
+      phase = event.type === "cancel" ? "cancelled" : "interrupted";
+      break;
+    case "fail":
+      requireState(phase === "running" && current.status === "running");
+      stages[i] = { ...current, status: "failed", error: event.error };
+      phase = "failed";
+      detail = event.error;
+      break;
+    case "resume":
+    case "retry":
+      requireState(event.type === "resume" ? phase === "interrupted" : phase === "failed");
+      if (event.type === "retry" && event.mode === "from-start") {
+        stages.splice(0, stages.length, ...stages.map((s) => pending(s.id)));
+        stageId = stages[0]!.id;
+      } else stages[i] = pending(current.id);
+      phase = "queued";
+      detail = "";
+      break;
+  }
+  let weighted = 0,
+    total = 0;
+  const defaults: Readonly<Record<string, number>> = weights[job.kind];
+  for (const s of stages) {
+    if (s.id === "pending-confirm") continue;
+    const weight = options.stageWeights?.[s.id] ?? defaults[s.id]!;
+    requireState(Number.isFinite(weight) && weight > 0);
+    weighted += weight * (s.percent ?? 0);
+    total += weight;
+  }
+  const progress = weighted / total;
+  const elapsed = options.elapsedSeconds;
+  const etaSeconds =
+    phase === "running" &&
+    progress > 0 &&
+    progress < 100 &&
+    elapsed !== undefined &&
+    Number.isFinite(elapsed) &&
+    elapsed > 0
+      ? Math.ceil((elapsed * (100 - progress)) / progress)
+      : null;
+  return {
+    ...job,
+    sequence: job.sequence + 1,
+    phase,
+    currentStage: stageId,
+    currentStep: detail,
+    stages,
+    percent: Math.max(job.percent, Math.floor(progress)),
+    etaSeconds,
+    endedAt: phase === "running" || phase === "queued" ? null : at,
+  };
+}
