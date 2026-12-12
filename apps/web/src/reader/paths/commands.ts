@@ -2,7 +2,6 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   runAtomCommand,
-  squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { READER_WS_METHODS, type ReaderAction } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -50,9 +49,8 @@ export async function recordReaderAction(
   { threadRef: { environmentId, threadId } }: ReaderWorkspace,
   action: ReaderAction,
 ): Promise<void> {
-  const result = await runAtomCommand(appAtomRegistry, editPath, {
+  await runAtomCommand(appAtomRegistry, editPath, {
     environmentId,
     input: { threadId, action },
   });
-  if (result._tag === "Failure") throw squashAtomCommandFailure(result);
 }

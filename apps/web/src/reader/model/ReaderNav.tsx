@@ -10,6 +10,7 @@ import {
   type ModelProps,
   type ModelRef,
   nodeRef,
+  reviewQueue,
   statusStyle,
   statusText,
   useModel,
@@ -57,11 +58,11 @@ function NavTree({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ReaderModelRow["status"] | null>(null);
   const needle = query.trim().toLowerCase();
-  const reviewing = model.nodes.filter((n) => n.status === "needs-review").length;
+  const reviewing = reviewQueue(model).length;
   const stale = model.nodes.filter((n) => n.status === "stale").length;
   const confirmed = model.nodes.filter((n) => n.status === "confirmed").length;
   const drafts = model.nodes.filter((n) => n.status === "draft").length;
-  const denominator = confirmed + reviewing + stale;
+  const denominator = confirmed + reviewing - drafts;
   const health = denominator ? Math.round((100 * confirmed) / denominator) + "%" : "–";
   const deviations = model.edges.filter((e) => e.kind === "divergent").length;
   const rows: Row[] = [];

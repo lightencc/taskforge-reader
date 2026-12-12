@@ -2,7 +2,11 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 
-import { EnvironmentAuthorizationError } from "./auth.ts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthFilesystemWriteScope,
+  EnvironmentAuthorizationError,
+} from "./auth.ts";
 import {
   ReaderPathEdit,
   ReaderPathEntry,
@@ -12,7 +16,7 @@ import {
 } from "./readerPaths.ts";
 import { MessageId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-import { READER_JOB_METHODS, readerJobRpcs } from "./readerJobs.ts";
+import { READER_JOB_METHODS, READER_JOB_SCOPES, readerJobRpcs } from "./readerJobs.ts";
 export * from "./readerJobs.ts";
 
 import {
@@ -346,3 +350,13 @@ export const ReaderRpcGroup = RpcGroup.make(
 
 export * from "./readerContent.ts";
 export * from "./readerPaths.ts";
+
+export const READER_WRITE_SCOPES = {
+  [READER_WS_METHODS.narrateProjection]: AuthOrchestrationOperateScope,
+  [READER_WS_METHODS.saveCard]: AuthOrchestrationOperateScope,
+  [READER_WS_METHODS.reviewModelNode]: AuthFilesystemWriteScope,
+  [READER_WS_METHODS.editPath]: AuthOrchestrationOperateScope,
+  [READER_WS_METHODS.saveTour]: AuthFilesystemWriteScope,
+  ...READER_JOB_SCOPES,
+  ...Notes.READER_NOTE_WRITE_SCOPES,
+} as const;

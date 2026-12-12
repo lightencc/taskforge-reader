@@ -1,3 +1,10 @@
+import { useModel, findNode } from "../model/model";
+import { useNotes } from "../notes/notes";
+import { noteSource } from "../notes/noteContext";
+import { ReaderSelectionHost } from "../notes";
+import { openNoteTab } from "../openNoteTab";
+import { recordReaderAction } from "../paths";
+import { openReaderContent } from "./readerCards";
 import type { LegendListRef } from "@legendapp/list/react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ReaderContentRef } from "@t3tools/contracts";
@@ -34,10 +41,18 @@ interface ChatProps {
 }
 
 export function ReaderCenter({ reader, ...chat }: ChatProps & { reader: ReaderChat | null }) {
-  if (!reader) return null;
+  const background = use(BackgroundThreadContext);
+  if (!reader || background) return null;
   const threadKey = scopedThreadKey(reader.workspace.threadRef);
   return (
-    <ReadingPane key={threadKey} threadKey={threadKey} workspace={reader.workspace} {...chat} />
+    <>
+      <ReaderSelectionHost
+        workspace={reader.workspace}
+        open={(content) => openReaderContent(reader.workspace, content)}
+        openNoteTab={(id, title) => openNoteTab(reader.workspace.threadRef, id, title)}
+      />
+      <ReadingPane key={threadKey} threadKey={threadKey} workspace={reader.workspace} {...chat} />
+    </>
   );
 }
 
@@ -160,6 +175,12 @@ function ReadingPane({
     });
   };
   const ask = () => {
+    if (
+      typeof workspace.draftTarget !== "string" &&
+      (content.kind === "wiki-page" || content.kind === "diagram") &&
+      content.nodeId
+    )
+      void recordReaderAction(workspace, { kind: "ask", nodeId: content.nodeId });
     const selection = view.getSelection();
     const excerpt =
       selection?.rangeCount &&
@@ -225,7 +246,12 @@ function ReadingPane({
         className="min-h-0 flex-1 overflow-auto overscroll-contain"
       >
         <div>
-          <ReaderContentView workspace={workspace} content={content} open={open} />
+          <ReaderContentView
+            workspace={workspace}
+            content={content}
+            open={open}
+            onBackground={() => setReading(null)}
+          />
         </div>
       </div>
     </section>
@@ -240,16 +266,31 @@ function Breadcrumb({
   workspace: ReaderWorkspace;
 }) {
   const gt = useGT();
-  const { typeLabel, title } = useReaderLabel(content);
+  const { typeLabel, title: fallback } = useReaderLabel(content);
+  const { data } = useModel(workspace);
+  const { notes } = useNotes(workspace);
+  const note =
+    content.kind === "notes" && content.noteId
+      ? notes.find((n) => n.id === content.noteId)
+      : undefined;
+  const title = note
+    ? noteSource(note.anchor)
+    : (content.kind === "wiki-page" || content.kind === "diagram") && data
+      ? (findNode(data, content.nodeId)?.title ?? fallback)
+      : content.kind === "job"
+        ? gt`Wiki generation`
+        : fallback;
   const openPanel = () =>
-    useRightPanelStore.getState().openReaderSurface(workspace.threadRef, {
-      kind: "reader",
-      subkind: "page",
-      id: `reader:page:${JSON.stringify(content)}`,
-      content,
-      title,
-      tabMode: "preview",
-    });
+    note
+      ? openNoteTab(workspace.threadRef, note.id, title)
+      : useRightPanelStore.getState().openReaderSurface(workspace.threadRef, {
+          kind: "reader",
+          subkind: "page",
+          id: `reader:page:${JSON.stringify(content)}`,
+          content,
+          title,
+          tabMode: "preview",
+        });
   return (
     <>
       <div className="mx-1 flex min-w-0 flex-1 items-center gap-1 text-sm">
@@ -259,7 +300,7 @@ function Breadcrumb({
             <ChevronRightIcon className="size-3.5" />
           </span>
         ) : null}
-        <span className="truncate font-medium" title={title}>
+        <span role="heading" aria-level={2} className="truncate font-medium">
           {title}
         </span>
       </div>

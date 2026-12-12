@@ -1,4 +1,4 @@
-import { BookOpen, CodeXml, NotebookPen, FileDiff } from "lucide-react";
+import { BookOpen, CodeXml, NotebookPen, FileDiff, Pin } from "lucide-react";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import type { ReaderSurface } from "./readerSurface";
@@ -24,7 +24,14 @@ export function readerPanelMeta(surface: ReaderSurface) {
       : `:${startLine}${endLine !== undefined && endLine !== startLine ? `-${endLine}` : ""}`;
   return {
     title: surface.title ?? (path ? `${path.split(/[\\/]/).at(-1)}${range}` : label),
-    Icon: subkind === "page" ? BookOpen : subkind === "note" ? NotebookPen : CodeXml,
+    Icon:
+      surface.tabMode === "kept"
+        ? Pin
+        : subkind === "page"
+          ? BookOpen
+          : subkind === "note"
+            ? NotebookPen
+            : CodeXml,
     tooltip: path ? `${label} · ${path}${range}` : (surface.title ?? label),
   };
 }

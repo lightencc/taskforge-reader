@@ -1,3 +1,4 @@
+import { ProjectionRiskBadge } from "../ProjectionView";
 import type { PullRequestInvolvement, PullRequestListCursors } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ArrowDownWideNarrowIcon, CircleDashedIcon, RefreshCwIcon } from "lucide-react";
@@ -194,7 +195,10 @@ function PullRequestPage({
                 {entry.reviewDecision && (
                   <PullRequestReviewDecisionGlyph decision={entry.reviewDecision} />
                 )}
-                <span className="shrink-0 text-muted-foreground">{gt`Risk pending`}</span>
+                <ProjectionRiskBadge
+                  environmentId={environmentId}
+                  reference={{ projectId, repository: entry.repository, number: entry.number }}
+                />
               </>
             )}
             <SharedTooltipTrigger label={status.label} render={<span className="shrink-0" />}>

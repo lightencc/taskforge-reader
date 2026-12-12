@@ -1,9 +1,10 @@
+import { useModel } from "../model/model";
 import { useAtomValue } from "@effect/atom-react";
 import type { ReaderJobSnapshot, ReaderRetryJobInput } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { msg, useGT, useMessages } from "gt-react";
 import { BookOpenIcon, CheckIcon, RefreshCwIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { useNowSecond } from "~/hooks/useNowSecond";
 import { cn } from "~/lib/utils";
@@ -143,6 +144,12 @@ function Unavailable({ error }: { error: string | null }) {
 export function JobProgressBadge({ workspace, open }: JobProps) {
   const gt = useGT();
   const { environmentId, input, job, error, ready } = useJob(workspace);
+  const { refresh } = useModel(workspace);
+  const doneId = job?.phase === "done" ? job.jobId : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Completed background jobs replace the server's cached Wiki drafts.
+  useEffect(() => {
+    if (doneId) refresh();
+  }, [doneId, refresh]);
   const permitted = useAtomValue(startJob.permissionAtom(environmentId));
   const start = useAtomCommand(startJob);
   const [pending, setPending] = useState(false);
@@ -219,7 +226,12 @@ function LiveDuration({ startedAt }: { startedAt: string }) {
   return formatDuration(useNowSecond() - Date.parse(startedAt), m);
 }
 
-export function JobProgressView({ workspace, jobId, open }: CardProps) {
+export function JobProgressView({
+  workspace,
+  jobId,
+  open,
+  onBackground,
+}: CardProps & { onBackground?: (() => void) | undefined }) {
   const m = useMessages();
   const gt = useGT();
   const { job, historical, environmentId, input, error } = useJob(workspace, jobId);
@@ -315,7 +327,7 @@ export function JobProgressView({ workspace, jobId, open }: CardProps) {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setBackground(collapsed ? null : jobId)}
+            onClick={onBackground ?? (() => setBackground(collapsed ? null : jobId))}
           >
             {collapsed ? gt`Show details` : gt`Run in background`}
           </Button>

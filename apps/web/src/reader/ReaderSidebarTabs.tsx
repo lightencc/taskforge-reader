@@ -26,7 +26,7 @@ export function ReaderSidebarTabs({
   const [tab, setTab] = useState<"read" | "git">("read");
   const [maximized, setMaximized] = useState(false);
   const Pane = tab === "read" ? Read : Git;
-  const label = gt`Repository reading`;
+  const label = gt`Read`;
   const header = (
     <div className="flex shrink-0 items-center justify-between gap-1 px-2 py-1">
       <ToggleGroup

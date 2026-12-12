@@ -1,10 +1,11 @@
+import { useReaderWorkspace } from "./useReaderWorkspace";
+import { ReaderContentView, openReaderContent } from "./cards";
 import { useGT } from "gt-react";
 import { CodeRefPanel, resolveReaderCodeRef, type CodeRefPanelProps } from "./CodeRefPanel";
 import { ProjectionDiff } from "./projection/ProjectionDiff";
 import { readerPanelMeta } from "./readerPanelMeta";
 
 export default function ReaderPanelRouter(props: CodeRefPanelProps) {
-  const gt = useGT();
   if (props.surface.subkind === "projection-diff" && props.surface.projectionDiff) {
     return (
       <ProjectionDiff key={props.surface.id} {...props} input={props.surface.projectionDiff} />
@@ -13,6 +14,22 @@ export default function ReaderPanelRouter(props: CodeRefPanelProps) {
   if (props.surface.subkind === "coderef") {
     return <CodeRefPanel {...props} loadCodeRef={props.loadCodeRef ?? resolveReaderCodeRef} />;
   }
+  return <RelatedContent {...props} />;
+}
+
+function RelatedContent(props: CodeRefPanelProps) {
+  const gt = useGT();
+  const workspace = useReaderWorkspace(props.threadRef, props.draftTarget ?? props.threadRef);
+  if (workspace && props.surface.content)
+    return (
+      <div className="h-full overflow-auto">
+        <ReaderContentView
+          workspace={workspace}
+          content={props.surface.content}
+          open={(content) => openReaderContent(workspace, content)}
+        />
+      </div>
+    );
   const { title, Icon } = readerPanelMeta(props.surface);
   return (
     <section className="grid gap-2 p-4 text-sm">

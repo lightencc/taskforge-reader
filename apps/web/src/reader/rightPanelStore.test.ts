@@ -31,7 +31,13 @@ describe("Reader tabs", () => {
     const other = panel().surfaces[1]!;
     store.moveSurfaces(refA, [other.id], kept.id);
     expect(panel().surfaces.map((s) => s.id)).toEqual([other.id, kept.id]);
+    store.openReaderCodeRef(refA, { ...target, startLine: 3 });
     store.closeSurfacesToRight(refA, other.id);
+    expect(panel().surfaces).toEqual([other, kept]);
+    store.openReaderCodeRef(refA, { ...target, startLine: 3 });
+    store.closeAllSurfaces(refA);
+    expect(panel().surfaces).toEqual([other, kept]);
+    store.closeSurface(refA, kept.id);
     const closed = useClosedViewStore.getState().entries[0]!;
     expect(closed).toMatchObject({ kind: "panel-tab", surface: kept });
     expect(
