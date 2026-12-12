@@ -112,9 +112,17 @@ export function initReader(options: ReaderOptions) {
 }
 export function loadModel(dir: string) {
   const config = parseReaderYaml(readText(dir, "reader.yaml")) as ReaderConfig;
-  const architecture = parseReaderYaml(
-    readText(dir, "structure/architecture.yaml"),
-  ) as ArchitectureModel;
+  const rawArchitecture = parseReaderYaml(readText(dir, "structure/architecture.yaml")) as
+    | ArchitectureModel
+    | { body?: ArchitectureModel };
+  const architecture: ArchitectureModel =
+    rawArchitecture &&
+    typeof rawArchitecture === "object" &&
+    "body" in rawArchitecture &&
+    !("modules" in rawArchitecture) &&
+    rawArchitecture.body
+      ? rawArchitecture.body
+      : (rawArchitecture as ArchitectureModel);
   const intent = readText(dir, "intent/intent.md");
   const groups = new Map<string, ReaderNode[]>();
   for (const folder of ["behavior/flows", "pages", "drafts"]) {
