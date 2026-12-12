@@ -1,0 +1,114 @@
+export { computeSnippetHash } from "./sha256.ts";
+
+export function language(path = "") {
+  return (
+    path
+      .split(/[./\\]/)
+      .at(-1)
+      ?.toLowerCase() ?? ""
+  );
+}
+
+const slashLanguages = new Set(
+  "js jsx ts tsx mjs cjs mts cts javascript typescript c h cc cpp c++ hpp java go rs rust".split(
+    " ",
+  ),
+);
+const hashLanguages = new Set(
+  "py python ps1 psm1 powershell yaml yml sh bash zsh shell".split(" "),
+);
+
+/** Keep physical lines for ranges, including those occupied by multiline comments. */
+export function scanSource(
+  text: string,
+  path: string,
+  maskStrings = false,
+  literalBoundaries?: { openAtStart: boolean; openAtEnd: boolean }[],
+) {
+  const lang = language(path);
+  const slash = slashLanguages.has(lang);
+  const hash = hashLanguages.has(lang);
+  const powershell = ["ps1", "psm1", "powershell"].includes(lang);
+  const python = ["python", "py"].includes(lang);
+  let quote = "";
+  let blockEnd = "";
+  return text.split(/\r\n?|\n/).map((line) => {
+    const openAtStart = Boolean(quote);
+    let result = "";
+    for (let i = 0; i < line.length;) {
+      const ch = line[i]!;
+      if (blockEnd) {
+        const end = line.indexOf(blockEnd, i);
+        if (end === -1) break;
+        i = end + blockEnd.length;
+        blockEnd = "";
+      } else if (quote) {
+        let width = 1;
+        if (line.startsWith(quote, i)) {
+          width = quote.length;
+          quote = "";
+        } else if (ch === (powershell ? "\u0060" : "\\")) {
+          width = 2;
+        }
+        result += maskStrings ? " ".repeat(width) : line.slice(i, i + width);
+        i += width;
+      } else if ((slash && line.startsWith("/*", i)) || (powershell && line.startsWith("<#", i))) {
+        blockEnd = slash ? "*/" : "#>";
+        if (!result.endsWith(" ")) result += " ";
+        i += 2;
+      } else if ((slash && line.startsWith("//", i)) || (hash && ch === "#")) {
+        break;
+      } else if (ch === "'" || ch === '"' || (slash && ch === "\u0060")) {
+        quote = python && line.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch;
+        result += maskStrings ? "_".repeat(quote.length) : quote;
+        i += quote.length;
+      } else if (!maskStrings && /\s/.test(ch)) {
+        if (!result.endsWith(" ")) result += " ";
+        while (++i < line.length && /\s/.test(line[i]!)) {
+          /* consume run */
+        }
+      } else {
+        result += ch;
+        i++;
+      }
+    }
+    literalBoundaries?.push({ openAtStart, openAtEnd: Boolean(quote) });
+    return maskStrings ? result : result.trim();
+  });
+}
+
+export function normalizeSnippet(text: string, languageOrPath = ""): string {
+  return scanSource(text, languageOrPath).filter(Boolean).join(" ");
+}
+
+export function extractSnippetFromContent(
+  content: string,
+  startLine: number,
+  endLine: number,
+  maxChars = 4000,
+) {
+  const lines = content.split(/\r\n?|\n/);
+  if (
+    !content ||
+    !Number.isSafeInteger(startLine) ||
+    !Number.isSafeInteger(endLine) ||
+    startLine < 1 ||
+    endLine < startLine ||
+    endLine > lines.length
+  )
+    return null;
+  return {
+    snippet: lines
+      .slice(startLine - 1, endLine)
+      .join("\n")
+      .slice(0, maxChars),
+    contextBefore: lines
+      .slice(Math.max(0, startLine - 3), startLine - 1)
+      .join("\n")
+      .slice(-4000),
+    contextAfter: lines
+      .slice(endLine, endLine + 2)
+      .join("\n")
+      .slice(0, 4000),
+  };
+}
