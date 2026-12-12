@@ -78,7 +78,7 @@ const make = Effect.gen(function* () {
       switch (event.type) {
         case "thread.deleted":
         case "thread.archived": {
-          yield* readerDb.deleteThreadCodeRefs(event.threadId);
+          yield* readerDb.deleteThreadData(event.threadId, event.type);
           yield* readerService.publishThreadUpdate(event.threadId);
           return;
         }

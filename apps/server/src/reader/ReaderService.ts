@@ -29,6 +29,7 @@ import {
 } from "@t3tools/contracts";
 import { isAbsolutePath, workspaceRelativeFilePath } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -42,6 +43,7 @@ import * as Stream from "effect/Stream";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ReaderEvents from "./ReaderEvents.ts";
 import * as ReaderDatabase from "./ReaderDatabase.ts";
 import {
   findRenamedPaths,
@@ -107,7 +109,7 @@ function inferLanguage(filePath: string): string | null {
 
 export class ReaderService extends Context.Service<
   ReaderService,
-  {
+  Effect.Success<ReturnType<typeof ReaderEvents.make>> & {
     readonly getCodeRefs: (
       input: ReaderGetCodeRefsInput,
     ) => Effect.Effect<ReaderGetCodeRefsResult, ReaderRpcError>;
@@ -152,7 +154,7 @@ const make = Effect.gen(function* () {
     const shell = yield* threadManagement
       .getThreadShell(threadId)
       .pipe(Effect.orElseSucceed(() => null));
-    if (shell === null) return undefined;
+    if (shell === null || shell.deletedAt != null) return undefined;
     if (shell.worktreePath) return shell.worktreePath;
     const project = yield* projectService
       .getById(shell.projectId)
@@ -770,7 +772,9 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const events = yield* ReaderEvents.make(resolveThreadWorkspaceRoot, resolveCodeRef);
   return ReaderService.of({
+    ...events,
     getCodeRefs,
     resolveCodeRef,
     checkAnchors,
@@ -779,4 +783,6 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(ReaderService, make);
+export const layer = Layer.effect(ReaderService, make).pipe(
+  Layer.provide(SecureRandom.layerWebCrypto),
+);

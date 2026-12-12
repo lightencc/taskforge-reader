@@ -22,6 +22,7 @@ import { WS_METHODS } from "./rpc.ts";
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [READER_WS_METHODS.narrateProjection]: AuthOrchestrationOperateScope, // reader-seam: S5
+  [READER_WS_METHODS.saveCard]: AuthOrchestrationOperateScope, // reader-seam: S5
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,

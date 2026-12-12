@@ -25,6 +25,27 @@ const toFailure = (error: ReaderRpcError) =>
   });
 
 const handlers = {
+  reader_show_card: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const { thread } = yield* McpInvocationContext.requireThreadScope(scope, "reader_show_card");
+      const events = yield* ReaderService.ReaderService;
+      return yield* events
+        .showCard(thread.threadId, input.content, input.expand === true)
+        .pipe(Effect.mapError(toFailure));
+    }),
+  ),
+  reader_open_location: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const { thread } = yield* McpInvocationContext.requireThreadScope(
+        scope,
+        "reader_open_location",
+      );
+      const events = yield* ReaderService.ReaderService;
+      return yield* events.openLocation(thread.threadId, input).pipe(Effect.mapError(toFailure));
+    }),
+  ),
   reader_check_anchors: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;

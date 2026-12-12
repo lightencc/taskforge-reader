@@ -28,3 +28,23 @@ export const ReaderContentRef = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("path") }),
 ]);
 export type ReaderContentRef = typeof ReaderContentRef.Type;
+
+export const ReaderCard = Schema.Struct({
+  cardId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  content: ReaderContentRef,
+  afterMessageId: Schema.optionalKey(TrimmedNonEmptyString),
+  createdAt: Schema.String,
+});
+export type ReaderCard = typeof ReaderCard.Type;
+
+export const ReaderOpenLocation = Schema.Struct({
+  path: TrimmedNonEmptyString,
+  startLine: PositiveInt,
+  endLine: Schema.optionalKey(PositiveInt),
+});
+export type ReaderOpenLocation = typeof ReaderOpenLocation.Type;
+export const ReaderUiCommand = Schema.Struct({
+  ...ReaderOpenLocation.fields,
+  requestId: Schema.String,
+});
+export type ReaderUiCommand = typeof ReaderUiCommand.Type;

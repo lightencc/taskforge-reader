@@ -25,6 +25,12 @@ export const makeHandlers = Effect.gen(function* () {
     [READER_WS_METHODS.projectionRisk]: projections.risk,
     [READER_WS_METHODS.projectionDiff]: projections.diff,
     [READER_WS_METHODS.narrateProjection]: projections.narrate,
+    [READER_WS_METHODS.listCards]: ({ threadId }) => readerService.listCards(threadId),
+    [READER_WS_METHODS.saveCard]: ({ threadId, card }) => readerService.saveCard(threadId, card),
+    [READER_WS_METHODS.subscribeCards]: ({ threadId }) =>
+      Stream.unwrap(readerService.subscribeCards(threadId)),
+    [READER_WS_METHODS.subscribeUiCommands]: ({ threadId }) =>
+      Stream.unwrap(readerService.subscribeUiCommands(threadId)),
     [READER_WS_METHODS.getCodeRefs]: (input) => readerService.getCodeRefs(input),
     [READER_WS_METHODS.resolveCodeRef]: (input) => readerService.resolveCodeRef(input),
     [READER_WS_METHODS.checkAnchors]: (input) => readerService.checkAnchors(input),
