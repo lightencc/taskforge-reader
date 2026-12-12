@@ -281,9 +281,11 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
       const draft = detail.status === "draft";
       const needsReview = detail.status === "needs-review" || detail.status === "stale";
       const editing = action === "edit";
+      const amending = action === "amend";
       const rejecting = action === "reject";
       const disputing = action === "dispute";
       if (!(
+        (amending && (draft || needsReview || detail.status === "confirmed")) ||
         (draft && (action === "confirm" || rejecting || editing)) ||
         (needsReview && (action === "refresh" || editing || disputing)) ||
         (detail.status === "confirmed" && disputing)
@@ -312,7 +314,13 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
       const next: ReaderNode = {
         ...node,
         body: structuredClone(node.body),
-        status: disputing ? "disputed" : confirming ? "confirmed" : "draft",
+        status: amending
+          ? node.status
+          : disputing
+            ? "disputed"
+            : confirming
+              ? "confirmed"
+              : "draft",
         ...(editing
           ? {
               summary: input.summary!.trim(),
@@ -320,6 +328,57 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
             }
           : {}),
       };
+      if (amending) {
+        const selected = input.evidence;
+        if (!selected) {
+          if (!input.summary?.trim()) return yield* modelError("Enter a valid claim.");
+          next.summary = input.summary.trim();
+        } else {
+          if (
+            !head ||
+            selected.kind !== "code" ||
+            !validateRepoRelativePath(selected.path).ok ||
+            selected.diff ||
+            input.summary !== undefined
+          )
+            return yield* stale();
+          const { path, range, snippet } = selected;
+          const content = yield* files.read(root, path);
+          if (!content || range[1] < range[0] || snippet !== extractLines(content, ...range))
+            return yield* stale();
+          const dirty = yield* runGit(runner, root, [
+            "--literal-pathspecs",
+            "status",
+            "--porcelain",
+            "--",
+            path,
+          ]);
+          if (!dirty.ok) return yield* stale();
+          const anchor: Anchor = {
+            type: "code",
+            path,
+            range,
+            snippet: snippet.slice(0, 4096),
+            rev: {
+              commit: head,
+              dirtyHash: dirty.stdout ? computeSnippetHash(content).slice(7) : null,
+            },
+            snippetHash: hashNormalizedSnippet(snippet, path.split(".").at(-1)),
+          };
+          if (
+            node.anchors.some(
+              (a) =>
+                a.type === "code" &&
+                a.path === path &&
+                a.range[0] === range[0] &&
+                a.range[1] === range[1] &&
+                a.snippetHash === anchor.snippetHash,
+            )
+          )
+            return yield* modelError("This evidence is already attached.");
+          next.anchors = [...node.anchors, anchor];
+        }
+      }
       if (confirming && head) {
         const refreshed: Anchor[] = [];
         for (const e of detail.evidence) {
@@ -371,7 +430,7 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
         author,
         createdAt,
         action,
-        editCount: Number(editing),
+        editCount: Number(editing || amending),
         patch: [rejecting ? { op: "remove", path: "" } : { op: "replace", path: "", value: next }],
       };
       const auditLine = yield* encode(audit);

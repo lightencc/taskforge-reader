@@ -72,7 +72,7 @@ it("keeps the thread mounted and hands a fullscreen Git selection back to the ce
   await screen.getByRole("button", { name: "Maximize panel" }).click();
   await page.getByRole("dialog").getByText("Checkout changes").click();
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-  await screen.getByText("Read", { exact: true }).click();
+  await screen.getByText("Repository reading", { exact: true }).click();
   expect(screen.getByRole("textbox").element()).toBe(draft);
   await screen.getByRole("button", { name: /Order flow/ }).click();
   await expect.element(screen.getByRole("status")).toHaveTextContent("42");

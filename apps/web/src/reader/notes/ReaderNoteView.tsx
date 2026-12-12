@@ -17,6 +17,7 @@ import {
 import { Textarea } from "~/components/ui/textarea";
 import { assistantCitationNavigation } from "~/lib/assistantCitationNavigation";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { NodeAmendment } from "./NodeAmendment";
 import { useNoteHost } from "./bridge";
 import { noteQuote, noteSource } from "./noteContext";
 import { ask, type NoteProps, useNotes } from "./notes";
@@ -135,6 +136,7 @@ export function NoteDetail(props: NoteProps & { note: ReaderNoteEntry; close?: (
   const { canEdit, shareNote, deleteNote } = useNotes(workspace);
   const editable = canEdit && note.editable;
   const [editing, setEditing] = useState(false);
+  const [proposing, setProposing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const action = useAction();
   const source = noteSource(anchor);
@@ -198,7 +200,16 @@ export function NoteDetail(props: NoteProps & { note: ReaderNoteEntry; close?: (
       <blockquote className="max-h-44 overflow-auto border-s-2 border-warning/60 ps-3 text-xs whitespace-pre-wrap text-muted-foreground">
         {noteQuote(anchor)}
       </blockquote>
-      {editing ? (
+      {proposing ? (
+        <NodeAmendment
+          workspace={workspace}
+          open={open}
+          nodeId={anchor.kind === "page" && anchor.messageThread ? undefined : anchor.nodeId}
+          summary={note.body}
+          close={() => setProposing(false)}
+          onSaved={close}
+        />
+      ) : editing ? (
         <NoteEditor
           workspace={workspace}
           note={note}
@@ -217,6 +228,13 @@ export function NoteDetail(props: NoteProps & { note: ReaderNoteEntry; close?: (
                 close?.();
               }}
             >{gt`Ask AI`}</Button>
+            {canEdit && (
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => setProposing(true)}
+              >{gt`Propose as page summary`}</Button>
+            )}
             {editable && (
               <Button
                 size="xs"

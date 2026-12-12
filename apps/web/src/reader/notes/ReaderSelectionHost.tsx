@@ -10,6 +10,7 @@ import { noteQuote, noteSource } from "./noteContext";
 import { ask, type NoteProps, useNotes } from "./notes";
 import { capturePage, locatePage, pageIdentity, sourceSelector } from "./pageAnchor";
 import { NoteDetail, NoteEditor } from "./ReaderNoteView";
+import { NodeAmendment } from "./NodeAmendment";
 import "./notes.css";
 
 interface Overlay {
@@ -17,7 +18,11 @@ interface Overlay {
   top: number;
   content:
     | { mode: "view"; id: string }
-    | { mode: "actions" | "add" | "right"; selection: ReaderNoteSelection; id?: string };
+    | {
+        mode: "actions" | "add" | "right" | "evidence";
+        selection: ReaderNoteSelection;
+        id?: string;
+      };
 }
 
 interface Mark {
@@ -312,6 +317,14 @@ function SelectionLayer(props: NoteProps) {
                 <p className="text-xs">{gt`Select between 1 and 8,000 characters.`}</p>
                 <Button size="xs" onClick={close}>{gt`Close`}</Button>
               </>
+            ) : content.mode === "evidence" ? (
+              <NodeAmendment
+                workspace={workspace}
+                open={props.open}
+                nodeId={content.selection.nodeId}
+                evidence={content.selection}
+                close={close}
+              />
             ) : content.mode === "actions" ? (
               <div className="flex flex-wrap gap-1">
                 {canEdit && (
