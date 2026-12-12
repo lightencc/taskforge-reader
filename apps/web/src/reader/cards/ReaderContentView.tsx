@@ -42,7 +42,7 @@ export function useReaderLabel(content: ReaderContentRef) {
     case "notes":
       return { typeLabel: gt`Notes`, title: content.noteId ?? gt`All notes` };
     case "tour":
-      return { typeLabel: gt`Guided tour`, title: content.tourId };
+      return { typeLabel: gt`Guided tour`, title: gt`Guided tour` };
     case "path":
       return { typeLabel: gt`History`, title: gt`Reading path` };
   }

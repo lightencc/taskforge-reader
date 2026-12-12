@@ -1,0 +1,14 @@
+{
+  "clearedCacheEntries": 8,
+  "restoredNode": "node-0002",
+  "restored": [
+    {
+      "open": false,
+      "order": [
+        ["note", null, null, "kept"],
+        ["coderef", "src/queue.ts", 8, "kept"],
+        ["coderef", "src/queue.ts", 3, "preview"]
+      ]
+    }
+  ]
+}

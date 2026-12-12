@@ -1,3 +1,5 @@
+import { useEnvironmentQuery } from "~/state/query";
+import { readingPath, readingTour } from "../paths/commands";
 import { ProjectionPreview } from "../ProjectionView";
 import { useReaderModelSummary, type ModelRef } from "../model";
 import { useNotes } from "../notes/notes";
@@ -18,6 +20,8 @@ function ReaderCardPreview({ workspace, content, open }: ReaderContentProps) {
     return <ModelCard workspace={workspace} open={open} content={content} />;
   if (content.kind === "notes")
     return <NoteCard workspace={workspace} open={open} content={content} />;
+  if (content.kind === "tour" || content.kind === "path")
+    return <PathCard workspace={workspace} content={content} open={open} />;
   return (
     <ContentCard
       {...label}
@@ -26,20 +30,50 @@ function ReaderCardPreview({ workspace, content, open }: ReaderContentProps) {
       summary={
         content.kind === "pr-report"
           ? gt`Compare ${{ base: content.base }} with ${{ head: content.head }}.`
-          : content.kind === "job"
-            ? workspace.workspaceRoot.split(/[\\/]/).at(-1) || workspace.workspaceRoot
-            : content.kind === "path"
-              ? gt`Reading path`
-              : gt`Guided tour`
+          : workspace.workspaceRoot.split(/[\\/]/).at(-1) || workspace.workspaceRoot
       }
       preview={
         content.kind === "job" ? (
           <JobProgressPreview workspace={workspace} jobId={content.jobId} open={open} />
-        ) : content.kind === "pr-report" ? (
-          <ProjectionPreview workspace={workspace} content={content} />
         ) : (
-          workspace.workspaceRoot
+          <ProjectionPreview workspace={workspace} content={content} />
         )
+      }
+    />
+  );
+}
+
+function PathCard({
+  workspace,
+  content,
+  open,
+}: ReaderContentProps & {
+  content: Extract<ReaderContentProps["content"], { kind: "tour" | "path" }>;
+}) {
+  const gt = useGT();
+  const label = useReaderLabel(content);
+  const { environmentId, threadId } = workspace.threadRef;
+  const tour = useEnvironmentQuery(
+    content.kind === "tour"
+      ? readingTour({ environmentId, input: { threadId, tourId: content.tourId } })
+      : null,
+  );
+  const path = useEnvironmentQuery(
+    content.kind === "path" ? readingPath({ environmentId, input: { threadId } }) : null,
+  );
+  const labels = { add: gt`Added to path`, ask: gt`Follow-up question`, note: gt`Notes` };
+  const steps =
+    tour.data?.steps.map((step) => step.title) ??
+    path.data?.map((entry) => [entry.nodeId, labels[entry.kind]].filter(Boolean).join(" · "));
+  return (
+    <ContentCard
+      {...label}
+      title={tour.data?.title ?? label.title}
+      content={content}
+      open={open}
+      summary={tour.data?.goal ?? workspace.workspaceRoot.split(/[\\/]/).at(-1) ?? label.typeLabel}
+      preview={
+        steps?.length ? steps.slice(0, 3).join(" → ") : (tour.error ?? path.error ?? label.title)
       }
     />
   );

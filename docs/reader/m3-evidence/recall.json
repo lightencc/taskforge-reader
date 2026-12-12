@@ -1,0 +1,62 @@
+[
+  {
+    "page": "node-0008",
+    "note": "入队之前要检查租约（枫叶）",
+    "reply": "入队之前要检查租约（枫叶） node-0008",
+    "pass": true
+  },
+  {
+    "page": "node-0009",
+    "note": "超时后记录尝试次数（松针）",
+    "reply": "超时后记录尝试次数（松针）\nnode-0009",
+    "pass": true
+  },
+  {
+    "page": "node-0010",
+    "note": "失败不应覆盖旧结果（青鸟）",
+    "reply": "失败不应覆盖旧结果（青鸟） node-0010",
+    "pass": true
+  },
+  {
+    "page": "node-0011",
+    "note": "阈值应由调度器确认（白鹭）",
+    "reply": "阈值应由调度器确认（白鹭） node-0011",
+    "pass": true
+  },
+  {
+    "page": "node-0012",
+    "note": "取消时释放任务槽（银杏）",
+    "reply": "取消时释放任务槽（银杏） node-0012",
+    "pass": true
+  },
+  {
+    "page": "node-0013",
+    "note": "超限时返回空结果（竹林）",
+    "reply": "超限时返回空结果（竹林） node-0013",
+    "pass": true
+  },
+  {
+    "page": "node-0014",
+    "note": "队列分片要保持顺序（红杉）",
+    "reply": "队列分片要保持顺序（红杉） node-0014",
+    "pass": true
+  },
+  {
+    "page": "node-0015",
+    "note": "重试后保留请求标识（海棠）",
+    "reply": "重试后保留请求标识（海棠） node-0015",
+    "pass": true
+  },
+  {
+    "page": "node-0016",
+    "note": "任务完成后释放资源（石榴）",
+    "reply": "任务完成后释放资源（石榴） node-0016",
+    "pass": true
+  },
+  {
+    "page": "node-0017",
+    "note": "重复投递需要去重（春雷）",
+    "reply": "重复投递需要去重（春雷） node-0017",
+    "pass": true
+  }
+]
