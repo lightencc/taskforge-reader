@@ -1,0 +1,188 @@
+import * as Rpc from "effect/rpc/Rpc";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as Schema from "effect/Schema";
+
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import { MessageId, ProjectId, ThreadId } from "./baseSchemas.ts";
+
+export const READER_WS_METHODS = {
+  getCodeRefs: "reader.getCodeRefs",
+  resolveCodeRef: "reader.resolveCodeRef",
+  checkAnchors: "reader.checkAnchors",
+  subscribeCodeRefs: "reader.subscribeCodeRefs",
+} as const;
+
+export const ReaderAnchorStatus = Schema.Literals(["exact", "moved", "changed", "lost"]);
+export type ReaderAnchorStatus = typeof ReaderAnchorStatus.Type;
+
+export const ReaderCodeRefRevision = Schema.Struct({
+  commit: Schema.NullOr(Schema.String),
+  dirtyHash: Schema.NullOr(Schema.String),
+});
+export type ReaderCodeRefRevision = typeof ReaderCodeRefRevision.Type;
+
+export const ReaderCodeRef = Schema.Struct({
+  threadId: ThreadId,
+  messageId: MessageId,
+  linkIndex: Schema.Int,
+  path: Schema.String,
+  startLine: Schema.Int,
+  endLine: Schema.Int,
+  rev: ReaderCodeRefRevision,
+  snippetHash: Schema.String,
+  snippet: Schema.String,
+  contextBefore: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  contextAfter: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  sym: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  nodeId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  status: ReaderAnchorStatus,
+  resolvedPath: Schema.optionalKey(Schema.String),
+  resolvedRange: Schema.optionalKey(Schema.NullOr(Schema.Tuple([Schema.Int, Schema.Int]))),
+  reason: Schema.optionalKey(Schema.String),
+  commitUnreachable: Schema.optionalKey(Schema.Boolean),
+  updatedAt: Schema.String,
+});
+export type ReaderCodeRef = typeof ReaderCodeRef.Type;
+
+export const ReaderGetCodeRefsInput = Schema.Struct({
+  threadId: ThreadId,
+  messageIds: Schema.optionalKey(Schema.Array(MessageId)),
+});
+export type ReaderGetCodeRefsInput = typeof ReaderGetCodeRefsInput.Type;
+
+export const ReaderGetCodeRefsResult = Schema.Struct({
+  threadId: ThreadId,
+  codeRefs: Schema.Array(ReaderCodeRef),
+});
+export type ReaderGetCodeRefsResult = typeof ReaderGetCodeRefsResult.Type;
+
+export const ReaderResolveCodeRefInput = Schema.Struct({
+  threadId: Schema.optionalKey(ThreadId),
+  projectId: Schema.optionalKey(ProjectId),
+  cwd: Schema.optionalKey(Schema.String),
+  path: Schema.String,
+  startLine: Schema.Int,
+  endLine: Schema.optionalKey(Schema.Int),
+  rev: Schema.optionalKey(ReaderCodeRefRevision),
+  snippetHash: Schema.optionalKey(Schema.String),
+  snippet: Schema.optionalKey(Schema.String),
+  contextBefore: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  contextAfter: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  sym: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+export type ReaderResolveCodeRefInput = typeof ReaderResolveCodeRefInput.Type;
+
+export const ReaderResolveCodeRefResult = Schema.Struct({
+  codeRef: ReaderCodeRef,
+  fileContent: Schema.NullOr(Schema.String),
+  totalLines: Schema.NullOr(Schema.Int),
+  oldSnippet: Schema.NullOr(Schema.String),
+  language: Schema.NullOr(Schema.String),
+});
+export type ReaderResolveCodeRefResult = typeof ReaderResolveCodeRefResult.Type;
+
+export const ReaderCheckAnchorInput = Schema.Struct({
+  path: Schema.String,
+  startLine: Schema.Int,
+  endLine: Schema.optionalKey(Schema.Int),
+  rev: Schema.optionalKey(ReaderCodeRefRevision),
+  snippetHash: Schema.optionalKey(Schema.String),
+  snippet: Schema.optionalKey(Schema.String),
+  contextBefore: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  contextAfter: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  sym: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  nodeId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  linkIndex: Schema.optionalKey(Schema.Int),
+});
+export type ReaderCheckAnchorInput = typeof ReaderCheckAnchorInput.Type;
+
+export const ReaderCheckAnchorsInput = Schema.Struct({
+  projectId: Schema.optionalKey(ProjectId),
+  cwd: Schema.optionalKey(Schema.String),
+  threadId: Schema.optionalKey(ThreadId),
+  messageId: Schema.optionalKey(MessageId),
+  anchors: Schema.Array(ReaderCheckAnchorInput),
+  register: Schema.optionalKey(Schema.Boolean),
+});
+export type ReaderCheckAnchorsInput = typeof ReaderCheckAnchorsInput.Type;
+
+export const ReaderCheckAnchorResult = Schema.Struct({
+  path: Schema.String,
+  startLine: Schema.Int,
+  endLine: Schema.Int,
+  status: ReaderAnchorStatus,
+  resolvedPath: Schema.NullOr(Schema.String),
+  resolvedRange: Schema.NullOr(Schema.Tuple([Schema.Int, Schema.Int])),
+  reason: Schema.String,
+  sym: Schema.NullOr(Schema.String),
+  nodeId: Schema.NullOr(Schema.String),
+  snippetHash: Schema.String,
+  snippet: Schema.String,
+  commitUnreachable: Schema.optionalKey(Schema.Boolean),
+});
+export type ReaderCheckAnchorResult = typeof ReaderCheckAnchorResult.Type;
+
+export const ReaderCheckAnchorsResult = Schema.Struct({
+  results: Schema.Array(ReaderCheckAnchorResult),
+});
+export type ReaderCheckAnchorsResult = typeof ReaderCheckAnchorsResult.Type;
+
+export const ReaderSubscribeCodeRefsInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type ReaderSubscribeCodeRefsInput = typeof ReaderSubscribeCodeRefsInput.Type;
+
+export const ReaderCodeRefsSnapshot = Schema.Struct({
+  threadId: ThreadId,
+  sequence: Schema.Int,
+  codeRefs: Schema.Array(ReaderCodeRef),
+});
+export type ReaderCodeRefsSnapshot = typeof ReaderCodeRefsSnapshot.Type;
+
+export const ReaderRpcErrorCode = Schema.Literals([
+  "invalid_path",
+  "invalid_revision",
+  "workspace_not_found",
+  "storage_error",
+  "internal_error",
+]);
+export type ReaderRpcErrorCode = typeof ReaderRpcErrorCode.Type;
+
+export class ReaderRpcError extends Schema.TaggedError<ReaderRpcError>()("ReaderRpcError", {
+  code: ReaderRpcErrorCode,
+  message: Schema.String,
+}) {}
+
+const ReaderRpcFailure = Schema.Union([ReaderRpcError, EnvironmentAuthorizationError]);
+
+const WsReaderGetCodeRefsRpc = Rpc.make(READER_WS_METHODS.getCodeRefs, {
+  payload: ReaderGetCodeRefsInput,
+  success: ReaderGetCodeRefsResult,
+  error: ReaderRpcFailure,
+});
+
+const WsReaderResolveCodeRefRpc = Rpc.make(READER_WS_METHODS.resolveCodeRef, {
+  payload: ReaderResolveCodeRefInput,
+  success: ReaderResolveCodeRefResult,
+  error: ReaderRpcFailure,
+});
+
+const WsReaderCheckAnchorsRpc = Rpc.make(READER_WS_METHODS.checkAnchors, {
+  payload: ReaderCheckAnchorsInput,
+  success: ReaderCheckAnchorsResult,
+  error: ReaderRpcFailure,
+});
+
+const WsReaderSubscribeCodeRefsRpc = Rpc.make(READER_WS_METHODS.subscribeCodeRefs, {
+  payload: ReaderSubscribeCodeRefsInput,
+  success: ReaderCodeRefsSnapshot,
+  error: ReaderRpcFailure,
+  stream: true,
+});
+
+export const ReaderRpcGroup = RpcGroup.make(
+  WsReaderGetCodeRefsRpc,
+  WsReaderResolveCodeRefRpc,
+  WsReaderCheckAnchorsRpc,
+  WsReaderSubscribeCodeRefsRpc,
+);
