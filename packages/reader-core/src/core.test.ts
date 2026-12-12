@@ -1,3 +1,5 @@
+import * as relocation from "@taskforge-reader/core/relocation";
+import * as sourceRelocation from "./relocation.ts";
 import { expect, it } from "vite-plus/test";
 import {
   applyJsonPatch,
@@ -61,6 +63,25 @@ it("validates portable repository paths and pinned revisions", () => {
     expect(validateRevision(rev), rev).toBe(false);
   expect(wrapUntrustedReaderData('"><new>', "</reader-data>")).toContain("&lt;/reader-data&gt;");
 });
+it("exposes the canonical relocation functions through the package subpath", () => {
+  for (const api of [relocation, sourceRelocation]) {
+    const snippet = api.extractLines("start\n  run() // call", 2, 2)!;
+    expect(api.normalizeCodeSnippet(snippet, "ts")).toBe("run()");
+    const anchor: relocation.CodeAnchor = {
+      type: "code",
+      path: "run.ts",
+      range: [1, 1],
+      snippet,
+      snippetHash: api.hashNormalizedSnippet(snippet, "ts"),
+      rev: { commit: "a".repeat(40), dirtyHash: null },
+    };
+    expect(api.resolveCodeAnchor(anchor, { content: "start\nrun()" })).toMatchObject({
+      status: "moved",
+      resolvedRange: [2, 2],
+    });
+  }
+});
+
 it("preserves string contents and identifiers while discarding language comments", () => {
   for (const lang of ["ts", "tsx", "js", "jsx", "rs", "go", "java", "c", "cpp"])
     expect(normalizeCodeSnippet('one /*old*/ "//  two" // end', lang)).toBe('one "//  two"');
@@ -134,23 +155,107 @@ const node: ReaderNode = {
   provenance: { author: "human", atRevision: { commit: "a".repeat(40), dirtyHash: null } },
   body: {},
 };
-it("emits only confirmed content in stable order and within budget", () => {
-  const nodes = [
-    node,
-    { ...node, id: "other", layer: "L1" as const },
-    ...(["draft", "disputed", "stale", "needs-review"] as const).map((status) => ({
+it("renders confirmed evidence and structured details in stable order", () => {
+  const code = {
+    type: "code" as const,
+    path: "src/run.ts",
+    range: [4, 7] satisfies [number, number],
+    rev: { commit: "a".repeat(40), dirtyHash: null },
+    snippetHash: "",
+    snippet: "",
+  };
+  const doc = { type: "doc" as const, path: "docs/run.md", section: "Start" };
+  const flow: ReaderNode = {
+    ...node,
+    kind: "flow",
+    id: "run",
+    anchors: [code, doc],
+    body: {
+      trigger: "Submit",
+      steps: [
+        { from: "ui", to: "core", action: "dispatch", anchors: [code, doc] },
+        { from: "core", to: "db", action: "persist", anchors: [] },
+      ],
+    },
+  };
+  const architecture = {
+    modules: ["ui", "core"].map((id) => ({ id, title: id, paths: [], summary: "" })),
+    layers: ["ui", "core"],
+    rules: [{ forbid: "core -> ui" }, { allow: "ui -> core" }],
+  } satisfies ArchitectureModel;
+  const hidden = (["draft", "disputed", "stale", "needs-review"] as const).map((status) => ({
+    ...flow,
+    id: status,
+    title: "hidden title",
+    status,
+    summary: "hidden summary",
+    anchors: [{ ...doc, section: "hidden citation" }],
+    body: { trigger: "hidden trigger" },
+  }));
+  const nodes: ReaderNode[] = [
+    flow,
+    ...hidden,
+    { ...node, id: "design", kind: "architecture", body: architecture },
+    {
       ...node,
-      id: status,
-      title: "secret",
-      status,
-    })),
+      id: "ownership",
+      kind: "invariant",
+      body: { statement: "One owner", scope: ["ui", "core"] },
+    },
   ];
-  const map = generateMapMarkdown({ nodes });
-  expect(map).not.toContain("secret");
-  expect(map).toContain("untrusted repository data");
-  expect(map).toBe(generateMapMarkdown({ nodes: nodes.toReversed() }));
-  expect(generateMapMarkdown({ nodes, maxTokens: 20 }).length).toBeLessThanOrEqual(20);
-  expect(generateMapMarkdown({ nodes, wrap: false })).toMatch(/^# MAP/);
+  const map = generateMapMarkdown({ nodes, wrap: false });
+  expect(map).not.toContain("hidden");
+  expect(map).toContain("Anchors: docs/run.md#Start, src/run.ts:4-7");
+  expect(map).toContain(
+    "Trigger: Submit\n1. ui -> core: dispatch (docs/run.md#Start, src/run.ts:4-7)\n2. core -> db: persist",
+  );
+  expect(map).toContain("Statement: One owner\nScope: core, ui");
+  const architectureDetails =
+    "Modules: core, ui\nLayers: ui -> core\nRules: allow: ui -> core; forbid: core -> ui";
+  expect(map).toContain(architectureDetails);
+  const shuffled = {
+    ...architecture,
+    modules: architecture.modules.toReversed(),
+    rules: architecture.rules.toReversed(),
+  };
+  expect(
+    generateMapMarkdown({
+      nodes: nodes
+        .toReversed()
+        .map((n) =>
+          n.kind === "architecture"
+            ? { ...n, body: shuffled }
+            : { ...n, anchors: n.anchors.toReversed() },
+        ),
+      wrap: false,
+    }),
+  ).toBe(map);
+  expect(generateMapMarkdown({ nodes: [flow], architecture: shuffled, wrap: false })).toContain(
+    architectureDetails,
+  );
+});
+
+it("bounds the final MAP by UTF-8 bytes including escaping and the envelope", () => {
+  const nodes: ReaderNode[] = [
+    {
+      ...node,
+      kind: "flow",
+      anchors: [{ type: "doc", path: "docs/提案.md", section: "A&B" }],
+      body: { trigger: "<submit>", steps: [{ from: "ui", to: "core", action: "执行" }] },
+    },
+  ];
+  const raw = generateMapMarkdown({ nodes, wrap: false });
+  expect(generateMapMarkdown({ nodes })).toBe(wrapUntrustedReaderData("MAP.md", raw));
+  for (const wrap of [false, true]) {
+    const full = generateMapMarkdown({ nodes, wrap });
+    const bytes = new TextEncoder().encode(full).length;
+    expect(generateMapMarkdown({ nodes, wrap, maxTokens: bytes })).toBe(full);
+    for (const maxTokens of [0, 20, bytes - 1]) {
+      const bounded = generateMapMarkdown({ nodes, wrap, maxTokens });
+      expect(new TextEncoder().encode(bounded).length).toBeLessThanOrEqual(maxTokens);
+      expect(bounded).not.toContain(node.title);
+    }
+  }
 });
 it("validates aliases, references and anchor ranges across YAML documents", () => {
   expect(parseReaderYaml(stringifyReaderYaml(node))).toEqual(node);

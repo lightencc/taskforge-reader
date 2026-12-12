@@ -6,6 +6,10 @@
     ".": {
       "types": "./src/index.ts",
       "import": "./src/index.ts"
+    },
+    "./relocation": {
+      "types": "./src/relocation.ts",
+      "import": "./src/relocation.ts"
     }
   },
   "scripts": {
