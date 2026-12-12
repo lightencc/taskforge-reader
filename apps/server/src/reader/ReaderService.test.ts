@@ -865,6 +865,11 @@ describe("RefResolver & ReaderService", () => {
         assert.strictEqual(yield* fs.exists(path.join(dir, "corrections.jsonl")), false);
         yield* fs.writeFileString(source, current);
         yield* service.reviewModelNode(review);
+        assert.isTrue(yield* fs.exists(path.join(dir, ".cache", "MAP.md")));
+        assert.strictEqual(
+          yield* runGit(root, ["status", "--porcelain", "--", ".reader/.cache"]),
+          "",
+        );
         const updated = parseReaderYaml(yield* fs.readFileString(flow)) as typeof node;
         assert.strictEqual(updated.anchors[0]?.snippetHash, hashNormalizedSnippet(current, "ts"));
         assert.ok(updated.anchors[0]?.rev.dirtyHash);
@@ -1394,6 +1399,10 @@ describe("Reader Wiki jobs", () => {
     };
     git("init", "-q");
     write("invariants.md", "# Constraints\n- Only the owner can approve.\n");
+    write(
+      ".vercel/output/functions/__server.func/_chunks/vendor.mjs",
+      "export function lazyService() {}",
+    );
     write("api/index.ts", "export function run() { return 1; }\n");
     write("lib/index.ts", "export function unchanged() { return 2; }\n");
     const head = commit();
@@ -1458,12 +1467,32 @@ describe("Reader Wiki jobs", () => {
           assert.isAbove(snapshots[i]!.sequence, snapshots[i - 1]!.sequence);
           assert.isAtLeast(snapshots[i]!.percent, snapshots[i - 1]!.percent);
         }
-        assert.strictEqual(done.stages.find((s) => s.id === "behavior")?.status, "skipped");
+        assert.strictEqual(done.stages.find((s) => s.id === "behavior")?.status, "done");
         assert.strictEqual(done.percent, 100);
         assert.deepStrictEqual(yield* Stream.runHead(watch), Option.some(done));
         const drafts = f.db.listDrafts(f.root);
-        assert.lengthOf(drafts, 3);
+        assert.includeMembers(
+          drafts.map((d) => d.kind),
+          ["overview", "module", "architecture", "tour"],
+        );
+        assert.isTrue(
+          drafts.every(
+            (d) =>
+              d.provenance.author !== "ai" &&
+              !d.relevantFiles?.some((file) => file.startsWith(".vercel/")),
+          ),
+        );
+        assert.isTrue(drafts.some((d) => d.title === "api"));
         const model = yield* jobs.getModel({ projectId: f.input.projectId });
+        assert.isTrue(model.inferred);
+        assert.isAtLeast(model.modules.length, 2);
+        const overview = yield* jobs.getModelNode({
+          projectId: f.input.projectId,
+          snapshot: model.snapshot,
+          nodeId: "overview",
+        });
+        assert.isNotEmpty(overview.qualityIssues);
+        assert.isTrue(overview.evidence.every((e) => e.status === "exact"));
         assert.sameMembers(
           model.nodes.filter((n) => n.status === "draft").map((n) => n.id),
           drafts.map((d) => d.id),
@@ -1492,7 +1521,12 @@ describe("Reader Wiki jobs", () => {
           next.find((d) => d.title === "lib"),
           drafts.find((d) => d.title === "lib"),
         );
-        assert.strictEqual(next.find((d) => d.title === "api")?.summary, "updated");
+        assert.isTrue(
+          next
+            .find((d) => d.title === "api")
+            ?.anchors.some((a) => a.type === "code" && a.snippet.includes("updated")),
+        );
+        assert.isFalse(next.some((d) => d.summary === "updated"));
         yield* jobs[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-incremental" });
         const unchanged = yield* waitFor(watch, "done");
         assert.strictEqual(unchanged.scope?.changedFiles, 0);

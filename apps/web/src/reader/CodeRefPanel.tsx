@@ -176,8 +176,10 @@ function ResolvedCodeRef(
   props: CodeRefPanelProps & Required<Pick<CodeRefPanelProps, "loadCodeRef">>,
 ) {
   const { surface, threadRef, workspaceRoot, loadCodeRef } = props;
+  const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{
     surface: ReaderSurface;
+    attempt: number;
     result?: CodeRefResolution;
     error?: string;
   } | null>(null);
@@ -186,22 +188,31 @@ function ResolvedCodeRef(
     let active = true;
     void loadCodeRef(surface, threadRef, workspaceRoot).then(
       (result) => {
-        if (active) setLoaded({ surface, result });
+        if (active) setLoaded({ surface, attempt, result });
       },
       (reason) => {
         if (active)
-          setLoaded({ surface, error: reason instanceof Error ? reason.message : String(reason) });
+          setLoaded({
+            surface,
+            attempt,
+            error: reason instanceof Error ? reason.message : String(reason),
+          });
       },
     );
     return () => {
       active = false;
     };
-  }, [surface, threadRef, workspaceRoot, loadCodeRef]);
+  }, [surface, threadRef, workspaceRoot, loadCodeRef, attempt]);
   return (
     <CodeRefView
       {...props}
-      result={loaded?.surface === surface ? (loaded.result ?? null) : null}
-      error={loaded?.surface === surface ? loaded.error : undefined}
+      result={
+        loaded?.surface === surface && loaded.attempt === attempt ? (loaded.result ?? null) : null
+      }
+      retry={() => {
+        setAttempt(attempt + 1);
+      }}
+      error={loaded?.surface === surface && loaded.attempt === attempt ? loaded.error : undefined}
     />
   );
 }
@@ -217,6 +228,7 @@ function CodeRefView(
   props: CodeRefPanelProps & {
     result: CodeRefResolution | null;
     error?: string | null | undefined;
+    retry?: () => void;
   },
 ) {
   const { result, error } = props;
@@ -248,37 +260,59 @@ function CodeRefView(
           : (surface.status ?? "exact")));
   const [label, variant] = statuses[status];
 
+  const reason = surface.relocationReason;
+  const movedReason =
+    reason === "file-renamed"
+      ? gt`The file was renamed.`
+      : reason === "symbol-unique"
+        ? gt`Found the same symbol at a new location.`
+        : reason === "hash-context-unique"
+          ? gt`The code and surrounding lines match.`
+          : reason;
+
   return (
-    <section className="relative flex h-full min-h-0 flex-1 flex-col text-sm">
-      <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <strong className="break-all font-mono text-xs">{surface.path}</strong>
-        <span>
-          L{start}–{end}
+    <section className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col text-sm">
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2 text-xs wrap-anywhere">
+        <strong className="min-w-0 truncate font-mono">{surface.path}</strong>
+        <span className="shrink-0 font-mono text-muted-foreground">
+          {start === end ? `L${start}` : `L${start}–${end}`}
         </span>
-        {surface.rev && (
-          <code>
+        {surface.sym && <code className="min-w-0 truncate">{surface.sym}</code>}
+        {(surface.rev?.commit || surface.rev?.dirtyHash) && (
+          <code
+            className="text-muted-foreground"
+            aria-label={
+              surface.rev.dirtyHash ? gt`Includes local changes` : (surface.rev.commit ?? undefined)
+            }
+          >
             {surface.rev.commit?.slice(0, 8)}
             {surface.rev.dirtyHash && "+dirty"}
           </code>
         )}
-        {surface.sym && <Badge variant="outline">{surface.sym}</Badge>}
         {((result && !truncatedRange && !error) || surface.status === "lost") && (
           <Badge variant={variant}>{messages(label)}</Badge>
         )}
-        {status === "moved" && surface.relocationReason && <span>{surface.relocationReason}</span>}
-        {status === "changed" && surface.snippet != null && (
+        {status === "moved" && movedReason && (
+          <span className="text-muted-foreground">{movedReason}</span>
+        )}
+        {status === "changed" && surface.snippet != null && result && !truncatedRange && (
           <Button
-            size="sm"
+            size="xs"
             variant="outline"
             aria-expanded={compare}
             onClick={() => setCompare(!compare)}
-          >{gt`Compare snippets`}</Button>
+          >
+            {compare ? gt`Hide comparison` : gt`Compare snippets`}
+          </Button>
         )}
       </header>
       {error && (
-        <p role="alert" className="p-3">
-          {error}
-        </p>
+        <div className="flex flex-wrap items-center gap-2 p-3 text-xs wrap-anywhere">
+          <p role="alert">{error}</p>
+          {props.retry && (
+            <Button size="xs" variant="outline" onClick={props.retry}>{gt`Retry`}</Button>
+          )}
+        </div>
       )}
       {truncatedRange && (
         <p
@@ -286,29 +320,37 @@ function CodeRefView(
           className="p-3"
         >{gt`The file preview ends before this range can be verified.`}</p>
       )}
-      {status === "lost" || error ? (
-        <div className="overflow-auto p-3">
+      {status === "lost" || error || truncatedRange ? (
+        <div className="space-y-2 overflow-auto p-3 text-xs">
+          {!error && !truncatedRange && (
+            <p className="text-muted-foreground">{gt`The referenced lines could not be located in this version.`}</p>
+          )}
           {surface.commitUnreachable && <p>{gt`Original commit unreachable`}</p>}
-          {surface.snippet != null && (
+          {surface.snippet && (
             <>
-              <h3>{gt`Saved snippet`}</h3>
-              <pre>{surface.snippet}</pre>
+              <h3 className="font-medium">{gt`Saved snippet`}</h3>
+              <pre className="overflow-auto rounded-md bg-muted/50 p-2">{surface.snippet}</pre>
             </>
           )}
         </div>
       ) : !result ? (
         <p role="status" className="p-3">{gt`Loading code reference…`}</p>
       ) : (
-        !truncatedRange &&
         lines &&
         result.contents !== undefined && (
           <>
             {compare && status === "changed" && (
-              <div className="max-h-48 overflow-auto border-b p-3">
-                <h3>{gt`Saved snippet`}</h3>
-                <pre>{surface.snippet}</pre>
-                <h3>{gt`Current lines`}</h3>
-                <pre>{current}</pre>
+              <div className="grid max-h-[45%] grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-2 overflow-auto border-b p-3 text-xs">
+                <div className="min-w-0 space-y-1">
+                  <h3 className="font-medium">{gt`Saved snippet`}</h3>
+                  <pre className="overflow-auto rounded-md bg-destructive/5 p-2">
+                    {surface.snippet}
+                  </pre>
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h3 className="font-medium">{gt`Current lines`}</h3>
+                  <pre className="overflow-auto rounded-md bg-success/5 p-2">{current}</pre>
+                </div>
               </div>
             )}
             <CodeRange
@@ -424,7 +466,7 @@ function CodeRange({
                 className="flex w-full items-center gap-2 border-s-2 border-warning bg-warning/10 px-3 py-1 text-start text-xs hover:bg-warning/20"
                 onClick={(event) => host?.edit(note, event.currentTarget.getBoundingClientRect())}
               >
-                <span className="line-clamp-2 whitespace-pre-wrap">{note.body}</span>
+                <span className="line-clamp-2 whitespace-pre-wrap wrap-anywhere">{note.body}</span>
               </button>
             ))
           }

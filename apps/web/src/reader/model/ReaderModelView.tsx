@@ -8,12 +8,14 @@ import {
   type ReaderModelNode,
   type ReaderModelReviewInput,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 import { readComposerDraftPrompt, useComposerDraftStore } from "../../composerDraftStore";
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { Badge } from "../../components/ui/badge";
-import { Button } from "../../components/ui/button";
+import { Button, InlineButton } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { toastManager } from "../../components/ui/toast";
 import { Textarea } from "../../components/ui/textarea";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -21,6 +23,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { CodeRefChip, openCodeRefInRightPanel } from "../CodeRefChip";
 import { attachReaderCodeRefToComposer } from "../readerCodeRefContext";
+import { displayName, evidenceKey, pageText } from "../cards/readerText";
 import { Architecture, Hotspots, isObject, Sequence } from "./Diagrams";
 import {
   findNode,
@@ -37,6 +40,19 @@ import {
   keyedRows,
   type Workspace,
 } from "./model";
+
+const pageKinds = {
+  overview: msg("Overview"),
+  intent: msg("Intent"),
+  invariant: msg("Invariant"),
+  decision: msg("Design decision"),
+  module: msg("Module"),
+  architecture: msg("Architecture"),
+  flow: msg("Flow"),
+  entity: msg("Data entity"),
+  "state-machine": msg("State machine"),
+  tour: msg("Guided tour"),
+};
 
 function codeRef(
   workspace: Workspace,
@@ -70,11 +86,13 @@ function Evidence({
   node,
   item,
   compare,
+  preview,
 }: {
   workspace: Workspace;
   node: ReaderModelNode;
   item: ReaderModelEvidence;
   compare: boolean;
+  preview: boolean;
 }) {
   const gt = useGT();
   const { anchor } = item;
@@ -83,24 +101,26 @@ function Evidence({
       <a className="underline" target="_blank" rel="noreferrer" href={anchor.url}>
         {anchor.url}
       </a>
-    ) : null;
+    ) : (
+      <Badge variant="error">{gt`Missing`}</Badge>
+    );
   if (anchor.type === "doc")
     return (
       <div>
-        <Button
-          variant="link"
-          size="sm"
+        <InlineButton
           onClick={() => useRightPanelStore.getState().openFile(workspace.threadRef, anchor.path)}
         >
-          {anchor.path} · {anchor.section}
-        </Button>
+          <span className="text-start whitespace-normal wrap-anywhere">
+            {[anchor.path, anchor.section].filter(Boolean).join(" · ")}
+          </span>
+        </InlineButton>
         {item.status === "lost" ? <Badge variant="error">{gt`Missing`}</Badge> : null}
       </div>
     );
   const ref = codeRef(workspace, node, item)!;
   const label = anchor.path + ":" + anchor.range.join("-");
   return (
-    <div className="min-w-0 space-y-2">
+    <div className={compare ? "@container/evidence min-w-0 space-y-2" : "min-w-0 space-y-2"}>
       <CodeRefChip
         threadRef={workspace.threadRef}
         codeRef={ref}
@@ -116,7 +136,7 @@ function Evidence({
         <p className="text-xs text-warning-foreground">{gt`Original revision unavailable. Showing the saved snippet.`}</p>
       ) : null}
       {compare ? (
-        <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className="grid gap-2 text-xs @lg/evidence:grid-cols-2">
           <div className="min-w-0 space-y-1">
             <span className="text-muted-foreground">
               {gt`Previous`} · {anchor.rev.commit.slice(0, 8)}
@@ -128,22 +148,47 @@ function Evidence({
           <div className="min-w-0 space-y-1">
             <span className="text-muted-foreground">{gt`Current workspace`}</span>
             <pre className="max-h-64 overflow-auto rounded-md bg-success/5 p-2 whitespace-pre-wrap wrap-anywhere">
-              {item.current ?? gt`Location unavailable`}
+              {item.current || gt`Location unavailable`}
             </pre>
           </div>
         </div>
+      ) : preview && (item.current || anchor.snippet) ? (
+        <pre className="max-h-32 overflow-auto rounded-md bg-muted/60 p-2 text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">
+          {item.current || anchor.snippet}
+        </pre>
       ) : null}
     </div>
   );
 }
 
-function StructuredBody({ value }: { value: unknown }) {
+const fieldLabels = new Map([
+  ["statement", msg("Claim")],
+  ["scope", msg("Scope")],
+  ["why", msg("Why it matters")],
+  ["guard", msg("Safeguard")],
+  ["automatic", msg("Automatic checks")],
+  ["trigger", msg("Trigger")],
+  ["fields", msg("Fields")],
+  ["states", msg("States")],
+  ["transitions", msg("Transitions")],
+  ["description", msg("Description")],
+  ["name", msg("Name")],
+  ["type", msg("Type")],
+  ["from", msg("From")],
+  ["to", msg("To")],
+  ["action", msg("Action")],
+  ["dependencies", msg("Dependencies")],
+  ["responsibilities", msg("Responsibilities")],
+]);
+
+function StructuredBody({ value, node }: { value: unknown; node: ReaderModelNode }) {
+  const m = useMessages();
   if (Array.isArray(value))
     return (
       <ul className="space-y-2">
         {keyedRows(value).map(({ value: v, key }) => (
           <li className="border-l-2 border-border pl-3" key={key}>
-            <StructuredBody value={v} />
+            <StructuredBody value={v} node={node} />
           </li>
         ))}
       </ul>
@@ -152,12 +197,23 @@ function StructuredBody({ value }: { value: unknown }) {
   return (
     <dl className="grid gap-2">
       {Object.entries(value)
-        .filter(([key, v]) => key !== "anchors" && key !== "steps" && v !== "" && v !== null)
+        .filter(
+          ([key, v]) =>
+            key !== "anchors" &&
+            !(key === "id" && typeof v === "string" && !displayName(v, "")) &&
+            !(key === "steps" && node.kind === "flow") &&
+            v !== "" &&
+            v !== null &&
+            !(Array.isArray(v) && !v.length) &&
+            !(value === node.body && (v === node.title || v === node.summary)),
+        )
         .map(([key, v]) => (
-          <div className="grid grid-cols-[minmax(5rem,1fr)_3fr] gap-3" key={key}>
-            <dt className="font-mono text-xs text-muted-foreground">{key}</dt>
-            <dd>
-              <StructuredBody value={v} />
+          <div className="space-y-1" key={key}>
+            <dt className="text-xs font-medium text-muted-foreground">
+              {m(fieldLabels.get(key) ?? key)}
+            </dt>
+            <dd className="leading-relaxed">
+              <StructuredBody value={v} node={node} />
             </dd>
           </div>
         ))}
@@ -174,12 +230,11 @@ function ask(workspace: Workspace, node: ReaderModelNode, summary: string, quest
   const prompt = [
     existing,
     question,
-    JSON.stringify({
-      nodeId: node.id,
-      title: node.title,
-      summary,
-      previous: evidence?.anchor.type === "code" ? evidence.anchor.snippet : undefined,
-    }),
+    node.title,
+    summary,
+    evidence?.anchor.type === "code" && evidence.status === "changed"
+      ? evidence.anchor.snippet
+      : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -224,12 +279,15 @@ function Page({
   const [error, setError] = useState<string | null>(null);
   const draft = node.status === "draft";
   const changed = node.status === "needs-review" || node.status === "stale";
-  const compare = changed;
+  const issues = [...new Set(node.qualityIssues ?? [])];
+  const [verified, setVerified] = useState(false);
+  const needsCheck = draft && issues.length > 0;
+  const title = displayName(node.title, m(pageKinds[node.kind]));
   const canConfirm =
     node.evidence.length > 0 &&
     !node.evidence.some((e) => e.status === "lost" || (draft && e.status === "changed"));
   async function decide(action: ReaderModelReviewInput["action"]) {
-    if (pending) return;
+    if (pending || (action === "confirm" && needsCheck && !verified)) return;
     setPending(true);
     setError(null);
     const result = await submit({
@@ -248,67 +306,145 @@ function Page({
       const cause = squashAtomCommandFailure(result);
       setError(cause instanceof Error ? cause.message : gt`Could not save this decision.`);
       setPending(false);
+    } else if (action === "confirm") {
+      toastManager.add({
+        type: "success",
+        title: gt`Page confirmed and saved to .reader/.`,
+        description: title,
+      });
     }
   }
-  function select(step: number) {
-    const item = node.evidence.find((e) => e.step === step && e.anchor.type === "code");
-    if (item) {
+  function openEvidence(item: ReaderModelEvidence, keepTab = false) {
+    const { anchor } = item;
+    if (anchor.type === "doc") {
+      useRightPanelStore.getState().openFile(workspace.threadRef, anchor.path);
+    } else if (anchor.type === "code") {
       const ref = codeRef(workspace, node, item)!;
       openCodeRefInRightPanel(workspace.threadRef, {
         codeRef: ref,
         path: ref.path,
         startLine: ref.startLine,
         endLine: ref.endLine,
+        keepTab,
       });
-    } else {
+    }
+  }
+  function select(step: number) {
+    const item =
+      (node.call && step === 0 ? node.evidence[node.call.site] : undefined) ??
+      node.evidence.find((e) => e.step === step && e.anchor.type === "code") ??
+      node.evidence.find((e) => e.step === step && e.anchor.type === "doc");
+    if (item) openEvidence(item);
+    else {
       const target = findNode(model, node.refs[step]);
       if (target) open(nodeRef(target));
     }
   }
-  const changedEvidence = node.evidence.filter((item) => item.status === "changed");
-  const evidence = review && changedEvidence.length ? changedEvidence : node.evidence;
-  const links =
-    typeof node.body === "string"
-      ? Array.from(node.body.matchAll(/\[\[([^\]\n]+)\]\]/g), (match) => match[1]!)
-      : [];
-  const related = [
-    ...new Set([
-      ...(node.parentId ? [node.parentId] : []),
-      ...node.refs,
-      ...links,
-      ...model.nodes.filter((n) => n.parentId === node.id).map((n) => n.id),
-    ]),
-  ];
+  const evidence = new Map<string, ReaderModelEvidence>();
+  const files = new Set(node.relevantFiles);
+  for (const item of node.evidence) {
+    evidence.set(evidenceKey(item), item);
+    if (item.anchor.type !== "external") files.delete(item.anchor.path);
+    if (item.resolvedPath) files.delete(item.resolvedPath);
+  }
+  const links = new Set<string>();
   const markdown =
     typeof node.body === "string"
-      ? node.body.replace(/\[\[([^\]\n]+)\]\]/g, (_, id: string) =>
-          findNode(model, id)
-            ? "[" + id + "](#reader-page-" + encodeURIComponent(id) + ")"
-            : "[[" + id + "]]",
+      ? pageText(node.body, node.title, node.summary).replace(
+          /^```[^\n]*\n[\s\S]*?^```[ \t]*$|`[^`\n]*`|\[\[([^\]\n]+)\]\]|\[\^(\d+)\](?!:)/gm,
+          (match, id: string | undefined, citation: string | undefined) => {
+            if (id) {
+              links.add(id);
+              const linked = findNode(model, id);
+              if (!linked) return gt`Missing page`;
+              const label = displayName(linked.title, m(pageKinds[linked.kind])).replace(
+                /[\\[\]]/g,
+                "\\$&",
+              );
+              return "[" + label + "](#reader-page-" + encodeURIComponent(id) + ")";
+            }
+            if (!citation) return match;
+            const item = node.evidence[Number(citation) - 1];
+            if (!item) return match;
+            const { anchor } = item;
+            if (anchor.type === "external")
+              return /^https?:\/\//i.test(anchor.url)
+                ? "[" + citation + "](<" + encodeURI(anchor.url) + ">)"
+                : match;
+            const label =
+              anchor.path.split("/").at(-1) +
+              (anchor.type === "code"
+                ? ":" +
+                  (anchor.range[0] === anchor.range[1] ? anchor.range[0] : anchor.range.join("–"))
+                : "");
+            return "[" + label.replace(/[\\[\]]/g, "\\$&") + "](#reader-evidence-" + citation + ")";
+          },
         )
       : "";
+  const related = new Set([
+    ...(node.parentId ? [node.parentId] : []),
+    ...node.refs,
+    ...links,
+    ...model.nodes.filter((n) => n.parentId === node.id).map((n) => n.id),
+  ]);
+  related.delete(node.id);
+  const sideBySide = (changed || review) && evidence.size > 0;
   return (
     <article
-      className="@container space-y-4 text-sm wrap-anywhere select-text"
+      className="@container space-y-5 text-sm wrap-anywhere select-text"
       data-reader-node-id={node.id}
+      data-reader-summary={node.summary}
     >
-      <header className="space-y-1">
-        <div className="flex items-center gap-2">
+      <header className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          {m(pageKinds[node.kind])}
           <Badge variant={statusStyle[node.status]}>{m(statusText[node.status])}</Badge>
-          <code className="text-xs text-muted-foreground">{node.id}</code>
+          {draft && node.generator === "ai" ? <span>{gt`AI-assisted draft`}</span> : null}
+          {draft && node.generator === "analyzer" ? <span>{gt`Local outline`}</span> : null}
+          {node.confirmedBy ? (
+            <span>
+              {[node.confirmedBy, node.confirmedAt?.slice(0, 10), node.revision?.commit.slice(0, 8)]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          ) : null}
         </div>
-        <h2 className="text-xl font-semibold">{node.title}</h2>
-        {node.confirmedBy ? (
-          <p className="text-xs text-muted-foreground">
-            {node.confirmedBy} · {node.confirmedAt?.slice(0, 10)} ·{" "}
-            {node.revision?.commit.slice(0, 8)}
-          </p>
+        <h2 className="text-2xl leading-snug font-semibold tracking-tight">{title}</h2>
+        {!editing && node.summary.trim() && node.summary.trim() !== title.trim() ? (
+          <div className="max-w-prose text-base leading-relaxed text-foreground/80">
+            <ChatMarkdown
+              text={node.summary}
+              cwd={workspace.workspaceRoot}
+              threadRef={workspace.threadRef}
+              parseRawHtml={false}
+            />
+          </div>
         ) : null}
       </header>
-      <div className={compare ? "grid gap-4 @2xl:grid-cols-[1fr_2fr]" : "space-y-4"}>
-        <div className="min-w-0 space-y-3">
+      {!review && !editing && !draft && !changed ? (
+        <p className="text-xs text-muted-foreground select-none">{gt`Select text to ask AI or add a note.`}</p>
+      ) : null}
+      {issues.length ? (
+        <aside className="space-y-1 rounded-md border-s-2 border-warning bg-warning/10 px-3 py-2 text-xs leading-relaxed">
+          <h3 className="font-semibold">{gt`Needs manual review`}</h3>
+          <ul className="list-disc ps-4">
+            {issues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+        </aside>
+      ) : null}
+      <div
+        className={
+          sideBySide && (editing || markdown || typeof node.body !== "string")
+            ? "grid gap-5 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+            : "space-y-4"
+        }
+      >
+        <div className="min-w-0 space-y-4 leading-7 empty:hidden">
           {editing ? (
             <div className="space-y-2">
+              <p className="text-xs font-medium text-muted-foreground">{gt`Claim`}</p>
               <Textarea
                 rows={3}
                 aria-label={gt`Claim`}
@@ -317,29 +453,41 @@ function Page({
                 onChange={(e) => setSummary(e.target.value)}
               />
               {typeof node.body === "string" ? (
-                <Textarea
-                  rows={8}
-                  aria-label={gt`Page text`}
-                  value={body}
-                  maxLength={256000}
-                  onChange={(e) => setBody(e.target.value)}
-                />
+                <>
+                  <p className="text-xs font-medium text-muted-foreground">{gt`Page text`}</p>
+                  <Textarea
+                    rows={8}
+                    aria-label={gt`Page text`}
+                    value={body}
+                    maxLength={256000}
+                    onChange={(e) => setBody(e.target.value)}
+                  />
+                </>
               ) : null}
             </div>
           ) : (
             <>
-              {node.summary ? <p className="leading-relaxed">{node.summary}</p> : null}
-              {markdown && !review ? (
+              {markdown ? (
                 <div
                   onClickCapture={(event) => {
                     const href =
                       event.target instanceof Element
                         ? event.target.closest("a")?.getAttribute("href")
                         : null;
+                    if (href?.startsWith("#reader-evidence-")) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const item =
+                        node.evidence[Number(href.slice("#reader-evidence-".length)) - 1];
+                      if (item) openEvidence(item, event.metaKey || event.ctrlKey);
+                      return;
+                    }
                     if (!href?.startsWith("#reader-page-")) return;
                     event.preventDefault();
                     event.stopPropagation();
-                    const id = links.find((v) => "#reader-page-" + encodeURIComponent(v) === href);
+                    const id = Array.from(links).find(
+                      (v) => "#reader-page-" + encodeURIComponent(v) === href,
+                    );
                     const linked = findNode(model, id);
                     if (linked) open(nodeRef(linked));
                   }}
@@ -351,31 +499,84 @@ function Page({
                     parseRawHtml={false}
                   />
                 </div>
-              ) : !review ? (
-                <StructuredBody value={node.body} />
+              ) : typeof node.body !== "string" ? (
+                <StructuredBody value={node.body} node={node} />
               ) : null}
-              {node.kind === "flow" && !review ? (
+              {node.kind === "flow" ? (
                 <Sequence node={node} model={model} open={open} select={select} />
               ) : null}
             </>
           )}
         </div>
-        {node.evidence.length ? (
-          <section className="min-w-0 space-y-3">
-            <h3 className="font-medium">{gt`Evidence`}</h3>
-            {keyedRows(evidence).map(({ value: item, key }) => (
-              <Evidence key={key} workspace={workspace} node={node} item={item} compare={compare} />
+        <section className="min-w-0 space-y-2">
+          <h3 className="text-xs font-semibold text-muted-foreground">{gt`Evidence`}</h3>
+          {!evidence.size ? (
+            <p className="text-xs text-muted-foreground">
+              {writable && (draft || changed || node.status === "confirmed")
+                ? gt`No evidence yet. Select code in the right panel to add a reference.`
+                : gt`No evidence attached.`}
+            </p>
+          ) : null}
+          <div
+            className={
+              sideBySide || node.evidence.some((e) => e.status === "changed" || e.status === "lost")
+                ? "space-y-3"
+                : "flex flex-wrap items-start gap-x-4 gap-y-2"
+            }
+          >
+            {Array.from(evidence, ([key, item]) => (
+              <div key={key} className="min-w-0 max-w-full">
+                <Evidence
+                  workspace={workspace}
+                  node={node}
+                  item={item}
+                  compare={item.status === "changed" || item.status === "lost"}
+                  preview={review}
+                />
+              </div>
             ))}
-          </section>
-        ) : null}
+          </div>
+          {files.size ? (
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+              <span className="text-muted-foreground">{gt`Related files`}</span>
+              {Array.from(files, (file) => (
+                <InlineButton
+                  key={file}
+                  onClick={() => useRightPanelStore.getState().openFile(workspace.threadRef, file)}
+                >
+                  <span className="whitespace-normal wrap-anywhere">{file}</span>
+                </InlineButton>
+              ))}
+            </div>
+          ) : null}
+        </section>
       </div>
       {draft || changed || node.status === "confirmed" ? (
-        <footer className="space-y-2 border-t border-border pt-3">
+        <footer
+          className={
+            review
+              ? "sticky bottom-0 z-10 space-y-2 border-t border-border bg-background py-3"
+              : "space-y-2 border-t border-border pt-3"
+          }
+        >
           {!writable ? (
             <p className="text-xs text-muted-foreground">{gt`Write access is required to review this page.`}</p>
           ) : (
             <>
-              {!canConfirm && (draft || changed) ? (
+              {draft ? (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {editing
+                    ? gt`Saving writes the draft to .reader/ and logs the edit without confirming it.`
+                    : gt`Check the text against its sources. Confirming writes this page and its review record to .reader/.`}
+                </p>
+              ) : null}
+              {needsCheck && !editing && canConfirm ? (
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={verified} disabled={pending} onCheckedChange={setVerified} />
+                  {gt`I checked the flagged issues against the sources.`}
+                </label>
+              ) : null}
+              {!canConfirm && evidence.size > 0 && (draft || changed) ? (
                 <p className="text-xs text-warning-foreground">{gt`Resolve missing or outdated evidence before confirming.`}</p>
               ) : null}
               <div className="flex flex-wrap items-center gap-2">
@@ -404,7 +605,11 @@ function Page({
                       size="sm"
                       variant="ghost"
                       disabled={pending}
-                      onClick={() => setEditing(false)}
+                      onClick={() => {
+                        setEditing(false);
+                        setSummary(node.summary);
+                        setBody(typeof node.body === "string" ? node.body : "");
+                      }}
                     >{gt`Cancel`}</Button>
                   </>
                 ) : (
@@ -413,7 +618,8 @@ function Page({
                       <>
                         <Button
                           size="sm"
-                          disabled={pending || !canConfirm}
+                          variant={needsCheck ? "outline" : "default"}
+                          disabled={pending || !canConfirm || (needsCheck && !verified)}
                           onClick={() => void decide(draft ? "confirm" : "refresh")}
                         >
                           {draft ? gt`Confirm draft` : gt`Still true · refresh evidence`}
@@ -422,7 +628,10 @@ function Page({
                           size="sm"
                           variant="outline"
                           disabled={pending}
-                          onClick={() => setEditing(true)}
+                          onClick={() => {
+                            setEditing(true);
+                            setVerified(false);
+                          }}
                         >{gt`Edit claim`}</Button>
                       </>
                     ) : null}
@@ -446,24 +655,10 @@ function Page({
           ) : null}
         </footer>
       ) : null}
-      {!review && node.relevantFiles.length ? (
-        <div className="flex flex-wrap gap-2">
-          {node.relevantFiles.map((file) => (
-            <Button
-              key={file}
-              variant="link"
-              size="micro"
-              onClick={() => useRightPanelStore.getState().openFile(workspace.threadRef, file)}
-            >
-              {file}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-      {!review && related.length ? (
+      {!review && related.size ? (
         <section className="space-y-2 border-t border-border pt-3">
           <h3 className="font-medium">{gt`Related pages`}</h3>
-          {related.map((id) => {
+          {Array.from(related, (id) => {
             const linked = findNode(model, id);
             return linked ? (
               <button
@@ -472,22 +667,28 @@ function Page({
                 className="block w-full rounded-md p-1.5 text-left hover:bg-accent"
                 onClick={() => open(nodeRef(linked))}
               >
-                <span className="font-medium">{linked.title}</span>
+                <span className="font-medium">
+                  {displayName(linked.title, m(pageKinds[linked.kind]))}
+                </span>
                 <span className="block truncate text-xs text-muted-foreground">
                   {linked.summary}
                 </span>
               </button>
             ) : (
-              <p
-                key={id}
-                className="text-xs text-warning-foreground"
-              >{gt`Missing page · ${{ id }}`}</p>
+              <p key={id} className="text-xs text-warning-foreground">
+                {displayName(id, "") ? gt`Missing page · ${{ id }}` : gt`Missing page`}
+              </p>
             );
           })}
         </section>
       ) : null}
     </article>
   );
+}
+
+function showReviewStart(element: HTMLDivElement | null) {
+  const scroll = element?.closest("[data-reader-scroll]");
+  if (scroll) scroll.scrollTop = 0;
 }
 
 export function ReaderModelView({ workspace, open, content }: ModelProps & { content: ModelRef }) {
@@ -524,12 +725,29 @@ export function ReaderModelView({ workspace, open, content }: ModelProps & { con
   if (content.kind === "diagram" && content.diagram === "hotspots")
     return <Hotspots model={model} workspace={workspace} />;
   if (!selected)
-    return <p>{content.kind === "review" ? gt`No pages need review.` : gt`Page unavailable.`}</p>;
+    return (
+      <div className="space-y-2 py-4">
+        <h2 className="text-lg font-semibold">
+          {content.kind === "review" ? gt`No pages need review.` : gt`Page unavailable.`}
+        </h2>
+        <p className="text-sm text-muted-foreground">{gt`Choose another page in the sidebar or refresh the Wiki.`}</p>
+        <Button size="sm" variant="outline" onClick={refresh}>{gt`Reload model`}</Button>
+      </div>
+    );
   return (
     <div className="space-y-3">
       {content.kind === "review" && queue ? (
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
-          {gt`Needs review · ${{ count: queue.length }}`}
+        <div
+          key={selected.id}
+          ref={showReviewStart}
+          className="flex items-center justify-between border-b border-border pb-2 text-xs text-muted-foreground"
+        >
+          <div className="flex flex-wrap gap-x-2">
+            <span>{gt`Review queue · ${{ current: index + 1 }} of ${{ count: queue.length }}`}</span>
+            {queue.some((n) => n.status !== "draft") && (
+              <span className="text-warning-foreground">{gt`Needs review · ${{ count: queue.filter((n) => n.status !== "draft").length }}`}</span>
+            )}
+          </div>
           {queue.length > 1 ? (
             <Button
               variant="ghost"
@@ -539,7 +757,15 @@ export function ReaderModelView({ workspace, open, content }: ModelProps & { con
           ) : null}
         </div>
       ) : null}
-      {detail.data ? (
+      {content.kind === "review" && selected.status === "draft" && model.reviewStats && (
+        <div className="space-y-1 text-xs text-muted-foreground">
+          <p>{gt`Edited before confirmation · ${{ edited: model.reviewStats.edited }} of ${{ total: model.reviewStats.confirmed }}`}</p>
+          {model.reviewStats.consecutive >= 3 && detail.data?.evidence.length ? (
+            <p className="text-warning-foreground">{gt`Several pages were confirmed without changes. Check this page’s first citation against the source before continuing.`}</p>
+          ) : null}
+        </div>
+      )}
+      {detail.data?.id === selected.id ? (
         <Page
           key={model.snapshot + detail.data.version}
           workspace={workspace}
@@ -551,8 +777,12 @@ export function ReaderModelView({ workspace, open, content }: ModelProps & { con
         />
       ) : (
         <div>
-          <strong>{selected.title}</strong>
+          <h2 className="text-2xl font-semibold">{displayName(selected.title, gt`Wiki page`)}</h2>
           <p>{selected.summary}</p>
+          <p
+            role="status"
+            className="mt-3 text-xs text-muted-foreground"
+          >{gt`Loading page and evidence…`}</p>
         </div>
       )}
     </div>

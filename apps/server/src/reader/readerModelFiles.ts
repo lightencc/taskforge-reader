@@ -1,10 +1,12 @@
 import {
+  computeArchitectureDrift,
   parseCorrectionsJsonl,
   parseReaderYaml,
   validateReaderModel,
   validateRepoRelativePath,
   type ReaderNode,
 } from "@taskforge-reader/core";
+import type { ReaderSqliteStore } from "@taskforge-reader/mcp";
 import { ReaderModel, ReaderModelNode, ReaderRpcError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -46,6 +48,7 @@ const isNode = Schema.is(
       atRevision: Schema.Struct({ commit: Schema.String, dirtyHash: Schema.NullOr(Schema.String) }),
     }),
     body: Schema.Json,
+    call: ReaderModelNode.fields.call,
     anchors: Schema.Array(anchorSchema),
     relevantFiles: Schema.optionalKey(Schema.Array(Schema.String)),
     parentId: Schema.optionalKey(Schema.String),
@@ -147,7 +150,11 @@ export const makeModelFiles = Effect.gen(function* () {
     });
   });
 
-  const load = Effect.fn("ReaderModel.load")(function* (root: string, drafts: readonly unknown[]) {
+  const load = Effect.fn("ReaderModel.load")(function* (
+    root: string,
+    drafts: readonly unknown[],
+    store?: ReaderSqliteStore,
+  ) {
     const entries = new Map<string, Entry>();
     const sources: Entry[] = [];
     const config = yield* parse(root, "reader.yaml");
@@ -218,6 +225,19 @@ export const makeModelFiles = Effect.gen(function* () {
       try: () => parseCorrectionsJsonl(corrections ?? ""),
       catch: invalid,
     });
+    const edited = new Set<string>();
+    const stats = { confirmed: 0, edited: 0, consecutive: 0 };
+    for (const entry of history) {
+      if (!("action" in entry)) continue;
+      if (entry.action === "edit") edited.add(entry.nodeId);
+      if (entry.action === "confirm") {
+        stats.confirmed++;
+        if (edited.delete(entry.nodeId)) {
+          stats.edited++;
+          stats.consecutive = 0;
+        } else stats.consecutive++;
+      } else if (entry.action === "reject" || entry.action === "edit") stats.consecutive = 0;
+    }
     const rejected = new Set(
       history.filter((r) => "action" in r && r.action === "reject").map((r) => r.nodeId),
     );
@@ -235,7 +255,16 @@ export const makeModelFiles = Effect.gen(function* () {
     const names = new Set(nodes.flatMap((n) => [n.id, ...n.aliases]));
     for (const source of sources)
       if (!names.has(source.node.id)) entries.set(source.node.id, source);
-    const drift = yield* parse(root, ".cache/drift.json");
+    const analysis = yield* Effect.try({ try: () => store?.latestAnalysis(root), catch: invalid });
+    const inferred = !modules.length && !!analysis?.architecture.modules.length;
+    if (inferred && analysis)
+      for (const mod of analysis.architecture.modules)
+        modules.push({ id: mod.id, title: mod.title || mod.id });
+    const drift = analysis
+      ? inferred
+        ? { convergent: analysis.edges }
+        : computeArchitectureDrift(analysis.architecture, analysis.edges)
+      : yield* parse(root, ".cache/drift.json");
     const edges: ReaderModel["edges"][number][] = [];
     if (record(drift)) {
       for (const kind of ["divergent", "absent", "convergent"] as const) {
@@ -254,7 +283,7 @@ export const makeModelFiles = Effect.gen(function* () {
         }
       }
     }
-    const changes = yield* parse(root, ".cache/hotspots.json");
+    const changes = analysis?.hotspots ?? (yield* parse(root, ".cache/hotspots.json"));
     const hotspots =
       record(changes) && isHotspots(changes.hotspots)
         ? changes.hotspots.filter((h) => validateRepoRelativePath(h.path).ok).slice(0, 100)
@@ -272,6 +301,8 @@ export const makeModelFiles = Effect.gen(function* () {
       entries,
       corrections,
       modules,
+      ...(stats.confirmed ? { reviewStats: stats } : {}),
+      ...(inferred ? { inferred: true } : {}),
       edges,
       hotspots,
       temporalCouplings,

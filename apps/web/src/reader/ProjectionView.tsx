@@ -211,11 +211,11 @@ function useComparison({ workspace, content }: Pick<ReaderReportProps, "workspac
 export function ProjectionPreview(props: Pick<ReaderReportProps, "workspace" | "content">) {
   const gt = useGT();
   const { report, error } = useComparison(props);
-  if (error) return <span>{error}</span>;
+  if (error) return <span>{gt`Open the review to retry the comparison.`}</span>;
   if (!report) return <span>{gt`Comparing architecture…`}</span>;
   const count = report.added.filter((edge) => edge.violatedRule).length;
   return (
-    <span>
+    <span className="wrap-anywhere">
       {gt`Changed modules · ${{ modules: report.modules.length }}`}
       {" · "}
       {gt`New violations · ${{ count }}`}
@@ -244,7 +244,11 @@ export function ProjectionView({ workspace, content }: ReaderReportProps) {
   if (error)
     return (
       <div className="space-y-2 p-4 text-sm wrap-anywhere">
-        <p role="alert">{error}</p>
+        <p role="alert">{gt`Could not compare these versions.`}</p>
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer">{gt`Show details`}</summary>
+          {error}
+        </details>
         <Button
           variant="outline"
           size="sm"
@@ -256,21 +260,29 @@ export function ProjectionView({ workspace, content }: ReaderReportProps) {
       </div>
     );
   if (!report)
-    return <p className="p-4 text-sm text-muted-foreground">{gt`Comparing architecture…`}</p>;
+    return (
+      <p
+        role="status"
+        className="p-4 text-sm text-muted-foreground"
+      >{gt`Comparing architecture…`}</p>
+    );
   const pinned = { projectId, base: report.base, head: report.head };
   const description = detail ? (detail.title + "\n" + detail.body).slice(0, 8000) : "";
   const label = detail
     ? "#" + detail.number + " · " + detail.title
-    : report.base.slice(0, 7) + " → " + report.head.slice(0, 7);
+    : content.base === content.head + "^"
+      ? gt`Commit changes`
+      : content.base + " → " + content.head;
   return (
-    <article className="space-y-5 p-4">
-      <header className="space-y-1 wrap-anywhere">
-        <h2 className="text-lg font-semibold">{label}</h2>
-        {detail && (
-          <code className="text-xs text-muted-foreground">
-            {report.base.slice(0, 7)} → {report.head.slice(0, 7)}
-          </code>
-        )}
+    <article className="mx-auto min-w-0 max-w-5xl space-y-4 p-3 wrap-anywhere">
+      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="text-base font-semibold">{label}</h2>
+        <code
+          className="text-xs text-muted-foreground"
+          aria-description={report.base + " → " + report.head}
+        >
+          {report.base.slice(0, 7)} → {report.head.slice(0, 7)}
+        </code>
       </header>
       <ProjectionReportView
         report={report}

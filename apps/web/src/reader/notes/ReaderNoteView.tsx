@@ -17,6 +17,7 @@ import {
 import { Textarea } from "~/components/ui/textarea";
 import { assistantCitationNavigation } from "~/lib/assistantCitationNavigation";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { findNode, useModel } from "../model/model";
 import { NodeAmendment } from "./NodeAmendment";
 import { useNoteHost } from "./bridge";
 import { noteQuote, noteSource } from "./noteContext";
@@ -30,7 +31,7 @@ function useLabels() {
     moved: gt`Moved`,
     changed: gt`Needs review`,
     lost: gt`Stale / Lost`,
-    pending: gt`Open source to verify`,
+    pending: gt`Not yet verified`,
   };
 }
 
@@ -83,9 +84,10 @@ export function NoteEditor({
       });
   };
   return (
-    <div className="grid gap-2">
+    <div className="grid min-w-0 grid-cols-1 gap-2">
       <Textarea
         autoFocus
+        disabled={action.busy}
         size="sm"
         rows={3}
         aria-label={gt`Note text`}
@@ -107,7 +109,7 @@ export function NoteEditor({
       />
       <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs">
         <span className="me-auto text-muted-foreground">
-          {note?.visibility === "shared" ? gt`Updates the shared file` : gt`Personal`}
+          {note?.visibility === "shared" ? gt`Updates the shared file` : gt`Private to you`}
         </span>
         <Button
           size="xs"
@@ -115,11 +117,9 @@ export function NoteEditor({
           disabled={action.busy}
           onClick={onClose}
         >{gt`Cancel`}</Button>
-        <Button
-          size="xs"
-          disabled={!canEdit || action.busy || !body.trim()}
-          onClick={submit}
-        >{gt`Save`}</Button>
+        <Button size="xs" disabled={!canEdit || action.busy || !body.trim()} onClick={submit}>
+          {action.busy ? gt`Saving…` : gt`Save`}
+        </Button>
       </div>
       {action.error}
     </div>
@@ -139,7 +139,13 @@ export function NoteDetail(props: NoteProps & { note: ReaderNoteEntry; close?: (
   const [proposing, setProposing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const action = useAction();
-  const source = noteSource(anchor);
+  const { data: model } = useModel(workspace);
+  const source =
+    anchor.kind === "code"
+      ? noteSource(anchor)
+      : anchor.messageThread
+        ? gt`AI response`
+        : (model && findNode(model, anchor.nodeId)?.title) || anchor.nodeId;
   function locate() {
     const { threadRef } = workspace;
     close?.();
@@ -175,13 +181,21 @@ export function NoteDetail(props: NoteProps & { note: ReaderNoteEntry; close?: (
     }
   }
   const shared = note.visibility === "shared";
+  const needsRepair = note.status === "lost" || note.status === "changed";
+  const reattach = editable && host && (
+    <Button
+      size="xs"
+      variant={needsRepair ? "outline" : "ghost"}
+      onClick={() => {
+        close?.();
+        host.reattach(note);
+      }}
+    >{gt`Reattach`}</Button>
+  );
   return (
-    <article className="grid min-w-0 gap-3 text-sm wrap-anywhere">
+    <article className="grid min-w-0 grid-cols-1 gap-3 text-sm wrap-anywhere">
       <header className="flex flex-wrap items-center gap-1.5 text-xs">
-        <strong className="min-w-0 flex-1 font-mono">{source}</strong>
-        {close && <Button variant="ghost" size="xs" onClick={close}>{gt`Close`}</Button>}
-      </header>
-      <div className="flex flex-wrap gap-1">
+        <strong className="min-w-0 font-medium">{source}</strong>
         <Badge
           variant={
             note.status === "lost" ? "error" : note.status === "changed" ? "warning" : "outline"
@@ -189,16 +203,27 @@ export function NoteDetail(props: NoteProps & { note: ReaderNoteEntry; close?: (
         >
           {labels[note.status ?? "pending"]}
         </Badge>
-        <Badge variant="outline">{shared ? gt`Team` : gt`Personal`}</Badge>
+        <span className="text-muted-foreground">{shared ? gt`Team` : gt`Personal`}</span>
         {note.sharedWithAI && <Badge variant="info">{gt`Shared with AI`}</Badge>}
-      </div>
+        {close && (
+          <div className="ms-auto">
+            <Button variant="ghost" size="xs" onClick={close}>{gt`Close`}</Button>
+          </div>
+        )}
+      </header>
+      {note.status === "lost" && (
+        <p className="text-xs text-warning-foreground">{gt`The original selection is missing. The saved text is shown below.`}</p>
+      )}
+      {note.status === "changed" && (
+        <p className="text-xs text-warning-foreground">{gt`The source has changed. Check it against the saved text below.`}</p>
+      )}
       {note.status === "moved" && note.resolvedRange && (
-        <code className="text-xs">
-          {note.resolvedPath}:{note.resolvedRange.join("–")}
+        <code className="text-xs text-muted-foreground">
+          → {note.resolvedPath ?? source}:{note.resolvedRange.join("–")}
         </code>
       )}
       <blockquote className="max-h-44 overflow-auto border-s-2 border-warning/60 ps-3 text-xs whitespace-pre-wrap text-muted-foreground">
-        {noteQuote(anchor)}
+        {anchor.kind === "code" ? <code>{noteQuote(anchor)}</code> : anchor.quote}
       </blockquote>
       {proposing ? (
         <NodeAmendment
@@ -218,8 +243,10 @@ export function NoteDetail(props: NoteProps & { note: ReaderNoteEntry; close?: (
         />
       ) : (
         <>
-          <p className="whitespace-pre-wrap">{note.body}</p>
-          <div className="text-xs text-muted-foreground">{note.author}</div>
+          <p className="leading-relaxed whitespace-pre-wrap">{note.body}</p>
+          <div className="truncate text-xs text-muted-foreground">
+            {note.author.replace(/\s*<[^>]+>$/, "") || note.author}
+          </div>
           <div className="flex flex-wrap gap-1">
             <Button
               size="xs"
@@ -228,13 +255,6 @@ export function NoteDetail(props: NoteProps & { note: ReaderNoteEntry; close?: (
                 close?.();
               }}
             >{gt`Ask AI`}</Button>
-            {canEdit && (
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => setProposing(true)}
-              >{gt`Propose as page summary`}</Button>
-            )}
             {editable && (
               <Button
                 size="xs"
@@ -242,91 +262,103 @@ export function NoteDetail(props: NoteProps & { note: ReaderNoteEntry; close?: (
                 onClick={() => setEditing(true)}
               >{gt`Edit`}</Button>
             )}
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={locate}
-              disabled={anchor.kind === "code" && note.status === "lost"}
-            >
-              <LocateFixedIcon />
-              {gt`Locate`}
-            </Button>
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => {
-                openNoteTab(note.id, source);
-                close?.();
-              }}
-            >
-              <PanelRightOpenIcon />
-              {gt`Open in right panel`}
-            </Button>
-          </div>
-          {editable && (
-            <div className="flex flex-wrap gap-1 border-t pt-2">
+            {!(anchor.kind === "code" && note.status === "lost") && (
+              <Button size="xs" variant="ghost" onClick={locate}>
+                <LocateFixedIcon />
+                {gt`Locate`}
+              </Button>
+            )}
+            <div className="in-[[data-right-panel-surface-content]]:hidden">
               <Button
                 size="xs"
                 variant="ghost"
-                disabled={action.busy}
-                onClick={() =>
-                  void action.run(() => shareNote(note.id, shared ? "withdraw" : "share"))
-                }
+                onClick={() => {
+                  openNoteTab(note.id, source);
+                  close?.();
+                }}
               >
-                {shared ? gt`Withdraw from team` : gt`Share with team`}
+                <PanelRightOpenIcon />
+                {gt`Open in right panel`}
               </Button>
-              {shared && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={action.busy}
-                  onClick={() =>
-                    void action.run(() =>
-                      shareNote(note.id, note.sharedWithAI ? "revokeAI" : "allowAI"),
-                    )
-                  }
-                >
-                  {note.sharedWithAI ? gt`Revoke AI access` : gt`Allow AI to read`}
-                </Button>
-              )}
-              {host && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => {
-                    close?.();
-                    host.reattach(note);
-                  }}
-                >{gt`Reattach`}</Button>
-              )}
-              {deleting ? (
-                <>
-                  <Button
-                    size="xs"
-                    variant="destructive"
-                    disabled={action.busy}
-                    onClick={() =>
-                      void action.run(async () => {
-                        await deleteNote(note.id);
-                        if (close) close();
-                        else open({ kind: "notes" });
-                      })
-                    }
-                  >{gt`Confirm deletion`}</Button>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => setDeleting(false)}
-                  >{gt`Cancel`}</Button>
-                </>
-              ) : (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => setDeleting(true)}
-                >{gt`Delete`}</Button>
-              )}
             </div>
+            {needsRepair && reattach}
+          </div>
+          {canEdit && (
+            <details className="border-t pt-2 text-xs">
+              <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                {editable ? gt`Sharing and more actions` : gt`More actions`}
+              </summary>
+              {editable && (
+                <p className="mt-2 text-muted-foreground">
+                  {shared
+                    ? gt`Team members can read this note in the repository.`
+                    : gt`Sharing saves this note in the repository for your team.`}
+                </p>
+              )}
+              <div className="mt-1 flex flex-wrap gap-1">
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setProposing(true)}
+                >{gt`Propose as page summary`}</Button>
+                {editable && (
+                  <>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={action.busy}
+                      onClick={() =>
+                        void action.run(() => shareNote(note.id, shared ? "withdraw" : "share"))
+                      }
+                    >
+                      {shared ? gt`Withdraw from team` : gt`Share with team`}
+                    </Button>
+                    {shared && (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={action.busy}
+                        onClick={() =>
+                          void action.run(() =>
+                            shareNote(note.id, note.sharedWithAI ? "revokeAI" : "allowAI"),
+                          )
+                        }
+                      >
+                        {note.sharedWithAI ? gt`Revoke AI access` : gt`Allow AI to read`}
+                      </Button>
+                    )}
+                    {!needsRepair && reattach}
+                    {deleting ? (
+                      <>
+                        <Button
+                          size="xs"
+                          variant="destructive"
+                          disabled={action.busy}
+                          onClick={() =>
+                            void action.run(async () => {
+                              await deleteNote(note.id);
+                              if (close) close();
+                              else open({ kind: "notes" });
+                            })
+                          }
+                        >{gt`Confirm deletion`}</Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => setDeleting(false)}
+                        >{gt`Cancel`}</Button>
+                      </>
+                    ) : (
+                      <Button
+                        size="xs"
+                        variant="ghost-destructive"
+                        onClick={() => setDeleting(true)}
+                      >{gt`Delete`}</Button>
+                    )}
+                  </>
+                )}
+              </div>
+            </details>
           )}
         </>
       )}
@@ -348,20 +380,28 @@ function useEntries(workspace: NoteProps["workspace"]) {
   return { ...state, notes };
 }
 
-function ReaderNotesList(props: NoteProps) {
+function ReaderNotesList(props: NoteProps & { entries: ReturnType<typeof useEntries> }) {
   const { workspace, open } = props;
   const gt = useGT();
   const labels = useLabels();
   const action = useAction();
-  const { notes, canEdit, shareNote, loading, failed, refresh } = useEntries(workspace);
+  const { notes, canEdit, shareNote, loading, failed, refresh } = props.entries;
+  const { data: model } = useModel(workspace);
+  const pageTitles = new Map(model?.nodes.map((node) => [node.id, node.title]));
+  function sourceLabel(anchor: ReaderNoteEntry["anchor"]) {
+    if (anchor.kind === "code") return anchor.path;
+    return anchor.messageThread ? gt`AI response` : pageTitles.get(anchor.nodeId) || anchor.nodeId;
+  }
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [selected, setSelected] = useState<string[]>([]);
   const filter = query.toLowerCase().trim();
   const entries = notes.filter(
     (n) =>
-      (status === "all" || n.status === status) &&
-      (noteSource(n.anchor) + " " + n.body).toLowerCase().includes(filter),
+      (status === "all" || (n.status ?? "pending") === status) &&
+      (sourceLabel(n.anchor) + " " + noteSource(n.anchor) + " " + n.body)
+        .toLowerCase()
+        .includes(filter),
   );
   const groups = new Map<string, ReaderNoteEntry[]>();
   for (const note of entries) {
@@ -378,12 +418,14 @@ function ReaderNotesList(props: NoteProps) {
     moved: labels.moved,
     changed: labels.changed,
     lost: labels.lost,
+    pending: labels.pending,
   };
   return (
-    <section aria-label={gt`Notes`} className="grid min-w-0 gap-2 text-xs">
+    <section aria-label={gt`Notes`} className="grid min-w-0 grid-cols-1 gap-3 text-xs">
       <div className="flex items-center gap-1">
-        <strong className="me-auto">
-          {gt`Notes`} · {notes.length}
+        <strong className="me-auto text-sm font-medium">
+          {gt`Notes`} ·{" "}
+          {entries.length === notes.length ? notes.length : `${entries.length}/${notes.length}`}
         </strong>
         <Button size="icon-xs" variant="ghost" aria-label={gt`Refresh notes`} onClick={refresh}>
           <RefreshCwIcon />
@@ -392,31 +434,57 @@ function ReaderNotesList(props: NoteProps) {
       {failed ? (
         <span role="alert">{gt`Could not load notes.`}</span>
       ) : loading ? (
-        <span>{gt`Loading notes…`}</span>
+        <span role="status">{gt`Loading notes…`}</span>
       ) : notes.length === 0 ? (
-        <p className="text-muted-foreground">{gt`Select text or code to add a note.`}</p>
+        <div className="space-y-1 py-4">
+          <p className="text-sm font-medium">{gt`No notes yet`}</p>
+          <p className="text-muted-foreground">
+            {canEdit
+              ? gt`Select text in a Wiki page, AI response, code or diff, then choose “Add note”.`
+              : gt`Shared notes will appear here.`}
+          </p>
+        </div>
       ) : (
         <>
-          <Input
-            size="compact"
-            type="search"
-            placeholder={gt`Filter by page, file or note`}
-            aria-label={gt`Filter notes`}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <Select items={choices} value={status} onValueChange={(v) => setStatus(v ?? "all")}>
-            <SelectTrigger size="compact" aria-label={gt`Note status`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              {Object.entries(choices).map(([key, label]) => (
-                <SelectItem key={key} value={key}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
+          <div className="flex flex-wrap gap-2">
+            <div className="min-w-0 flex-1 basis-52">
+              <Input
+                size="compact"
+                type="search"
+                placeholder={gt`Filter by page, file or note`}
+                aria-label={gt`Filter notes`}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <div className="min-w-0 grow basis-32">
+              <Select items={choices} value={status} onValueChange={(v) => setStatus(v ?? "all")}>
+                <SelectTrigger size="compact" aria-label={gt`Note status`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  {Object.entries(choices).map(([key, label]) => (
+                    <SelectItem key={key} value={key}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+          </div>
+          {entries.length === 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+              {gt`No matching notes.`}
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  setQuery("");
+                  setStatus("all");
+                }}
+              >{gt`Clear filters`}</Button>
+            </div>
+          )}
           {checked.length > 0 && (
             <div className="flex flex-wrap gap-1">
               <Button
@@ -439,14 +507,23 @@ function ReaderNotesList(props: NoteProps) {
                       setSelected([]);
                     })
                   }
-                >{gt`Share with team`}</Button>
+                >
+                  {gt`Share with team`} · {personal.length}
+                </Button>
               )}
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => setSelected([])}
+              >{gt`Clear selection`}</Button>
             </div>
           )}
           {action.error}
           {Array.from(groups, ([name, group]) => (
             <div key={name} className="grid min-w-0 gap-1">
-              <h4 className="font-mono wrap-anywhere text-muted-foreground">{name}</h4>
+              <h4 className="font-medium wrap-anywhere text-muted-foreground">
+                {sourceLabel(group[0]!.anchor)}
+              </h4>
               {group.map((note) => (
                 <div key={note.id} className="flex items-center gap-2">
                   <Checkbox
@@ -463,7 +540,7 @@ function ReaderNotesList(props: NoteProps) {
                     className="min-w-0 flex-1 rounded-md px-1.5 py-1 text-start hover:bg-accent"
                     onClick={() => open({ kind: "notes", noteId: note.id })}
                   >
-                    <span className="line-clamp-2 wrap-anywhere">{note.body}</span>
+                    <span className="line-clamp-2 text-sm wrap-anywhere">{note.body}</span>
                     <span className="text-muted-foreground">
                       {labels[note.status ?? "pending"]} ·{" "}
                       {note.visibility === "shared" ? gt`Team` : gt`Personal`}
@@ -481,22 +558,36 @@ function ReaderNotesList(props: NoteProps) {
 
 export function ReaderNoteView({ noteId, ...props }: NoteProps & { noteId?: string | undefined }) {
   const gt = useGT();
-  const { notes, loading, failed } = useEntries(props.workspace);
+  const entries = useEntries(props.workspace);
+  const { notes, loading, failed, refresh } = entries;
   const note = notes.find((entry) => entry.id === noteId);
   return (
-    <div className="min-h-0 overflow-auto p-3">
+    <div className="mx-auto min-h-0 w-full max-w-3xl overflow-auto p-3">
       {!noteId ? (
-        <ReaderNotesList {...props} />
+        <ReaderNotesList {...props} entries={entries} />
       ) : note ? (
         <NoteDetail key={note.id} {...props} note={note} />
       ) : (
-        <p className="text-xs text-muted-foreground">
-          {loading
-            ? gt`Loading notes…`
-            : failed
-              ? gt`Could not load notes.`
-              : gt`Note unavailable.`}
-        </p>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <p role={failed ? "alert" : "status"}>
+            {loading
+              ? gt`Loading notes…`
+              : failed
+                ? gt`Could not load notes.`
+                : gt`Note unavailable.`}
+          </p>
+          {failed ? (
+            <Button size="xs" variant="outline" onClick={refresh}>{gt`Retry`}</Button>
+          ) : (
+            !loading && (
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => props.open({ kind: "notes" })}
+              >{gt`All notes`}</Button>
+            )
+          )}
+        </div>
       )}
     </div>
   );

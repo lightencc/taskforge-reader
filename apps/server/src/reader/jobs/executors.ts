@@ -22,7 +22,6 @@ export function makeExecutors(
   const execute: StageExecutors[string] = ({ snapshot, signal, repoRoot, progress }) => {
     const { jobId, currentStage: stage } = snapshot;
     if (stage !== "changes" && snapshot.scope?.changedFiles === 0) return { status: "skipped" };
-    if (stage === "behavior") return { status: "skipped", detail: "model" };
     return new Promise((resolve, reject) => {
       const worker = NodeChildProcess.spawn(
         host.executable,
@@ -42,6 +41,7 @@ export function makeExecutors(
             ELECTRON_RUN_AS_NODE: "1",
             GIT_CEILING_DIRECTORIES: NodePath.dirname(repoRoot),
             GIT_NO_LAZY_FETCH: "1",
+            READER_WIKI_AI: snapshot.ai ? "1" : "0",
           },
         },
       );

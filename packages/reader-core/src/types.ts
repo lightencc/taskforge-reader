@@ -83,6 +83,7 @@ export interface ReaderNode {
   refs: Readonly<Record<string, readonly string[]>>;
   relevantFiles?: readonly string[];
   parentId?: string;
+  call?: { site: number; definition: number; action: string };
   body: JsonValue;
 }
 export interface ReaderConfig {
@@ -221,6 +222,7 @@ export interface ReaderJobStage {
   error: string | null;
 }
 export interface ReaderJobSnapshot {
+  ai?: boolean;
   jobId: string;
   projectId: string;
   kind: ReaderJobKind;

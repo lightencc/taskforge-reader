@@ -5,6 +5,7 @@ import {
   type UnknownContextRecord,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
+import { CopyIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import type { ComposerThreadTarget } from "~/composerDraftStore";
 import { Button } from "~/components/ui/button";
@@ -88,37 +89,56 @@ export function CodeRefSelectionPopover({
     <div
       role="group"
       aria-label={gt`Selected lines`}
-      className="absolute inset-x-0 bottom-3 z-10 mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-lg border bg-popover p-2 text-xs shadow-md"
+      className="flex max-h-[50%] shrink-0 flex-wrap items-center gap-1 overflow-auto border-t bg-popover px-2 py-1.5 text-xs text-popover-foreground"
     >
-      <span>
-        L{startLine}–{endLine}
+      <span className="me-1 font-mono text-muted-foreground">
+        {startLine === endLine ? `L${startLine}` : `L${startLine}–${endLine}`}
       </span>
+      <Button size="xs" onClick={ask}>{gt`Ask AI`}</Button>
       {notes?.canEdit && (
         <>
-          <Button size="sm" variant="outline" onClick={() => addNote("add")}>{gt`Add note`}</Button>
+          <Button size="xs" variant="outline" onClick={() => addNote("add")}>{gt`Add note`}</Button>
           <Button
-            size="sm"
-            variant="outline"
+            size="xs"
+            variant="ghost"
             onClick={() => addNote("right")}
           >{gt`Note in right panel`}</Button>
           <Button
-            size="sm"
-            variant="outline"
+            size="xs"
+            variant="ghost"
             onClick={() => addNote("evidence")}
           >{gt`Mark as evidence`}</Button>
         </>
       )}
-      <Button size="sm" onClick={ask}>{gt`Ask AI`}</Button>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() =>
-          void writeTextToClipboard(label).then(dismiss, () =>
-            setError(gt`Could not copy reference.`),
-          )
-        }
-      >{gt`Copy ref`}</Button>
-      {error && <span role="alert">{error}</span>}
+      <div className="ms-auto flex">
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          aria-label={gt`Copy reference`}
+          title={gt`Copy reference`}
+          onClick={() =>
+            void writeTextToClipboard(label).then(dismiss, () =>
+              setError(gt`Could not copy reference.`),
+            )
+          }
+        >
+          <CopyIcon />
+        </Button>
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          aria-label={gt`Clear selection`}
+          title={gt`Clear selection`}
+          onClick={dismiss}
+        >
+          <XIcon />
+        </Button>
+      </div>
+      {error && (
+        <span role="alert" className="basis-full text-destructive-foreground">
+          {error}
+        </span>
+      )}
     </div>
   );
 }

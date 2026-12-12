@@ -22,7 +22,7 @@ function RelatedContent(props: CodeRefPanelProps) {
   const workspace = useReaderWorkspace(props.threadRef, props.draftTarget ?? props.threadRef);
   if (workspace && props.surface.content)
     return (
-      <div className="h-full overflow-auto">
+      <div className="h-full min-w-0 overflow-auto">
         <ReaderContentView
           workspace={workspace}
           content={props.surface.content}
@@ -32,15 +32,19 @@ function RelatedContent(props: CodeRefPanelProps) {
     );
   const { title, Icon } = readerPanelMeta(props.surface);
   return (
-    <section className="grid gap-2 p-4 text-sm">
+    <section className="grid min-w-0 gap-2 p-4 text-sm wrap-anywhere">
       <div className="flex items-center gap-2">
-        <Icon size={16} />
-        <h2>{title}</h2>
+        <Icon size={16} className="shrink-0 text-muted-foreground" />
+        <h2 className="font-medium">{title}</h2>
       </div>
       <p className="text-muted-foreground">
-        {props.surface.subkind === "page"
-          ? gt`No related page to display.`
-          : gt`No note to display.`}
+        {!workspace
+          ? gt`Open the project to view this tab.`
+          : props.surface.subkind === "page"
+            ? gt`Open a Wiki page in the right panel to compare it with what you’re reading.`
+            : props.surface.subkind === "projection-diff"
+              ? gt`Choose a file in the review to see its changes.`
+              : gt`Select a passage and choose “Note in right panel” to keep it here.`}
       </p>
     </section>
   );

@@ -141,7 +141,7 @@ export class ReaderJobRunner {
     }
   }
   startJob(
-    input: Pick<ReaderJobSnapshot, "projectId" | "kind" | "scope"> &
+    input: Pick<ReaderJobSnapshot, "projectId" | "kind" | "scope" | "ai"> &
       Pick<SavedJob, "repoRoot"> & {
         stageWeights?: Record<string, number>;
         executors: StageExecutors;
@@ -153,6 +153,7 @@ export class ReaderJobRunner {
       kind: input.kind,
       startedAt: new Date().toISOString(),
       ...(input.scope && { scope: input.scope }),
+      ...(input.ai ? { ai: true } : {}),
     });
     if (Object.values(input.stageWeights ?? {}).some((w) => !Number.isFinite(w) || w <= 0))
       throw new TypeError("Invalid stage weight");

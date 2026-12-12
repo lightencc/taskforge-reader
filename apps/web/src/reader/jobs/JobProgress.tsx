@@ -3,8 +3,16 @@ import { useAtomValue } from "@effect/atom-react";
 import type { ReaderJobSnapshot, ReaderRetryJobInput } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { msg, useGT, useMessages } from "gt-react";
-import { BookOpenIcon, CheckIcon, RefreshCwIcon } from "lucide-react";
+import { ArrowRightIcon, BookOpenIcon, CheckIcon, RefreshCwIcon, BotIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import {
+  Dialog,
+  DialogPopup,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogPanel,
+} from "~/components/ui/dialog";
 import { Button } from "~/components/ui/button";
 import { useNowSecond } from "~/hooks/useNowSecond";
 import { cn } from "~/lib/utils";
@@ -71,6 +79,11 @@ function Step({ stage }: { stage: Stage }) {
     }
     case "hotspots":
       return gt`Hotspots · ${{ count }}`;
+    case "behavior":
+    case "redraft": {
+      const [ai, total] = count.split("/");
+      return total ? gt`Drafts · ${{ total }} · AI-assisted · ${{ ai }}` : null;
+    }
     case "anchors":
       return gt`References checked · ${{ count }}`;
     case "review":
@@ -88,10 +101,12 @@ function Summary({ job, compact = false }: { job: ReaderJobSnapshot; compact?: b
   const complete = job.phase === "done";
   const title = complete
     ? job.scope?.changedFiles === 0
-      ? gt`Wiki is up to date`
-      : gt`Review Wiki drafts`
+      ? gt`No source changes`
+      : gt`View generation results`
     : job.phase === "running"
-      ? m(stageLabels[job.currentStage] ?? statuses.running)
+      ? job.currentStage === "behavior" && job.ai
+        ? gt`Explain key pages with Codex`
+        : m(stageLabels[job.currentStage] ?? statuses.running)
       : m(statuses[job.phase]);
   return (
     <span className="block min-w-0 flex-1 space-y-1.5">
@@ -99,13 +114,20 @@ function Summary({ job, compact = false }: { job: ReaderJobSnapshot; compact?: b
         <span className={cn("truncate", job.phase === "failed" && "text-destructive-foreground")}>
           {title}
         </span>
-        <span className="shrink-0 tabular-nums text-muted-foreground">{job.percent}%</span>
+        {complete ? (
+          <ArrowRightIcon className="size-3.5" />
+        ) : (
+          <span className="shrink-0 tabular-nums text-muted-foreground">{job.percent}%</span>
+        )}
       </span>
       <span
         role="progressbar"
         aria-label={gt`Wiki generation`}
         aria-valuenow={job.percent}
-        className={cn("block overflow-hidden rounded-full bg-muted", compact ? "h-1" : "h-1.5")}
+        className={cn(
+          "block overflow-hidden rounded-full bg-muted",
+          complete ? "sr-only" : compact ? "h-1" : "h-1.5",
+        )}
       >
         <span
           className={cn(
@@ -115,7 +137,7 @@ function Summary({ job, compact = false }: { job: ReaderJobSnapshot; compact?: b
           style={{ width: job.percent + "%" }}
         />
       </span>
-      {!compact && current && (
+      {!compact && current && !complete && (
         <span className="block text-xs text-muted-foreground empty:hidden">
           {active(job) && !current.detail ? (
             job.kind === "wiki-incremental" ? (
@@ -153,63 +175,200 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
   const permitted = useAtomValue(startJob.permissionAtom(environmentId));
   const start = useAtomCommand(startJob);
   const [pending, setPending] = useState(false);
+  const [choice, setChoice] = useState<"wiki-full" | "wiki-incremental" | null>(null);
+  const [failed, setFailed] = useState(false);
   if (!ready || error) return <Unavailable error={error} />;
-  const generate = async (kind: "wiki-full" | "wiki-incremental") => {
+  const generate = async (ai: boolean) => {
+    if (!choice || pending) return;
     setPending(true);
-    const result = await start({ environmentId, input: { ...input, kind } });
+    setFailed(false);
+    const result = await start({ environmentId, input: { ...input, kind: choice, ai } });
     setPending(false);
-    if (result._tag === "Success") open({ kind: "job", jobId: result.value.jobId });
+    if (result._tag === "Success") {
+      setChoice(null);
+      open({ kind: "job", jobId: result.value.jobId });
+    } else setFailed(true);
   };
-  if (!job)
-    return permitted ? (
-      <Button
-        size="compact"
-        variant="outline"
-        disabled={pending}
-        onClick={() => void generate("wiki-full")}
-      >
-        <BookOpenIcon />
-        {gt`Generate Wiki`}
-      </Button>
-    ) : null;
-  return (
-    <div className="flex min-w-0 items-center gap-2">
+  if (job && active(job))
+    return (
       <button
         type="button"
-        className="min-w-0 flex-1 rounded-md py-1.5 text-left hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        onClick={() =>
-          open(
-            job.phase === "done" && job.scope?.changedFiles !== 0
-              ? { kind: "review" }
-              : { kind: "job", jobId: job.jobId },
-          )
-        }
+        className="rounded-md px-1 py-2 text-left hover:bg-accent"
+        onClick={() => open({ kind: "job", jobId: job.jobId })}
       >
         <Summary job={job} compact />
       </button>
-      {permitted && !active(job) && (
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          disabled={pending}
-          title={gt`Update Wiki`}
-          aria-label={gt`Update Wiki`}
-          onClick={() => void generate("wiki-incremental")}
-        >
-          <RefreshCwIcon />
-        </Button>
-      )}
-      {permitted && !active(job) && (
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          disabled={pending}
-          title={gt`Regenerate Wiki`}
-          aria-label={gt`Regenerate Wiki`}
-          onClick={() => void generate("wiki-full")}
-        >
+    );
+  return (
+    <>
+      {job ? (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className="min-w-0 flex-1 rounded-md px-1 py-1.5 text-left hover:bg-accent"
+            onClick={() => open({ kind: "job", jobId: job.jobId })}
+          >
+            <Summary job={job} compact />
+          </button>
+          {permitted && (
+            <Button
+              size="xs"
+              variant="outline"
+              aria-label={gt`Update Wiki`}
+              title={gt`Update Wiki`}
+              onClick={() => setChoice(job.phase === "done" ? "wiki-incremental" : "wiki-full")}
+            >
+              <RefreshCwIcon />
+              {gt`Update`}
+            </Button>
+          )}
+        </div>
+      ) : permitted ? (
+        <Button size="sm" variant="outline" onClick={() => setChoice("wiki-full")}>
           <BookOpenIcon />
+          {gt`Generate Wiki`}
         </Button>
+      ) : null}
+      <Dialog
+        open={choice !== null}
+        onOpenChange={(next) => {
+          if (!next && !pending) {
+            setChoice(null);
+            setFailed(false);
+          }
+        }}
+      >
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>
+              {choice === "wiki-incremental" ? gt`Update Wiki` : gt`Generate Wiki`}
+            </DialogTitle>
+            <DialogDescription>{gt`Start with the overview and follow its references. Generating drafts does not write to your repository. Saving edits or reviewing pages does.`}</DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <div className="space-y-4">
+              {job && (
+                <div className="flex gap-2">
+                  {job.phase === "done" && (
+                    <Button
+                      size="sm"
+                      variant={choice === "wiki-incremental" ? "default" : "outline"}
+                      aria-pressed={choice === "wiki-incremental"}
+                      onClick={() => setChoice("wiki-incremental")}
+                    >{gt`Incremental update`}</Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant={choice === "wiki-full" ? "default" : "outline"}
+                    aria-pressed={choice === "wiki-full"}
+                    onClick={() => setChoice("wiki-full")}
+                  >{gt`Regenerate Wiki`}</Button>
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <Button disabled={pending} onClick={() => void generate(false)}>
+                  <BookOpenIcon />
+                  {gt`Build a local outline`}
+                </Button>
+                <p className="text-sm text-muted-foreground">{gt`Scan files and dependencies on this machine. No model calls.`}</p>
+              </div>
+              <div className="space-y-1.5 border-t pt-4">
+                <Button variant="outline" disabled={pending} onClick={() => void generate(true)}>
+                  <BotIcon />
+                  {gt`Explain with Codex`}
+                </Button>
+                <p className="text-sm text-muted-foreground">{gt`Send selected source and documentation excerpts to Codex for up to six key pages. Uses the server’s Codex CLI login and model quota. Other pages keep their local outline.`}</p>
+              </div>
+              {failed && (
+                <p
+                  role="alert"
+                  className="text-sm text-destructive-foreground"
+                >{gt`Could not start generation. Check project access and whether a job is already running.`}</p>
+              )}
+            </div>
+          </DialogPanel>
+        </DialogPopup>
+      </Dialog>
+    </>
+  );
+}
+
+function Results({ workspace, job, open }: JobProps & { job: ReaderJobSnapshot }) {
+  const gt = useGT();
+  const { data, error, isPending } = useModel(workspace);
+  const nodes = data?.nodes.filter((n) => n.status !== "source") ?? [];
+  const drafts = nodes.filter((n) => n.status === "draft").length;
+  const changed = nodes.filter((n) => n.status === "needs-review" || n.status === "stale").length;
+  const review = changed > 0 || drafts > 0;
+  const overview = nodes.find((n) => n.kind === "overview");
+  const first = overview ?? nodes[0];
+  const stage = job.stages.find((s) => s.id === "behavior" || s.id === "redraft");
+  const assisted = Number(stage?.detail?.split("/")[0]) || 0;
+  const warnings = job.stages.filter((s) => s.status === "warning");
+  const incomplete = warnings.length > 0;
+  const modules = nodes.filter((n) => n.kind === "module").length;
+  const flows = nodes.filter((n) => n.kind === "flow").length;
+  const tour = nodes.find((n) => n.kind === "tour");
+  const unchanged = job.scope?.changedFiles === 0;
+  return (
+    <div className="space-y-3 rounded-xl border bg-card p-4">
+      <h3 className="text-base font-semibold">{gt`Current Wiki`}</h3>
+      {isPending && !data ? (
+        <p>{gt`Loading…`}</p>
+      ) : error ? (
+        <p role="alert">{gt`Could not load pages. Reopen the repository to retry.`}</p>
+      ) : first ? (
+        <>
+          <p className="text-muted-foreground">{gt`Pages · ${{ count: nodes.length }} · Drafts · ${{ drafts }}`}</p>
+          {changed > 0 && (
+            <p className="text-warning-foreground">{gt`Source evidence changed on ${{ count: changed }} pages. Review those first.`}</p>
+          )}
+          {(modules > 0 || flows > 0) && (
+            <p className="text-sm">{gt`Modules · ${{ modules }} · Call flows · ${{ flows }}`}</p>
+          )}
+          {unchanged ? (
+            <p>{gt`No files changed. Previous drafts and their review status were kept.`}</p>
+          ) : job.ai && assisted ? (
+            <p>{gt`Codex expanded ${{ count: assisted }} pages. Check the citations before confirming.`}</p>
+          ) : job.ai ? (
+            <p className="text-warning-foreground">{gt`No AI text was accepted. The local outline is available. Check the Codex login and source evidence before retrying.`}</p>
+          ) : (
+            <p>{gt`Local outline based on source files. No AI was used.`}</p>
+          )}
+          {(!overview || (incomplete && !changed)) && (
+            <p className="text-warning-foreground">
+              {!overview
+                ? gt`No overview yet. Regenerate the full Wiki to rebuild the reading guide.`
+                : warnings.some((s) => s.id === "pending-confirm" || s.id === "review")
+                  ? gt`Some drafts need manual checks. Open the review queue to see the issues and their sources.`
+                  : gt`Some checks need attention. Review the steps and page evidence below.`}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => open({ kind: "wiki-page", nodeId: first.id })}>
+              {overview ? gt`Read overview` : gt`Open first page`}
+              <ArrowRightIcon />
+            </Button>
+            {tour && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => open({ kind: "wiki-page", nodeId: tour.id })}
+              >
+                {gt`Find the code entry points`}
+              </Button>
+            )}
+            {review && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => open({ kind: "review" })}
+              >{gt`Review Wiki drafts`}</Button>
+            )}
+          </div>
+        </>
+      ) : (
+        <p>{gt`No readable pages were found. Check the selected folder and ignored files before regenerating.`}</p>
       )}
     </div>
   );
@@ -218,7 +377,17 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
 // ContentCard owns the button and keyboard activation around this preview.
 export function JobProgressPreview({ workspace, jobId }: CardProps) {
   const { job, error } = useJob(workspace, jobId);
-  return job ? <Summary job={job} /> : <Unavailable error={error} />;
+  if (!job) return <Unavailable error={error} />;
+  const stage = job.stages.find((s) => s.id === "behavior" || s.id === "redraft");
+  if (job.phase !== "done" || !stage?.detail?.includes("/")) return <Summary job={job} />;
+  return (
+    <>
+      <span className="sr-only">
+        <Summary job={job} />
+      </span>
+      <Step stage={stage} />
+    </>
+  );
 }
 
 function LiveDuration({ startedAt }: { startedAt: string }) {
@@ -254,7 +423,7 @@ export function JobProgressView({
   return (
     <section className="mx-auto w-full max-w-3xl space-y-5 p-4 text-sm">
       <header className="space-y-3">
-        <h2 className="font-semibold">
+        <h2 className={job.phase === "done" && !historical ? "sr-only" : "font-semibold"}>
           {job.kind === "wiki-full" ? gt`Wiki generation` : gt`Incremental update`}
         </h2>
         {job.scope && (
@@ -262,50 +431,67 @@ export function JobProgressView({
             {gt`Files changed since ${{ commit: job.scope.sinceCommit.slice(0, 8) }} · ${{ count: job.scope.changedFiles }}`}
           </p>
         )}
-        <Summary job={job} />
+        <div className={job.phase === "done" && !historical ? "sr-only" : undefined}>
+          <Summary job={job} />
+        </div>
       </header>
+      {job.phase === "done" && !historical && (
+        <Results job={job} workspace={workspace} open={open} />
+      )}
       {!collapsed && (
         <>
-          <ol className="divide-y divide-border/50">
-            {job.stages.map((stage) => {
-              const status = stage.status === "running" && !running ? job.phase : stage.status;
-              return (
-                <li
-                  key={stage.id}
-                  className={cn(
-                    "flex items-center justify-between gap-3 py-2.5",
-                    status === "failed" && "text-destructive-foreground",
-                    status === "warning" && "text-warning-foreground",
-                    status === "pending" && "text-muted-foreground",
-                  )}
-                >
-                  <span className="flex items-center gap-2">
-                    {status === "done" ? (
-                      <CheckIcon className="size-3.5" />
-                    ) : (
-                      <span
-                        className={cn(
-                          "mx-1 size-1.5 rounded-full",
-                          status === "running" ? "bg-primary" : "bg-current opacity-40",
-                        )}
-                      />
+          <details open={job.phase !== "done"}>
+            <summary className="cursor-pointer text-sm font-medium">{gt`Analysis details`}</summary>
+            <ol className="divide-y divide-border/50">
+              {job.stages.map((stage) => {
+                const status = stage.status === "running" && !running ? job.phase : stage.status;
+                return (
+                  <li
+                    key={stage.id}
+                    className={cn(
+                      "flex items-center justify-between gap-3 py-2.5",
+                      status === "failed" && "text-destructive-foreground",
+                      status === "warning" && "text-warning-foreground",
+                      status === "pending" && "text-muted-foreground",
                     )}
-                    {m(stageLabels[stage.id] ?? statuses.pending)}
-                  </span>
-                  <span className="flex items-baseline gap-3 text-xs tabular-nums">
-                    {stage.startedAt &&
-                      (stage.endedAt ? (
-                        formatDuration(Date.parse(stage.endedAt) - Date.parse(stage.startedAt), m)
-                      ) : running ? (
-                        <LiveDuration startedAt={stage.startedAt} />
-                      ) : null)}
-                    <span>{m(statuses[status])}</span>
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-          {recent.length > 0 && (
+                  >
+                    <span className="flex items-center gap-2">
+                      {status === "done" ? (
+                        <CheckIcon className="size-3.5" />
+                      ) : (
+                        <span
+                          className={cn(
+                            "mx-1 size-1.5 rounded-full",
+                            status === "running" ? "bg-primary" : "bg-current opacity-40",
+                          )}
+                        />
+                      )}
+                      <span>
+                        {stage.id === "behavior" && job.ai
+                          ? gt`Explain key pages with Codex`
+                          : m(stageLabels[stage.id] ?? statuses.pending)}
+                        {stage.status !== "running" && (
+                          <span className="block text-xs font-normal text-muted-foreground empty:hidden">
+                            <Step stage={stage} />
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                    <span className="flex items-baseline gap-3 text-xs tabular-nums">
+                      {stage.startedAt &&
+                        (stage.endedAt ? (
+                          formatDuration(Date.parse(stage.endedAt) - Date.parse(stage.startedAt), m)
+                        ) : running ? (
+                          <LiveDuration startedAt={stage.startedAt} />
+                        ) : null)}
+                      <span>{m(statuses[status])}</span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </details>
+          {running && recent.length > 0 && (
             <div className="space-y-1 rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">
               <h3 className="mb-2 font-medium text-foreground">{gt`Recent activity`}</h3>
               {recent.map((s) => (
@@ -314,11 +500,6 @@ export function JobProgressView({
                 </p>
               ))}
             </div>
-          )}
-          {job.phase === "done" && job.stages.at(-1)?.status === "warning" && (
-            <p className="text-xs text-warning-foreground">
-              {gt`Static drafts need review. Some Wiki quality checks did not pass.`}
-            </p>
           )}
         </>
       )}
@@ -359,7 +540,7 @@ export function JobProgressView({
             )}
           </>
         )}
-        {job.phase === "done" && (
+        {job.phase === "done" && historical && (
           <Button
             size="sm"
             onClick={() => open({ kind: "review" })}

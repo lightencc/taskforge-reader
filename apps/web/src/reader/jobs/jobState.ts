@@ -22,7 +22,12 @@ export interface JobProps {
     workspaceRoot: string;
     draftTarget: ComposerThreadTarget;
   };
-  open: (ref: { kind: "job"; jobId: string } | { kind: "review" }) => void;
+  open: (
+    ref:
+      | { kind: "job"; jobId: string }
+      | { kind: "review" }
+      | { kind: "wiki-page"; nodeId: string },
+  ) => void;
 }
 
 export const startJob = createEnvironmentRpcCommand(connectionAtomRuntime, {
