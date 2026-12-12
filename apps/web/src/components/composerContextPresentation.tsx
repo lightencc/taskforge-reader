@@ -1,3 +1,4 @@
+import { isReaderRef, readerDraftChip } from "../reader/readerContextPresentation"; // reader-seam: S8
 import ChatMarkdown from "./ChatMarkdown";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { isUserAuthoredReviewComment } from "@t3tools/shared/reviewCommentFormat";
@@ -660,6 +661,7 @@ export function ComposerContextReferenceChip(props: {
   label: string;
 }): ReactElement {
   const records = use(ComposerContextRecordsContext);
+  if (isReaderRef(props)) return readerDraftChip(props); // reader-seam: S8
   return composerContextPresentationRegistry.render(props.kind, records.get(props.contextId), {
     label: props.label,
   });

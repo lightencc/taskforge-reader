@@ -1,3 +1,4 @@
+import { mergeReaderRecords } from "../../reader/readerCodeRefContext"; // reader-seam: S8
 import {
   CommandId,
   type EnvironmentId,
@@ -405,6 +406,7 @@ export function restoreComposerDraft(
     draftTarget,
     current?.prompt.trim() ? `${current.prompt}\n\n${snapshot.draftText}` : snapshot.draftText,
   );
+  mergeReaderRecords(draftTarget, snapshot.readerRecords); // reader-seam: S8
   store.setReplyTo(draftTarget, current?.replyTo ?? snapshot.replyTo);
   store.addImages(draftTarget, images);
   store.addFiles(draftTarget, snapshot.files);

@@ -1,3 +1,4 @@
+import { withReaderRecords } from "../../reader/readerContextPresentation"; // reader-seam: S8
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -4999,7 +5000,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Outside the form: React events bubble through portals into the composer's form handlers.
   return (
     <>
-      {composerForm}
+      {withReaderRecords(composerForm, composerDraft.readerRecords) /* reader-seam: S8 */}
       {addProviderRequest ? (
         <Suspense fallback={null}>
           <LazyComposerAddProviderDialog
