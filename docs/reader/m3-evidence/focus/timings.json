@@ -1,0 +1,60 @@
+{
+  "viewport": [1440, 920],
+  "readingHeight": 868,
+  "availableHeight": 868,
+  "readingWidth": 1184,
+  "availableWidth": 1184,
+  "mainComposerInitiallyHidden": true,
+  "firstEscape": true,
+  "draftPreserved": true,
+  "answerVisible": true,
+  "restored": true,
+  "threadCards": 1,
+  "errors": [],
+  "samples": [
+    {
+      "ms": 61.3,
+      "chat": false,
+      "delta": 0
+    },
+    {
+      "ms": 27.2,
+      "chat": true,
+      "delta": 0
+    },
+    {
+      "ms": 29.8,
+      "chat": false,
+      "delta": 0
+    },
+    {
+      "ms": 27.4,
+      "chat": true,
+      "delta": 0
+    },
+    {
+      "ms": 30.3,
+      "chat": false,
+      "delta": 0
+    },
+    {
+      "ms": 27.7,
+      "chat": true,
+      "delta": 0
+    },
+    {
+      "ms": 28.4,
+      "chat": false,
+      "delta": 0
+    },
+    {
+      "ms": 26.3,
+      "chat": true,
+      "delta": 0
+    }
+  ],
+  "articleOffsetPx": {
+    "before": 180,
+    "reopened": 180
+  }
+}

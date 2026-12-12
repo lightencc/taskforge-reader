@@ -57,6 +57,8 @@ export function buildReaderCodeRefContextRecord(payload: ReaderCodeRefPayload) {
   });
 }
 
+export const readerQuestions = new EventTarget();
+
 export function mergeReaderRecords(
   target: ComposerThreadTarget,
   records?: readonly UnknownContextRecord[],
@@ -65,6 +67,7 @@ export function mergeReaderRecords(
   if (!records?.length) return;
   const key = resolveComposerDraftKey(useComposerDraftStore.getState(), target);
   if (!key) return;
+  if (insertAtCaret) readerQuestions.dispatchEvent(new CustomEvent("ask", { detail: key }));
   const inserted = insertAtCaret && draftInsertionHandler(key)?.(records);
   useComposerDraftStore.setState((state) => {
     const draft = state.draftsByThreadKey[key] ?? createEmptyThreadDraft();

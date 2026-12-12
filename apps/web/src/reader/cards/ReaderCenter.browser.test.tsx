@@ -54,7 +54,7 @@ function Chat({
   return (
     <div className="relative flex flex-col" style={{ height: 560, width: 720 }}>
       <ReaderCenter reader={reader} listRef={listRef} composerRef={{ current: null }} inset={64} />
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div data-workspace-area="conversation" className="relative flex min-h-0 flex-1 flex-col">
         <MessagesTimeline
           reader={reader}
           listRef={listRef}
@@ -83,7 +83,11 @@ function Chat({
           onIsAtEndChange={() => {}}
         />
       </div>
-      <input className="absolute bottom-0" defaultValue="Unsent" />
+      <input
+        data-chat-composer-overlay="true"
+        className="absolute bottom-0"
+        defaultValue="Unsent"
+      />
     </div>
   );
 }
@@ -101,7 +105,15 @@ it("keeps a blank draft and isolates reading across thread switches and card del
   );
   const region = screen.getByRole("region", { name: "Reading view" });
   await expect.element(region).toBeVisible();
-  expect(document.activeElement).toBe(draft);
+  expect(region.element().clientHeight).toBe(560);
+  expect(getComputedStyle(draft).visibility).toBe("hidden");
+  await screen.getByRole("button", { name: "Ask about this content" }).click();
+  await expect.element(screen.getByRole("button", { name: "Minimize chat" })).toBeVisible();
+  expect(getComputedStyle(draft).visibility).toBe("visible");
+  expect(region.element().clientHeight).toBe(560);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(region).toBeVisible();
+  expect(getComputedStyle(draft).visibility).toBe("hidden");
   const card = { cardId: "remote", content: { kind: "review" } as const, createdAt };
   await act(() => insertReaderCard(other, card, true));
   await act(() => insertReaderCard(other, card, false));
@@ -116,8 +128,10 @@ it("keeps a blank draft and isolates reading across thread switches and card del
   await expect.element(screen.getByRole("button", { name: /Review queue/ })).toBeVisible();
   await screen.rerender(<Chat entries={[]} listRef={listRef} active={active} />);
   await expect.element(region.getByRole("heading", { name: content.nodeId })).toBeVisible();
-  expect(screen.getByRole("textbox").element()).toBe(draft);
+
   await screen.getByRole("button", { name: "Collapse reading view" }).click();
+  expect(screen.getByRole("textbox").element()).toBe(draft);
+  expect(draft.value).toBe("Unsent");
   await expect.element(region).not.toBeInTheDocument();
 });
 
