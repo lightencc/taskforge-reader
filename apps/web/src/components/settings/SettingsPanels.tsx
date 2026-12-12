@@ -1,3 +1,4 @@
+import { showUpstreamOffers } from "~/reader/uiVisibility";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
@@ -380,7 +381,7 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
-      {hasDesktopBridge ? (
+      {showUpstreamOffers && hasDesktopBridge ? (
         <SettingsRow
           {...setting("update-track")}
           description={
@@ -456,7 +457,7 @@ function AboutVersionSection() {
             </Select>
           }
         />
-      ) : selectedHostedAppChannel ? (
+      ) : showUpstreamOffers && selectedHostedAppChannel ? (
         <SettingsRow
           {...setting("update-track")}
           description={gt`Switches the hosted app release channel.`}
@@ -485,7 +486,7 @@ function AboutVersionSection() {
           }
         />
       ) : null}
-      {hasDesktopBridge ? <CliCommandSettingsRow /> : null}
+      {showUpstreamOffers && hasDesktopBridge ? <CliCommandSettingsRow /> : null}
       {switchChannel === null ? null : (
         <UpdateTrackSwitchDialog channel={switchChannel} onClose={() => setSwitchChannel(null)} />
       )}
@@ -516,7 +517,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   const isBackgroundActivityDirty = hasChangedBackgroundActivitySettings(settings);
 
   const changedSettingLabels = [
-    ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
+    ...(showUpstreamOffers && hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
     ...(theme !== "system" ? [gt`Theme`] : []),
     ...(!followSystem ? [gt`Follow system`] : []),
     ...(themeHalves !== null ? [gt`Theme mix`] : []),
@@ -811,7 +812,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       pullRequestLinksOpenInApp: DEFAULT_UNIFIED_SETTINGS.pullRequestLinksOpenInApp,
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
     });
-    setHiddenNavigationEntries([]);
+    if (showUpstreamOffers) setHiddenNavigationEntries([]);
     onRestored?.();
   };
 
@@ -911,7 +912,7 @@ export function GeneralSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="sidebar" title={gt`Sidebar`}>
-        <SidebarNavigationSettings />
+        {showUpstreamOffers ? <SidebarNavigationSettings /> : null}
         <SettingsRow
           {...setting("project-grouping")}
           description={<T>Combine matching repositories across environments.</T>}
@@ -992,7 +993,7 @@ export function GeneralSettingsPanel() {
           description={
             <T>
               Fold working and monitoring threads into a Working section. They return to the top of
-              the inbox when they need you. The boring sidebar in Labs has no Working section.
+              the inbox when they need you.
             </T>
           }
           resetAction={
@@ -2613,7 +2614,7 @@ export function AboutSettingsPanel() {
             />
           </>
         )}
-        <MobileAppSettingsRow />
+        {showUpstreamOffers ? <MobileAppSettingsRow /> : null}
         {primaryEnvironmentId === null ? null : (
           <SettingsRow
             {...setting("welcome-page")}

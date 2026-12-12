@@ -21,8 +21,7 @@ import {
 import type { ThreadPanelPresentation } from "./rightPanelLayout";
 import type { ChatFileAttachment } from "./types";
 
-// reader-seam: S2
-import * as Reader from "./reader/readerSurface";
+import * as Reader from "./reader/readerSurface"; // reader-seam: S2
 export type { ReaderSurface } from "./reader/readerSurface";
 export { isPreviewSurface } from "./reader/readerSurface";
 
@@ -234,8 +233,7 @@ interface RightPanelStoreState {
     line?: number,
     tabMode?: FileTabMode,
   ) => void;
-  // reader-seam: S2
-  openReaderCodeRef: (ref: ScopedThreadRef, target: Reader.ReaderCodeRefTarget) => void;
+  openReaderCodeRef: (ref: ScopedThreadRef, target: Reader.ReaderCodeRefTarget) => void; // reader-seam: S2
   openReaderSurface: (ref: ScopedThreadRef, surface: Reader.ReaderSurface) => void;
   keepSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
   keepFile: (ref: ScopedThreadRef, relativePath: string) => void;
@@ -385,7 +383,9 @@ type FileSurface = Extract<RightPanelSurface, { kind: "file" }>;
 export function isPreviewFileSurface(
   surface: RightPanelSurface,
 ): surface is FileSurface & { tabMode: "preview" } {
-  return surface.kind === "file" && Reader.isPreviewSurface(surface); // reader-seam: S2
+  return (
+    surface.kind === "file" && surface.tabMode === "preview" && surface.attachment === undefined
+  );
 }
 
 // Workspace entry paths use '/', including on Windows.
@@ -1326,8 +1326,8 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             };
           }),
         ),
-      // reader-seam: S2
       openReaderCodeRef: (ref, target) =>
+        // reader-seam: S2
         get().openReaderSurface(ref, Reader.readerCodeRefSurface(target)),
       openReaderSurface: (ref, surface) =>
         set((state) =>
@@ -1526,8 +1526,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             const moving = current.surfaces
               .filter((surface) => movingIds.has(surface.id))
               .map((surface) => {
-                // reader-seam: S2
-                if (!Reader.isPreviewSurface(surface)) return surface;
+                if (!Reader.isPreviewSurface(surface)) return surface; // reader-seam: S2
                 return Reader.keptSurface(surface);
               });
             const surfaces = current.surfaces.filter((surface) => !movingIds.has(surface.id));

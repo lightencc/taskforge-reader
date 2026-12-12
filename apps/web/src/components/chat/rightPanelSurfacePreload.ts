@@ -32,8 +32,7 @@ export function preloadThreadPullRequestsPanel(): void {
 
 export function preloadRightPanelSurface(kind: RightPanelSurface["kind"]): void {
   switch (kind) {
-    // reader-seam: S3
-    case "reader":
+    case "reader": // reader-seam: S3
       preloadChunk(loadReaderPanel);
       return;
     case "pull-request":
