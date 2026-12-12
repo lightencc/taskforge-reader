@@ -34,10 +34,11 @@ export function referencedReaderRecords(prompt: string, records?: readonly Unkno
   };
 }
 
+export const READER_PROJECTION_KIND = "reader-projection";
 export const READER_CODE_REF_KIND = "reader-code-ref";
 
 export function textForSendCommands(prompt: string) {
   return replaceComposerContextReferences(prompt, (ref) =>
-    ref.kind === READER_CODE_REF_KIND ? ref.source : "",
+    ref.kind === READER_CODE_REF_KIND || ref.kind === READER_PROJECTION_KIND ? ref.source : "",
   ).trim();
 }

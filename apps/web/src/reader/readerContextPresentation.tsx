@@ -3,6 +3,7 @@ import type { ComposerContextRecord, UnknownContextRecord } from "@t3tools/contr
 import { FileCode2Icon } from "lucide-react";
 import { ContextChipShell } from "../components/contextChipParts";
 import { READER_CODE_REF_KIND } from "./readerCodeRefContext";
+import { READER_PROJECTION_KIND } from "./readerDraftRecords";
 import { ReaderCodeRefContextChip } from "./ReaderCodeRefContextChip";
 
 export type ReaderExtension = ComposerContextRecord;
@@ -12,7 +13,9 @@ export function renderReaderContext(
   record?: ComposerContextRecord,
   copyMarkdown?: string,
 ) {
-  return kind === READER_CODE_REF_KIND && record?.kind === kind && "payload" in record ? (
+  return (kind === READER_CODE_REF_KIND || kind === READER_PROJECTION_KIND) &&
+    record?.kind === kind &&
+    "payload" in record ? (
     <ReaderCodeRefContextChip record={record} copyMarkdown={copyMarkdown} />
   ) : null;
 }
@@ -44,7 +47,7 @@ function ReaderDraftChip({ reference, compact }: { reference: Reference; compact
 }
 
 export function isReaderRef(reference: Reference) {
-  return reference.kind === READER_CODE_REF_KIND;
+  return reference.kind === READER_CODE_REF_KIND || reference.kind === READER_PROJECTION_KIND;
 }
 
 export function readerDraftChip(reference: Reference, compactKey?: string | number) {
