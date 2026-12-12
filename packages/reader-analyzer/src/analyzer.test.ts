@@ -1,0 +1,349 @@
+// oxlint-disable effecttsgo/node-builtin-import -- standalone Node fixtures exercise real repositories
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeOS from "node:os";
+import * as NodeCrypto from "node:crypto";
+import * as NodeChildProcess from "node:child_process";
+import { it, expect } from "vite-plus/test";
+import {
+  hashNormalizedSnippet,
+  parseCorrectionsJsonl,
+  stringifyReaderYaml,
+  type CodeAnchor,
+  type ReaderNode,
+} from "@taskforge-reader/core";
+import {
+  analyzeRepository,
+  analyzeHotspots,
+  compileMap,
+  confirmNode,
+  currentRevision,
+  extractSymbols,
+  initReader,
+  keepConfirmedCommitRef,
+  readText,
+  resolveGitAnchor,
+  reviewNode,
+  writeText,
+  writeNodes,
+} from "./index.ts";
+import { git } from "./git.ts";
+
+function fixture(files: Record<string, string>) {
+  const tmp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "reader-analyzer-")),
+    repoRoot = NodePath.join(tmp, "repo"),
+    readerDir = NodePath.join(tmp, "reader");
+  NodeFS.mkdirSync(repoRoot);
+  git(repoRoot, ["init", "-q"]);
+  git(repoRoot, ["config", "maintenance.auto", "false"]);
+  git(repoRoot, ["config", "gc.auto", "0"]);
+  git(repoRoot, ["config", "user.name", "Reader Tester"]);
+  git(repoRoot, ["config", "user.email", "reader@example.org"]);
+  const write = (name: string, data: string) => {
+    const file = NodePath.join(repoRoot, name);
+    NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+    NodeFS.writeFileSync(file, data);
+  };
+  const commit = () => {
+    git(repoRoot, ["add", "-A"]);
+    git(repoRoot, ["-c", "commit.gpgsign=false", "commit", "-qm", "sample"]);
+  };
+  for (const [name, data] of Object.entries(files)) write(name, data);
+  commit();
+  const options = { repoRoot, readerDir, readOnlyRepo: true };
+  const cli = (...args: string[]) =>
+    NodeChildProcess.spawnSync(
+      process.execPath,
+      [
+        NodePath.join(import.meta.dirname, "cli.ts"),
+        ...args,
+        "--repo",
+        repoRoot,
+        "--reader-dir",
+        readerDir,
+        "--read-only-repo",
+        "--json",
+      ],
+      { encoding: "utf8" },
+    );
+  return {
+    options,
+    root: repoRoot,
+    dir: readerDir,
+    tmp,
+    write,
+    commit,
+    cli,
+    [Symbol.dispose]() {
+      NodeFS.rmSync(tmp, { recursive: true, force: true });
+    },
+  };
+}
+const samples = [
+  {
+    language: "ts",
+    main: "portal/main.ts",
+    target: "desktop/api.ts",
+    symbol: "Api.run",
+    source: "export class Api {\n  run() {\n    return 1;\n  }\n}",
+    usage: "export { Api } from '@api/api';",
+    files: {
+      "package.json": '{"workspaces":["desktop","portal"]}',
+      "desktop/package.json": '{"name":"desktop"}',
+      "portal/package.json": '{"name":"portal","dependencies":{"desktop":"workspace:*"}}',
+      "tsconfig.json": '{"compilerOptions":{"paths":{"@api/*":["desktop/*"]}}}',
+    },
+  },
+  {
+    language: "rs",
+    main: "portal/src/lib.rs",
+    target: "desktop/src/lib.rs",
+    symbol: "Api::run",
+    source: "struct Api;\nimpl Api {\n fn run() {\n  return;\n }\n}",
+    usage: "use desktop::Api;",
+    files: {
+      "Cargo.toml": '[workspace]\nmembers=["portal","desktop"]',
+      "portal/Cargo.toml":
+        '[package]\nname="portal"\n[dependencies]\ndesktop={ path="../desktop" }',
+      "desktop/Cargo.toml": '[package]\nname="desktop"',
+    },
+  },
+  {
+    language: "ps1",
+    main: "portal/main.ps1",
+    target: "desktop/api.psm1",
+    symbol: "Get-Task",
+    source: "function Get-Task {\n  'task'\n}",
+    usage: '. "$PSScriptRoot/../desktop/api.psm1"',
+    files: {},
+  },
+];
+it.each(samples)("analyzes dependencies, history and renamed evidence in $language", (sample) => {
+  using f = fixture({
+    ...sample.files,
+    [sample.main]: sample.usage,
+    [sample.target]: sample.source,
+  });
+  initReader(f.options);
+  const rev = currentRevision(f.root, sample.target);
+  expect(rev.dirtyHash).toBeNull();
+  const symbol = extractSymbols(sample.source, sample.language).find(
+    (s) => s.qualifiedName === sample.symbol,
+  )!;
+  const range = [symbol.startLine, symbol.endLine] as const;
+  const snippet = sample.source
+    .split("\n")
+    .slice(range[0] - 1, range[1])
+    .join("\n");
+  const anchor: CodeAnchor = {
+    type: "code",
+    path: sample.target,
+    range,
+    sym: sample.symbol,
+    rev,
+    snippet,
+    snippetHash: hashNormalizedSnippet(snippet, sample.language),
+  };
+  expect(resolveGitAnchor(f.root, anchor).status).toBe("exact");
+  f.write(sample.target, "\n" + sample.source);
+  f.write(sample.main, "\n" + sample.usage);
+  expect(currentRevision(f.root, sample.target).dirtyHash).toMatch(/^[0-9a-f]{64}$/);
+  f.commit();
+  const result = analyzeRepository(f.options);
+  if (sample.language !== "ps1") expect(result.facts.workspaces[0]?.members).toHaveLength(2);
+  expect(result.facts.fileEdges).toContainEqual({
+    from: sample.main,
+    to: sample.target,
+    confidence: "heuristic",
+  });
+  expect(result.facts.moduleEdges).toContainEqual({
+    from: "portal",
+    to: "desktop",
+    confidence: sample.language === "ps1" ? "heuristic" : "authoritative",
+  });
+  expect(result.hotspots.hotspots.find((h) => h.path === sample.target)?.frequency).toBe(2);
+  expect(result.hotspots.temporalCouplings).toContainEqual({
+    from: sample.target,
+    to: sample.main,
+    commits: 2,
+  });
+  expect(analyzeHotspots(f.root, [sample.target, sample.main], 1).temporalCouplings).toEqual([]);
+  expect(f.cli("check").status).toBe(0);
+  writeText(
+    f.dir,
+    "structure/architecture.yaml",
+    stringifyReaderYaml({
+      ...result.facts.architecture,
+      rules: [{ forbid: "portal -> desktop" }],
+    }),
+  );
+  const check = f.cli("check");
+  expect(check.status).toBe(1);
+  expect(JSON.parse(check.stdout).drift.divergent).toHaveLength(1);
+  const renamed = sample.target.replace(/[^/]+$/, "renamed." + sample.target.split(".").at(-1));
+  git(f.root, ["mv", sample.target, renamed]);
+  f.commit();
+  expect(resolveGitAnchor(f.root, anchor)).toMatchObject({
+    status: "moved",
+    resolvedPath: renamed,
+    resolvedRange: range.map((n) => n + 1),
+  });
+  expect(
+    resolveGitAnchor(f.root, { ...anchor, rev: { ...rev, commit: "1".repeat(40) } }),
+  ).toMatchObject({ status: "lost", revisionReachable: false });
+});
+function snapshot(root: string) {
+  return Object.fromEntries(
+    NodeFS.readdirSync(root, { recursive: true, encoding: "utf8" })
+      .sort()
+      .map((path) => {
+        const file = NodePath.join(root, path);
+        return [
+          path,
+          NodeFS.statSync(file).isDirectory()
+            ? null
+            : NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(file)).digest("hex"),
+        ];
+      }),
+  );
+}
+it("keeps read-only analysis, confirmations and their Git refs outside the target", () => {
+  using f = fixture({
+    "invariants.md":
+      "# Constraints\n| 不变量 | 为什么 | 守护它的东西 | 守护是否自动 |\n|---|---|---|---|\n| 单一执行者 | 避免竞争 | executor test | 是 |\n" +
+      Array.from({ length: 10 }, (_, i) => i + 1 + ". Rule " + i).join("\n"),
+    "ignored.txt": "skip",
+    ".gitignore": "ignored.txt\n",
+    "server.py": "pass",
+  });
+  const before = snapshot(f.root);
+  const init = f.cli("init");
+  expect(init.status, init.stderr).toBe(0);
+  const first = f.cli("analyze");
+  expect(first.status).toBe(0);
+  expect(first.stderr).toContain("100%");
+  const analysis = analyzeRepository(f.options);
+  expect(analysis.facts.files.map((f) => f.path)).not.toContain("ignored.txt");
+  expect(analysis.facts.uncovered).toContain("server.py");
+  expect(analysis.facts.invariants[0]).toMatchObject({
+    statement: "单一执行者",
+    check: "executor test",
+    anchors: [{ path: "invariants.md", section: "Constraints", type: "doc" }],
+  });
+  expect(analysis.facts.drafts).toHaveLength(11);
+  expect(compileMap(f.options)).not.toContain("单一执行者");
+  for (const [i, n] of analysis.facts.drafts.entries()) {
+    expect(confirmNode({ ...f.options, nodeId: n.id, durationMs: 100 }).samplingAlert).toBe(
+      i === 10,
+    );
+  }
+  const log = readText(f.dir, "corrections.jsonl");
+  expect(parseCorrectionsJsonl(log + log)).toHaveLength(11);
+  const map = f.cli("map");
+  expect(JSON.parse(map.stdout)).toContain("单一执行者");
+  expect(f.cli("map").stdout).toBe(map.stdout);
+  expect(f.cli("validate").status).toBe(0);
+  expect(f.cli("review").status).toBe(0);
+  expect(f.cli("migrate").status).toBe(0);
+  expect(JSON.parse(f.cli("wiki-check").stdout).rules).toHaveLength(8);
+  expect(snapshot(f.root)).toEqual(before);
+  expect(() => initReader({ repoRoot: f.root, readOnlyRepo: true })).toThrow("external");
+});
+it("refreshes changed code with a single review and keeps the confirmed revision", () => {
+  using f = fixture({ "source.ts": "export function run() { return 1; }" });
+  initReader(f.options);
+  const rev = currentRevision(f.root),
+    snippet = readText(f.root, "source.ts");
+  const anchor: CodeAnchor = {
+    type: "code",
+    path: "source.ts",
+    range: [1, 1],
+    sym: "run",
+    snippet,
+    rev,
+    snippetHash: hashNormalizedSnippet(snippet, "ts"),
+  };
+  const node: ReaderNode = {
+    schemaVersion: 1,
+    id: "flow.run",
+    aliases: [],
+    kind: "flow",
+    layer: "L3",
+    title: "Run",
+    summary: "Runs.",
+    status: "draft",
+    provenance: { author: "ai", atRevision: rev },
+    refs: {},
+    body: {},
+    anchors: [anchor],
+  };
+  writeNodes(f.dir, "behavior/flows/run.yaml", [node]);
+  const confirm = f.cli("confirm", "--node", node.id);
+  expect(confirm.status, confirm.stderr).toBe(0);
+  analyzeRepository(f.options);
+  f.write("source.ts", snippet.replace("1", "2"));
+  f.commit();
+  expect(analyzeRepository({ ...f.options, since: rev.commit })).toMatchObject({
+    changedFiles: ["source.ts"],
+    reviewQueue: [node.id],
+  });
+  expect(compileMap(f.options)).not.toContain("flow.run");
+  expect(reviewNode({ ...f.options, nodeId: node.id, action: "refresh" }).status).toBe("confirmed");
+  expect(compileMap(f.options)).toContain("flow.run");
+  keepConfirmedCommitRef(f.root, rev.commit);
+  expect(git(f.root, ["rev-parse", "refs/reader/keep/" + rev.commit]).trim()).toBe(rev.commit);
+});
+it("disables history metrics in a shallow clone", () => {
+  using f = fixture({ "a.ts": "const a = 1" });
+  f.write("a.ts", "const a = 2");
+  f.commit();
+  const clone = NodePath.join(f.tmp, "shallow");
+  git(f.tmp, ["clone", "--depth", "1", "file://" + f.root, clone]);
+  const options = { ...f.options, repoRoot: clone };
+  initReader(options);
+  expect(analyzeRepository(options)).toMatchObject({
+    hotspots: { disabled: true, reason: "shallow-clone", hotspots: [], temporalCouplings: [] },
+    facts: { warnings: expect.arrayContaining([expect.stringContaining("shallow-clone")]) },
+  });
+});
+
+it("indexes declaration ranges through multiline signatures, types and literal braces", () => {
+  const code = [
+    "export interface Message {",
+    "  text: string;",
+    "}",
+    "type Flag = boolean;",
+    "export enum Mode { Write }",
+    "export const read = (flag: Flag) => {",
+    " return flag;",
+    "};",
+    "export function build(): { text: string } {",
+    ' return { text: "}" };',
+    "}",
+    "class Sender {",
+    " send() { /* } */",
+    " }",
+    "}",
+  ].join("\n");
+  expect(extractSymbols(code, "tsx").map((s) => [s.qualifiedName, s.startLine, s.endLine])).toEqual(
+    [
+      ["Message", 1, 3],
+      ["Flag", 4, 4],
+      ["Mode", 5, 5],
+      ["read", 6, 8],
+      ["build", 9, 11],
+      ["Sender", 12, 15],
+      ["Sender.send", 13, 14],
+    ],
+  );
+  expect(
+    extractSymbols("filter Keep {\n $_\n}\nclass Box {\n}", "ps1").map((s) => [
+      s.name,
+      s.startLine,
+      s.endLine,
+    ]),
+  ).toEqual([
+    ["Keep", 1, 3],
+    ["Box", 4, 5],
+  ]);
+});
