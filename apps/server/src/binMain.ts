@@ -21,7 +21,7 @@ export async function runCliCommand() {
     const { removeWorktreeContents } = await import("./vcs/worktreeContentsWorker.ts");
     removeWorktreeContents(process.argv[3]!);
   } else if (command === "__reader-job") {
-    (await import("./reader/jobs/worker.ts")).runStage(process.argv.slice(3)); // reader-seam: S6
+    await (await import("./reader/jobs/worker.ts")).runStage(process.argv.slice(3)); // reader-seam: S6
   } else if (command === "__document-text") {
     const { extractDocumentText } = await import("./provider/documentTextWorker.ts");
     try {

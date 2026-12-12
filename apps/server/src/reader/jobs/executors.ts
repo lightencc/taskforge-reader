@@ -6,7 +6,7 @@ import * as NodeURL from "node:url";
 import type { ReaderSqliteStore, StageExecutors } from "@taskforge-reader/mcp";
 import type { Publication, StageSummary } from "./worker.ts";
 
-const entry = NodeURL.fileURLToPath(
+export const readerWorkerEntry = NodeURL.fileURLToPath(
   new URL(import.meta.url.endsWith(".ts") ? "../../bin.ts" : "./bin.mjs", import.meta.url),
 );
 
@@ -27,7 +27,7 @@ export function makeExecutors(
       const worker = NodeChildProcess.spawn(
         host.executable,
         [
-          ...(host.isExecutable ? [] : [entry]),
+          ...(host.isExecutable ? [] : [readerWorkerEntry]),
           "__reader-job",
           host.homeDir,
           jobId,
