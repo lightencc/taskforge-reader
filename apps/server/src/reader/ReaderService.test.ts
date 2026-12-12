@@ -220,6 +220,12 @@ rules: [{forbid: "ui -> api"}]`,
       assert.strictEqual(yield* service.risk({ projectId, base, head: forbidden }), "high");
       const touch = yield* service.get({ projectId, base: "", head, ranking: false });
       assert.strictEqual(touch.base, base);
+      yield* runGit(root, ["tag", "v1", base]);
+      const previous = yield* service.get({ projectId, base: "HEAD^", head: "touch" });
+      assert.strictEqual(previous.base, base);
+      assert.strictEqual(previous.head, head);
+      const tagged = yield* service.get({ projectId, base: "v1", head: head.slice(0, 10) });
+      assert.deepStrictEqual(tagged, previous);
       assert.isEmpty(touch.added);
       assert.deepStrictEqual(touch.invariants, [
         { id: "invariant.owner", title: "Single owner", paths: ["api/owner.ts"] },

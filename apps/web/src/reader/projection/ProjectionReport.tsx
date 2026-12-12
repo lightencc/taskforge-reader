@@ -1,3 +1,7 @@
+import type {
+  ReaderProjectionReport as ProjectionReport,
+  ReaderRiskWeights as RiskWeights,
+} from "@t3tools/contracts";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -7,42 +11,6 @@ import { Button, InlineButton } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
-
-type RiskWeights = {
-  readonly invariant: number;
-  readonly violation: number;
-  readonly hotspot: number;
-  readonly churn: number;
-  readonly missingTests: number;
-};
-
-type Edge = {
-  readonly from: string;
-  readonly to: string;
-  readonly confidence: "authoritative" | "heuristic" | "directory-fallback";
-  readonly paths: readonly string[];
-};
-type Hit = { readonly id: string; readonly title: string; readonly paths: readonly string[] };
-type Changes = { readonly additions: number; readonly deletions: number };
-type ProjectionReport = {
-  readonly base: string;
-  readonly head: string;
-  readonly warnings: readonly string[];
-  readonly weights: RiskWeights;
-  readonly level: "high" | "medium" | "low" | null;
-  readonly modules: readonly (Changes & { readonly id: string; readonly files: number })[];
-  readonly added: readonly (Edge & { readonly violatedRule?: string })[];
-  readonly removed: readonly Edge[];
-  readonly invariants: readonly Hit[];
-  readonly flows: readonly Hit[];
-  readonly files: readonly (Changes & {
-    readonly path: string;
-    readonly oldPath?: string;
-    readonly module: string;
-    readonly score: number | null;
-    readonly factors: RiskWeights | null;
-  })[];
-};
 
 type Props = {
   report: ProjectionReport;
@@ -121,6 +89,7 @@ function WeightEditor({
               size="compact"
               type="number"
               min={0}
+              max={1000}
               step="any"
               required
               defaultValue={weights[key]}
@@ -189,13 +158,15 @@ function FileReview({ report, onDiff, onAsk, onOptions }: Omit<Props, "narrative
               {ranking && score !== null && points && (
                 <details>
                   <summary className="cursor-pointer font-medium tabular-nums hover:underline">
-                    {gt`Risk score ${{ score }}`}
+                    {gt`Risk score ${{ score: Number(score.toFixed(2)) }}`}
                   </summary>
                   <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
                     {factors.map(([key, label]) => (
                       <div key={key} className="flex items-baseline gap-1">
                         <dt>{m(label)}</dt>
-                        <dd className="font-mono text-foreground">{points[key]}</dd>
+                        <dd className="font-mono text-foreground">
+                          {Number(points[key].toFixed(2))}
+                        </dd>
                       </div>
                     ))}
                   </dl>

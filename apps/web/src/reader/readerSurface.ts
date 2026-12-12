@@ -1,9 +1,11 @@
+import type { ReaderProjectionDiffInput } from "@t3tools/contracts";
 import type { FileTabMode, RightPanelSurface, ThreadRightPanelState } from "../rightPanelStore";
 
 export interface ReaderSurface {
   readonly kind: "reader";
   readonly id: string;
-  readonly subkind: "coderef" | "page" | "note";
+  readonly subkind: "coderef" | "page" | "note" | "projection-diff";
+  readonly projectionDiff?: ReaderProjectionDiffInput;
   readonly tabMode?: FileTabMode;
   readonly path?: string;
   readonly startLine?: number;

@@ -1,10 +1,17 @@
-import { BookOpen, CodeXml, NotebookPen } from "lucide-react";
+import { BookOpen, CodeXml, NotebookPen, FileDiff } from "lucide-react";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import type { ReaderSurface } from "./readerSurface";
 
 export function readerPanelMeta(surface: ReaderSurface) {
   const { subkind, path, startLine, endLine } = surface;
+  if (subkind === "projection-diff") {
+    return {
+      title: surface.title ?? m(msg("Diff")),
+      Icon: FileDiff,
+      tooltip: path ?? m(msg("Diff")),
+    };
+  }
   const label =
     subkind === "page"
       ? m(msg("Related page"))

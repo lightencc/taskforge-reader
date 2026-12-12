@@ -12,6 +12,8 @@ import {
   MAX_READER_CODE_REF_CODE_CHARS,
 } from "./readerCodeRefContext";
 
+import { askAboutProjection } from "./projection/projectionContext";
+
 const isUnknownRecord = Schema.is(UnknownContextRecord);
 
 const payload = {
@@ -61,4 +63,30 @@ it("bounds code without splitting a surrogate pair and rejects invalid line rang
   expect(record.label).toBe("reader.ts:L42");
   expect(parseReaderCodeRefPayload({ ...payload, endLine: 41 })).toBeNull();
   expect(parseReaderCodeRefPayload(null)).toBeNull();
+});
+
+it("sends the selected PR diff with both pinned commits only while its draft chip remains", () => {
+  const target = DraftId.make("projection-draft");
+  const selection = {
+    base: "a".repeat(40),
+    head: "b".repeat(40),
+    path: "src/lib.ts",
+    range: "L1",
+    diff: "-old\n+new",
+  };
+  try {
+    askAboutProjection(target, selection.path, selection);
+    const draft = useComposerDraftStore.getState().getComposerDraft(target)!;
+    const snapshot = snapshotComposerSend({ ...draft, sendableTerminalContexts: [] });
+    const context = buildMessageContext({ ...snapshot, attachments: [] });
+    expect(
+      projectComposerContextForProvider({ text: draft.prompt, records: context!.records }),
+    ).toContain(JSON.stringify(selection));
+    expect(
+      snapshotComposerSend({ ...draft, prompt: "deleted", sendableTerminalContexts: [] })
+        .readerRecords,
+    ).toEqual([]);
+  } finally {
+    useComposerDraftStore.getState().clearComposerContent(target);
+  }
 });

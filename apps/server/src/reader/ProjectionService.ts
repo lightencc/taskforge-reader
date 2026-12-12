@@ -117,18 +117,23 @@ export const make = Effect.fn("ProjectionService.make")(function* (
     remoteFirst: boolean,
   ) {
     if (sha.test(ref)) return ref.toLowerCase();
-    if (!/^[\p{L}\p{N}_][\p{L}\p{N}._/-]*$/u.test(ref) || ref.includes("..") || ref.includes("//"))
+    const relative = /^HEAD(?:\^|~\d{1,5})?$/.test(ref);
+    if (
+      (!relative && !/^[\p{L}\p{N}_][\p{L}\p{N}._/-]*$/u.test(ref)) ||
+      ref.includes("..") ||
+      ref.includes("//")
+    )
       return yield* unavailable;
     const local = "refs/heads/" + ref;
     const remote = "refs/remotes/origin/" + ref;
     const names =
-      ref === "HEAD" || /^refs\/(heads|remotes)\//.test(ref)
+      relative || /^refs\/(heads|remotes|tags)\//.test(ref)
         ? [ref]
         : ref.startsWith("origin/")
           ? ["refs/remotes/" + ref]
           : remoteFirst
             ? [remote, local]
-            : [local, remote];
+            : [local, remote, "refs/tags/" + ref, ...(/^[0-9a-f]{7,39}$/i.test(ref) ? [ref] : [])];
     for (const name of names) {
       const commit = (yield* git(root, [
         "rev-parse",

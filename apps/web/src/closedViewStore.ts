@@ -64,7 +64,7 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
   switch (surface.kind) {
     // reader-seam: S2
     case "reader":
-      return ["coderef", "page", "note"].includes(surface.subkind);
+      return ["coderef", "page", "note", "projection-diff"].includes(surface.subkind);
     case "diff":
     case "files":
     case "pull-requests":
