@@ -13,6 +13,7 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { randomUUID } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import { invokeCodeRefAsk, type CodeRefAskHandler } from "./codeRefAskHandler";
+import { useNoteHost } from "./notes/bridge";
 import type { ReaderSurface } from "./readerSurface";
 
 export function CodeRefSelectionPopover({
@@ -35,6 +36,21 @@ export function CodeRefSelectionPopover({
   dismiss: () => void;
 }) {
   const gt = useGT();
+  const notes = useNoteHost(target);
+  function addNote(mode: "add" | "right") {
+    if (!surface.path || !notes) return;
+    notes.select(
+      {
+        kind: "code",
+        path: surface.path,
+        range: [startLine, endLine],
+        snippet: lines.slice(startLine - 1, endLine).join("\n"),
+        ...(surface.nodeId ? { nodeId: surface.nodeId } : {}),
+      },
+      mode,
+    );
+    dismiss();
+  }
   const [error, setError] = useState<string | null>(null);
   const label = `${surface.path}:${startLine}${endLine === startLine ? "" : `-${endLine}`}`;
   function ask(event: React.MouseEvent<HTMLButtonElement>) {
@@ -77,6 +93,16 @@ export function CodeRefSelectionPopover({
       <span>
         L{startLine}–{endLine}
       </span>
+      {notes?.canEdit && (
+        <>
+          <Button size="sm" variant="outline" onClick={() => addNote("add")}>{gt`Add note`}</Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => addNote("right")}
+          >{gt`Note in right panel`}</Button>
+        </>
+      )}
       <Button size="sm" onClick={ask}>{gt`Ask AI`}</Button>
       <Button
         size="sm"

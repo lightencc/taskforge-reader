@@ -19,6 +19,7 @@ import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { READER_WS_METHODS } from "./reader.ts"; // reader-seam: S5
 import { READER_JOB_SCOPES } from "./readerJobs.ts"; // reader-seam: S5
+import { READER_NOTE_WRITE_SCOPES } from "./readerNotes.ts"; // reader-seam: S5
 import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
@@ -27,6 +28,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [READER_WS_METHODS.saveCard]: AuthOrchestrationOperateScope, // reader-seam: S5
   [READER_WS_METHODS.reviewModelNode]: AuthFilesystemWriteScope, // reader-seam: S5
   ...READER_JOB_SCOPES, // reader-seam: S5
+  ...READER_NOTE_WRITE_SCOPES, // reader-seam: S5
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,

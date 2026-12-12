@@ -1,6 +1,8 @@
 import { createContext, use, type ReactElement } from "react";
 import type { ComposerContextRecord, UnknownContextRecord } from "@t3tools/contracts";
-import { FileCode2Icon } from "lucide-react";
+import { ReaderNoteChip } from "./notes/ReaderNoteChip";
+import { READER_NOTE_KIND } from "./readerDraftRecords";
+import { FileCode2Icon, NotebookPenIcon } from "lucide-react";
 import { ContextChipShell } from "../components/contextChipParts";
 import { READER_CODE_REF_KIND } from "./readerCodeRefContext";
 import { READER_PROJECTION_KIND } from "./readerDraftRecords";
@@ -13,6 +15,8 @@ export function renderReaderContext(
   record?: ComposerContextRecord,
   copyMarkdown?: string,
 ) {
+  if (kind === READER_NOTE_KIND && record?.kind === kind && "payload" in record)
+    return <ReaderNoteChip record={record} copyMarkdown={copyMarkdown} />;
   return (kind === READER_CODE_REF_KIND || kind === READER_PROJECTION_KIND) &&
     record?.kind === kind &&
     "payload" in record ? (
@@ -36,18 +40,22 @@ function ReaderDraftChip({ reference, compact }: { reference: Reference; compact
   const record = use(ReaderDraftRecords)?.find(
     (entry) => entry.contextId === reference.contextId && entry.kind === reference.kind,
   );
-  if (!compact && record) return <ReaderCodeRefContextChip record={record} />;
+  if (!compact && record) return renderReaderContext(reference.kind, record);
   return (
     <ContextChipShell
       kind="file"
-      icon={<FileCode2Icon />}
+      icon={reference.kind === READER_NOTE_KIND ? <NotebookPenIcon /> : <FileCode2Icon />}
       label={record?.label ?? reference.label}
     />
   );
 }
 
 export function isReaderRef(reference: Reference) {
-  return reference.kind === READER_CODE_REF_KIND || reference.kind === READER_PROJECTION_KIND;
+  return (
+    reference.kind === READER_CODE_REF_KIND ||
+    reference.kind === READER_PROJECTION_KIND ||
+    reference.kind === READER_NOTE_KIND
+  );
 }
 
 export function readerDraftChip(reference: Reference, compactKey?: string | number) {

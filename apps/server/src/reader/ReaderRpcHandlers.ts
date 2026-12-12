@@ -40,6 +40,11 @@ export const makeHandlers = Effect.gen(function* () {
     [READER_WS_METHODS.getJob]: (input) => readerService[READER_WS_METHODS.getJob](input),
     [READER_WS_METHODS.subscribeJobs]: (input) =>
       readerService[READER_WS_METHODS.subscribeJobs](input),
+    [READER_WS_METHODS.listNotes]: (input) => readerService.listNotes(input),
+    [READER_WS_METHODS.subscribeNotes]: (input) => readerService.subscribeNotes(input),
+    [READER_WS_METHODS.saveNote]: (input) => readerService.saveNote(input),
+    [READER_WS_METHODS.deleteNote]: (input) => readerService.deleteNote(input),
+    [READER_WS_METHODS.shareNote]: (input) => readerService.shareNote(input),
     [READER_WS_METHODS.getCodeRefs]: (input) => readerService.getCodeRefs(input),
     [READER_WS_METHODS.resolveCodeRef]: (input) => readerService.resolveCodeRef(input),
     [READER_WS_METHODS.checkAnchors]: (input) => readerService.checkAnchors(input),

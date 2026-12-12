@@ -46,6 +46,20 @@ const handlers = {
       return yield* events.openLocation(thread.threadId, input).pipe(Effect.mapError(toFailure));
     }),
   ),
+  reader_list_notes: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const { thread } = yield* McpInvocationContext.McpInvocationContext;
+      if (!thread)
+        return yield* new OrchestratorMcpFailure({
+          code: "thread_credential_required",
+          message: "Listing notes requires an active T3 thread.",
+        });
+      const reader = yield* ReaderService.ReaderService;
+      return yield* reader
+        .listNotesForAI(thread.threadId, input.offset ?? 0)
+        .pipe(Effect.mapError(toFailure));
+    }),
+  ),
   reader_check_anchors: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;

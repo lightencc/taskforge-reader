@@ -1,6 +1,7 @@
 import {
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
+  READER_NOTE_WRITE_SCOPES,
   AuthOrchestrationReadScope,
   READER_WS_METHODS,
 } from "@t3tools/contracts";
@@ -17,6 +18,9 @@ export const READER_RPC_REQUIRED_SCOPES = {
   [READER_WS_METHODS.reviewModelNode]: AuthFilesystemWriteScope,
   [READER_WS_METHODS.getJob]: AuthOrchestrationReadScope,
   [READER_WS_METHODS.subscribeJobs]: AuthOrchestrationReadScope,
+  ...READER_NOTE_WRITE_SCOPES,
+  [READER_WS_METHODS.listNotes]: AuthFilesystemReadScope,
+  [READER_WS_METHODS.subscribeNotes]: AuthFilesystemReadScope,
   [READER_WS_METHODS.getCodeRefs]: AuthOrchestrationReadScope,
   [READER_WS_METHODS.resolveCodeRef]: AuthOrchestrationReadScope,
   [READER_WS_METHODS.checkAnchors]: AuthOrchestrationReadScope,
@@ -41,6 +45,11 @@ export const READER_RPC_AGGREGATES = {
   [READER_WS_METHODS.getJob]: "reader",
   [READER_WS_METHODS.subscribeJobs]: "reader",
 
+  [READER_WS_METHODS.listNotes]: "reader",
+  [READER_WS_METHODS.subscribeNotes]: "reader",
+  [READER_WS_METHODS.saveNote]: "reader",
+  [READER_WS_METHODS.shareNote]: "reader",
+  [READER_WS_METHODS.deleteNote]: "reader",
   [READER_WS_METHODS.getCodeRefs]: "reader",
   [READER_WS_METHODS.resolveCodeRef]: "reader",
   [READER_WS_METHODS.checkAnchors]: "reader",

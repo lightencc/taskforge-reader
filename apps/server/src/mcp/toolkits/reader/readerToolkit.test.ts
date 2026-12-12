@@ -129,6 +129,68 @@ const callCheckAnchors = (
   );
 
 describe("ReaderToolkit", () => {
+  it.effect("returns only consented, unchanged team notes from the calling thread", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const workspaceRoot = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      yield* Effect.gen(function* () {
+        const notes = yield* ReaderService.ReaderService;
+        const server = yield* McpServer.McpServer;
+        const list = (scope = threadScope) =>
+          server
+            .callTool({ name: "reader_list_notes", arguments: {} })
+            .pipe(
+              Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+              Effect.provideService(McpSchema.McpServerClient, mcpClient),
+            );
+        const scope = { projectId, threadId, workspaceRoot };
+        const selection = {
+          kind: "page",
+          nodeId: "wiki",
+          quote: "Selected",
+          prefix: "Do not send",
+          suffix: "",
+          blockHint: 11,
+        } as const;
+        const id = yield* notes.saveNote({ ...scope, selection, body: "Human text" });
+        yield* notes.saveNote({ ...scope, selection, body: "Private" });
+        const empty = { notes: [], nextOffset: null };
+        expect((yield* list()).structuredContent).toEqual(empty);
+        yield* notes.shareNote({ ...scope, id, action: "share" });
+        expect((yield* list()).structuredContent).toEqual(empty);
+        yield* notes.shareNote({ ...scope, id, action: "allowAI" });
+        expect((yield* list()).structuredContent).toEqual({
+          notes: [{ id, body: "Human text", quote: "Selected", nodeId: "wiki" }],
+          nextOffset: null,
+        });
+        expect(declaredFailure(yield* list(outsideClientScope))).toMatchObject({
+          code: "thread_credential_required",
+        });
+        yield* notes.shareNote({ ...scope, id, action: "revokeAI" });
+        expect((yield* list()).structuredContent).toEqual(empty);
+        yield* notes.shareNote({ ...scope, id, action: "allowAI" });
+        yield* notes.saveNote({ ...scope, id, body: "Updated" });
+        expect((yield* list()).structuredContent).toEqual(empty);
+        yield* notes.shareNote({ ...scope, id, action: "allowAI" });
+        const file = workspaceRoot + "/.reader/notes/" + id + ".yaml";
+        const yaml = yield* fs.readFileString(file);
+        yield* fs.writeFileString(
+          file,
+          yaml.replace("Updated", "Forged") + "\nsharedWithAI: true\n",
+        );
+        expect((yield* list()).structuredContent).toEqual(empty);
+        yield* notes.deleteNote({ ...scope, id }).pipe(Effect.flip);
+        const external = (yield* notes.listNotes(scope)).find((entry) => entry.id === id);
+        expect(external).toMatchObject({ editable: false, sharedWithAI: false });
+        yield* fs.writeFileString(file, yaml.replace("Selected", "Another quote"));
+        expect((yield* notes.listNotes(scope)).some((entry) => entry.id === id)).toBe(false);
+        yield* fs.writeFileString(file, yaml);
+        yield* notes.shareNote({ ...scope, id, action: "withdraw" });
+        expect((yield* list()).structuredContent).toEqual(empty);
+      }).pipe(Effect.provide(makeReaderMcpLayer(workspaceRoot)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("binds reading tools to a live caller and rejects a stale provider", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

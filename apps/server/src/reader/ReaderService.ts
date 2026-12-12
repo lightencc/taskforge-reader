@@ -44,6 +44,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { makeReaderJobs } from "./jobs/ReaderJobs.ts";
+import * as ReaderNotes from "./ReaderNotes.ts";
 import * as ReaderEvents from "./ReaderEvents.ts";
 import { makeReaderModel, type ReaderModelMethods } from "./ReaderModel.ts";
 import * as ReaderDatabase from "./ReaderDatabase.ts";
@@ -111,7 +112,8 @@ function inferLanguage(filePath: string): string | null {
 
 export class ReaderService extends Context.Service<
   ReaderService,
-  Effect.Success<ReturnType<typeof makeReaderJobs>>["handlers"] &
+  ReaderNotes.Notes &
+    Effect.Success<ReturnType<typeof makeReaderJobs>>["handlers"] &
     Effect.Success<ReturnType<typeof ReaderEvents.make>> &
     ReaderModelMethods & {
       readonly getCodeRefs: (
@@ -781,6 +783,7 @@ const make = Effect.gen(function* () {
   const model = yield* makeReaderModel(jobs.store);
   return ReaderService.of({
     ...jobs.handlers,
+    ...(yield* ReaderNotes.make({ checkAnchors, resolveCodeRef })),
     ...events,
     ...model,
     getCodeRefs,

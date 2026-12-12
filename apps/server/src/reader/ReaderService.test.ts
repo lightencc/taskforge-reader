@@ -1028,6 +1028,91 @@ describe("RefResolver & ReaderService", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect(
+    "keeps personal notes outside Git and revalidates their original code across edits and branch changes",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+        const workspaceRoot = root + "/repo";
+        yield* fs.makeDirectory(workspaceRoot);
+        yield* initGitRepo(workspaceRoot);
+        const file = workspaceRoot + "/sum.ts";
+        const snippet = "function sum() {\n  return 1;\n}";
+        yield* fs.writeFileString(file, snippet + "\n// outside selection");
+        yield* commitAll(workspaceRoot, "base");
+        const threadId = ThreadId.make("note-test");
+        const projectId = ProjectId.make("note-project");
+        const scope = { threadId, projectId, workspaceRoot };
+        const dbPath = root + "/reader.sqlite";
+        const id = yield* Effect.gen(function* () {
+          const notes = yield* ReaderService.ReaderService;
+          const selection = { kind: "code", path: "sum.ts", range: [1, 3], snippet } as const;
+          const input = { ...scope, body: "private text", selection };
+          yield* notes.saveNote({ ...input, projectId: ProjectId.make("other") }).pipe(Effect.flip);
+          yield* notes.saveNote({ ...input, workspaceRoot: root }).pipe(Effect.flip);
+          yield* notes
+            .saveNote({ ...input, selection: { ...selection, path: "../outside.ts" } })
+            .pipe(Effect.flip);
+          const id = yield* notes.saveNote(input);
+          assert.strictEqual((yield* notes.listNotes(scope))[0]?.status, "exact");
+          assert.strictEqual(yield* runGit(workspaceRoot, ["status", "--porcelain"]), "");
+          yield* notes.shareNote({ ...scope, id, action: "allowAI" }).pipe(Effect.flip);
+          yield* fs.symlink(root, workspaceRoot + "/.reader");
+          yield* notes.shareNote({ ...scope, id, action: "share" }).pipe(Effect.flip);
+          assert.isFalse(yield* fs.exists(root + "/notes"));
+          yield* fs.remove(workspaceRoot + "/.reader");
+          yield* notes.shareNote({ ...scope, id, action: "share" });
+          const yaml = yield* fs.readFileString(workspaceRoot + "/.reader/notes/" + id + ".yaml");
+          assert.notInclude(yaml, "outside selection");
+          yield* notes.shareNote({ ...scope, id, action: "withdraw" });
+          return id;
+        }).pipe(Effect.provide(makeTestLayer({ ...scope, dbPath })));
+        yield* runGit(workspaceRoot, ["checkout", "-b", "move"]);
+        yield* Effect.gen(function* () {
+          const notes = yield* ReaderService.ReaderService;
+          const read = () => notes.listNotes(scope).pipe(Effect.map((entries) => entries[0]!));
+          yield* fs.writeFileString(file, "const before = 0;\n" + snippet);
+          const moved = yield* read();
+          assert.strictEqual(moved.status, "moved");
+          assert.deepStrictEqual(moved.resolvedRange, [2, 4]);
+          yield* fs.writeFileString(file, snippet.replace("1", "2"));
+          assert.strictEqual((yield* read()).status, "changed");
+          yield* fs.writeFileString(file, snippet + "\n" + snippet);
+          const ambiguous = yield* read();
+          assert.strictEqual(ambiguous.status, "lost");
+          assert.strictEqual(ambiguous.resolvedRange, undefined);
+          assert.strictEqual(ambiguous.anchor.kind === "code" && ambiguous.anchor.snippet, snippet);
+          yield* notes.saveNote({
+            ...scope,
+            id,
+            body: "edited",
+            selection: {
+              kind: "page",
+              nodeId: "sum",
+              quote: "original",
+              blockHint: 0,
+              prefix: "",
+              suffix: "",
+            },
+          });
+          yield* notes.shareNote({ ...scope, id, action: "share" });
+          assert.include(
+            yield* runGit(workspaceRoot, ["status", "--porcelain", "-uall"]),
+            ".reader/notes/" + id + ".yaml",
+          );
+          yield* notes.shareNote({ ...scope, id, action: "withdraw" });
+          assert.isFalse(yield* fs.exists(workspaceRoot + "/.reader/notes/" + id + ".yaml"));
+          assert.strictEqual((yield* read()).body, "edited");
+          yield* notes.deleteNote({ ...scope, id });
+          assert.deepStrictEqual(yield* notes.listNotes(scope), []);
+        }).pipe(Effect.provide(makeTestLayer({ ...scope, dbPath })));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+      ),
+  );
+
   it.effect("enforces AuthOrchestrationReadScope across ReaderServerRpcGroup handlers", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -1109,6 +1194,20 @@ describe("RefResolver & ReaderService", () => {
         assert.strictEqual(jobDenied._tag, "EnvironmentAuthorizationError");
         if (jobDenied._tag === "EnvironmentAuthorizationError")
           assert.strictEqual(jobDenied.requiredPermission, AuthOrchestrationOperateScope);
+        const scope = {
+          projectId: ProjectId.make("project:reader-test"),
+          threadId,
+          workspaceRoot: repoDir,
+        };
+        const noteDenied = yield* authorizedClient[READER_WS_METHODS.saveNote]({
+          ...scope,
+          body: "hidden",
+        }).pipe(Effect.flip);
+        assert.strictEqual(noteDenied._tag, "EnvironmentAuthorizationError");
+        const readDenied = yield* authorizedClient[READER_WS_METHODS.listNotes](scope).pipe(
+          Effect.flip,
+        );
+        assert.strictEqual(readDenied._tag, "EnvironmentAuthorizationError");
         const resolved = yield* authorizedClient[READER_WS_METHODS.resolveCodeRef]({
           cwd: repoDir,
           path: "hello.ts",

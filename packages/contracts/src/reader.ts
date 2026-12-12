@@ -22,6 +22,10 @@ import * as Model from "./readerModel.ts";
 
 export * from "./readerModel.ts";
 
+import * as Notes from "./readerNotes.ts";
+
+export * from "./readerNotes.ts";
+
 export const READER_WS_METHODS = {
   getProjection: "reader.getProjection",
   projectionRisk: "reader.projectionRisk",
@@ -35,6 +39,7 @@ export const READER_WS_METHODS = {
   getModelNode: "reader.getModelNode",
   reviewModelNode: "reader.reviewModelNode",
   ...READER_JOB_METHODS,
+  ...Notes.READER_NOTE_METHODS,
   getCodeRefs: "reader.getCodeRefs",
   resolveCodeRef: "reader.resolveCodeRef",
   checkAnchors: "reader.checkAnchors",
@@ -269,6 +274,32 @@ export const ReaderRpcGroup = RpcGroup.make(
     error: ReaderRpcFailure,
   }),
   ...readerJobRpcs,
+  Rpc.make(READER_WS_METHODS.listNotes, {
+    payload: Notes.ReaderNotesScope,
+    success: Schema.Array(Notes.ReaderNoteEntry),
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.subscribeNotes, {
+    payload: Notes.ReaderNotesScope,
+    success: Schema.Array(Notes.ReaderNoteEntry),
+    error: ReaderRpcFailure,
+    stream: true,
+  }),
+  Rpc.make(READER_WS_METHODS.saveNote, {
+    payload: Notes.ReaderSaveNoteInput,
+    success: Schema.String,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.deleteNote, {
+    payload: Notes.ReaderDeleteNoteInput,
+    success: Schema.Void,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.shareNote, {
+    payload: Notes.ReaderShareNoteInput,
+    success: Schema.Void,
+    error: ReaderRpcFailure,
+  }),
   WsReaderGetCodeRefsRpc,
   WsReaderResolveCodeRefRpc,
   WsReaderCheckAnchorsRpc,
