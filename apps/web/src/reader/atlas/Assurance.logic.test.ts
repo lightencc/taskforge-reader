@@ -120,10 +120,16 @@ it("flags missing PR checks independently of unchanged imported tests and preser
     missing: false,
     related: [test.path],
   });
-  expect(reviewPaths(files, [source.path, test.path], false)[0]).toMatchObject({
-    highRisk: true,
-    missing: true,
+  const mismatch = reviewPaths(files, [source.path, test.path, "database/new.sql"], false);
+  expect(mismatch.find((row) => row.path === source.path)).toMatchObject({
+    highRisk: false,
+    missing: false,
+    unverified: true,
     related: [],
+  });
+  expect(mismatch.find((row) => row.path === "database/new.sql")).toMatchObject({
+    highRisk: true,
+    unverified: false,
   });
   const deleted = "src/auth/restoreSession.test.ts";
   expect(

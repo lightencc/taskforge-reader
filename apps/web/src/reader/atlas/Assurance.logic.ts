@@ -181,8 +181,9 @@ export function reviewPaths(
       .map((test) => test.path);
     const existing = candidates.filter((test) => !paths.has(test.path)).slice(0, 3);
     const focus = focusFor(path);
-    const missing = code && !related.length;
+    const unverified = code && !matchesRevision;
+    const missing = code && matchesRevision && !related.length;
     const highRisk = focus !== "other" && (!file || missing);
-    return { path, file, related, existing, focus, missing, highRisk };
+    return { path, file, related, existing, focus, unverified, missing, highRisk };
   }).sort((a, b) => Number(b.highRisk) - Number(a.highRisk));
 }

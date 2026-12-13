@@ -31,11 +31,12 @@ interface ReportInput {
   draft: Draft;
   items: ReturnType<typeof requirements>;
   comparison: ReaderReportRef | undefined;
+  revisionWarning: string | null;
   changedPaths: readonly string[];
 }
 
 function buildReport(
-  { atlas, review, draft, items, changedPaths, comparison }: ReportInput,
+  { atlas, review, draft, items, changedPaths, comparison, revisionWarning }: ReportInput,
   gt: GT,
 ) {
   const title = review ? gt`Independent verification review` : gt`Verification handoff`;
@@ -67,6 +68,8 @@ function buildReport(
               gt`Outside the HEAD index. Inspect the PR for additions, deletions or renames.`,
             row.missing &&
               gt`No related changed test identified by file name or import. Check existing tests.`,
+            row.unverified &&
+              gt`Target revision unverified. Check the diff for related test changes.`,
             row.related.length > 0 && [gt`Possible changed tests`, ...row.related].join(" · "),
             row.existing.length > 0 &&
               [gt`Test candidates`, ...row.existing.map(location)].join(" · "),
@@ -147,6 +150,7 @@ function buildReport(
   if (review) rows.sort((a, b) => Number(b.risk) - Number(a.risk));
   const pathTitle = gt`PR path review`;
   const text = ["# " + title, "", ...scope, ""];
+  if (revisionWarning) text.push(revisionWarning, "");
   if (pathRows.length) {
     text.push("## " + pathTitle, "");
     for (const row of pathRows) {

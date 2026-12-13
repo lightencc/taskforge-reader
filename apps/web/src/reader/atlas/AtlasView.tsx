@@ -343,9 +343,6 @@ function Loaded({
               <p className="font-mono text-xs">
                 {comparison.base.slice(0, 8)} → {comparison.head.slice(0, 8)}
               </p>
-              {comparison.head !== atlas.head && (
-                <p className="text-sm text-warning">{gt`This comparison ends at another commit. Source suggestions use the current map. Verify against the diff.`}</p>
-              )}
               {!comparisonQuery.data && (
                 <p>{comparisonQuery.error ?? gt`Reading changed files…`}</p>
               )}
