@@ -105,6 +105,10 @@ function Workbook({
   const selected = Math.max(0, Math.min(items.length - 1, draft.selected));
   const item = items[selected];
   const page = tooLong || (!item && draft.page === "check") ? "edit" : draft.page;
+  const revisionWarning =
+    comparison && comparison.head !== atlas.head
+      ? gt`This comparison ends at another commit. Source suggestions use the current map. Verify against the diff.`
+      : null;
   const pages = {
     edit: gt`Requirements`,
     check: gt`Verify`,
@@ -122,6 +126,7 @@ function Workbook({
   const task = draft.task;
   return (
     <section className="mx-auto grid w-full min-w-0 max-w-3xl grid-cols-1 gap-4 text-sm leading-relaxed wrap-anywhere">
+      {revisionWarning && <p className="text-warning">{revisionWarning}</p>}
       <nav className="flex flex-wrap items-center gap-1 border-b pb-2">
         {(["edit", "check", "review", "handoff"] as const).map((key) => (
           <Button
@@ -242,6 +247,7 @@ function Workbook({
           draft={draft}
           items={items}
           comparison={comparison}
+          revisionWarning={revisionWarning}
           changedPaths={changedPaths}
           onSource={onSource}
           onSave={onSave}

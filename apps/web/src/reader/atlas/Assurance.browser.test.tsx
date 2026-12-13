@@ -71,6 +71,10 @@ it("reuses requirement text across PR revisions without reusing findings or losi
     );
     await pr.getByRole("button", { name: "Save to memory" }).click();
     expect(saved[0]).toContain(comparison.base + " → " + comparison.head);
+    const warning =
+      "This comparison ends at another commit. Source suggestions use the current map. Verify against the diff.";
+    await expect.element(pr.getByText(warning)).toBeVisible();
+    expect(saved[0]).toContain(warning);
     expect(saved[0]).toContain("Retry order");
     expect(saved[0]).not.toContain("Old finding");
   } finally {
