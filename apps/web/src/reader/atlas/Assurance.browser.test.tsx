@@ -81,3 +81,35 @@ it("reuses requirement text across PR revisions without reusing findings or losi
       removeLocalStorageItem(draftKey(JSON.stringify(key), atlas.project));
   }
 });
+
+it("keeps the review, saved report and draft specific to the comparison's origin", async () => {
+  const local = { kind: "pr-report" as const, base: "base", head: atlas.head };
+  const reports: string[] = [];
+  const drafts: string[] = [];
+  const review = (pr?: number) => (
+    <Assurance
+      {...props}
+      scope="review-label"
+      comparison={pr ? { ...local, pr } : local}
+      changedPaths={["orders.ts"]}
+      onSave={(_, body) => reports.push(body)}
+      onAsk={(text) => drafts.push(text)}
+    />
+  );
+  await using screen = await render(review());
+  await expect.element(screen.getByRole("button", { name: "Version comparison" })).toBeVisible();
+  await screen.getByRole("button", { name: "Save to memory" }).click();
+  await screen.getByRole("button", { name: "Draft a review question" }).click();
+  expect(reports[0]).toContain("Version comparison · base → " + atlas.head);
+  expect(reports[0]).toContain("Changed path review");
+  expect(reports[0]).not.toMatch(/\bPR\b/);
+  expect(drafts[0]).not.toMatch(/\bPR\b/);
+
+  await screen.rerender(review(42));
+  await expect.element(screen.getByRole("button", { name: "PR review" })).toBeVisible();
+  await screen.getByRole("button", { name: "Save to memory" }).click();
+  await screen.getByRole("button", { name: "Draft a PR review question" }).click();
+  expect(reports[1]).toContain("PR #42 · base → " + atlas.head);
+  expect(reports[1]).toContain("PR path review");
+  expect(drafts[1]).toContain("PR diff");
+});

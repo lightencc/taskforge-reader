@@ -291,7 +291,7 @@ export function ProjectionView({ workspace, content, open }: ReaderReportProps) 
           open({
             kind: "atlas",
             view: "assurance",
-            comparison: { kind: "pr-report", base: report.base, head: report.head },
+            comparison: { ...content, base: report.base, head: report.head },
           })
         }
       >
