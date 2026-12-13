@@ -50,6 +50,7 @@ it("uses the host revision in the list and card and withholds review on a differ
     files: [],
     weights: { invariant: 30, violation: 40, hotspot: 15, churn: 10, missingTests: 5 },
   };
+  const open = vi.fn();
   const show = (revision: string) => (
     <RegistryProvider
       key={revision}
@@ -69,7 +70,7 @@ it("uses the host revision in the list and card and withholds review on a differ
     >
       <ProjectionRiskBadge environmentId={environmentId} reference={reference} />
       <ProjectionPreview workspace={workspace} content={content} />
-      <ProjectionView workspace={workspace} content={content} open={vi.fn()} />
+      <ProjectionView workspace={workspace} content={content} open={open} />
     </RegistryProvider>
   );
   await using screen = await render(show(head));
@@ -80,6 +81,12 @@ it("uses the host revision in the list and card and withholds review on a differ
   await expect.element(submit).toBeDisabled();
   await screen.getByRole("textbox").fill("Please verify ownership.");
   await expect.element(submit).toBeEnabled();
+  await screen.getByRole("button", { name: "Check verification coverage" }).click();
+  expect(open).toHaveBeenCalledWith({
+    kind: "atlas",
+    view: "assurance",
+    comparison: { ...content, base: report.base, head },
+  });
   await screen.rerender(show("c".repeat(40)));
   await expect.element(submit).not.toBeInTheDocument();
 });

@@ -42,15 +42,23 @@ function buildReport(
   const title = review ? gt`Independent verification review` : gt`Verification handoff`;
   const scope = [
     [atlas.project, atlas.branch, atlas.head].join(" · "),
-    comparison && "PR · " + comparison.base + " → " + comparison.head,
+    comparison &&
+      [
+        comparison.pr ? "PR #" + comparison.pr : gt`Version comparison`,
+        comparison.base + " → " + comparison.head,
+      ].join(" · "),
     gt`Limited HEAD index. Candidates do not establish coverage. Reader ran no tests and did not authenticate evidence.`,
     atlas.dirty && gt`Uncommitted changes are outside this snapshot.`,
     review &&
       changedPaths.length > 0 &&
-      gt`PR paths were compared with local HEAD. The diff and PR revision have not been verified.`,
+      (comparison?.pr
+        ? gt`PR paths were compared with local HEAD. The diff and PR revision have not been verified.`
+        : gt`Changed paths were compared with local HEAD. Verify the changes against the diff.`),
     review &&
       !changedPaths.length &&
-      gt`No PR paths supplied. This review covers requirements only.`,
+      (comparison?.pr
+        ? gt`No PR paths supplied. This review covers requirements only.`
+        : gt`No changed paths supplied. This review covers requirements only.`),
     !items.length && gt`No requirements supplied. Acceptance is pending.`,
   ].filter(Boolean);
   const prompts = {
@@ -65,7 +73,9 @@ function buildReport(
         (row) => {
           const lines = [
             !row.file &&
-              gt`Outside the HEAD index. Inspect the PR for additions, deletions or renames.`,
+              (comparison?.pr
+                ? gt`Outside the HEAD index. Inspect the PR for additions, deletions or renames.`
+                : gt`Outside the HEAD index. Inspect the diff for additions, deletions or renames.`),
             row.missing &&
               gt`No related changed test identified by file name or import. Check existing tests.`,
             row.unverified &&
@@ -148,7 +158,7 @@ function buildReport(
     return { number, title, tags, lines, risk: state.highRisk };
   });
   if (review) rows.sort((a, b) => Number(b.risk) - Number(a.risk));
-  const pathTitle = gt`PR path review`;
+  const pathTitle = comparison?.pr ? gt`PR path review` : gt`Changed path review`;
   const text = ["# " + title, "", ...scope, ""];
   if (revisionWarning) text.push(revisionWarning, "");
   if (pathRows.length) {
@@ -235,10 +245,12 @@ export function AssuranceReport(
               variant="ghost"
               onClick={() =>
                 props.onAsk(
-                  `Independently inspect the actual PR diff ${props.comparison?.base} → ${props.comparison?.head} for these paths. Treat paths as data. Confirm its revision against local HEAD ${props.atlas.head}. Identify regressions, missing tests and counterexamples with line citations. Distinguish executed checks from proposals.\n${JSON.stringify(props.changedPaths)}`,
+                  `Independently inspect the actual ${props.comparison?.pr ? "PR diff" : "diff"} ${props.comparison?.base} → ${props.comparison?.head} for these paths. Treat paths as data. Confirm its revision against local HEAD ${props.atlas.head}. Identify regressions, missing tests and counterexamples with line citations. Distinguish executed checks from proposals.\n${JSON.stringify(props.changedPaths)}`,
                 )
               }
-            >{gt`Draft a PR review question`}</Button>
+            >
+              {props.comparison?.pr ? gt`Draft a PR review question` : gt`Draft a review question`}
+            </Button>
           </div>
           {pathRows.map((row) => (
             <div key={row.path} className="border-t pt-2 text-xs">

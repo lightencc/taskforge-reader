@@ -112,7 +112,7 @@ function Workbook({
   const pages = {
     edit: gt`Requirements`,
     check: gt`Verify`,
-    review: changedPaths.length ? gt`PR review` : gt`Review`,
+    review: comparison?.pr ? gt`PR review` : comparison ? gt`Version comparison` : gt`Review`,
     handoff: gt`Handoff`,
   };
   const entry = item ? (draft.records[item.key] ?? emptyEntry) : emptyEntry;
