@@ -1,49 +1,78 @@
-# T3 Code
+# TaskForge Reader
 
-T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web, desktop, and mobile clients.
+TaskForge Reader (short: Reader) is a **code understanding and review tool**. It is a TaskForge spin-off built on a fork of T3 Code: the T3 Code server, clients, and agent integrations are the technical base, and Reader adds the reading and review layer on top. This file was inherited from upstream T3 Code; the engineering rules below still apply, but the product is TaskForge Reader, not T3 Code.
 
-You can think of T3 Code as an open source "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App, Cursor Glass and Conductor.
+## Product purpose
 
-## What makes T3 Code special?
+Coding agents produce code faster than people can read it line by line. Reader helps people:
 
-We have over 500,000 users who love T3 Code. It's important we maintain the things they love as we continue to iterate on the product. Here's a brief list of the things we can never compromise on.
+- **Understand** the core design and architecture of large repositories from the top down (intent, structure, flows), drilling into code only when needed.
+- **Communicate with AI more effectively**, by grounding questions and answers in exact code locations and in a model of the repository that people have reviewed.
+- **Keep AI-generated code maintainable under human supervision**, by reviewing changes against the architecture instead of reading every diff line by line.
 
-### 1. Open at the core
+Reader is not a full IDE (it does not edit code), not a general code search platform, and not a replacement for T3 Code's existing coding, terminal, and diff features. Design baseline: [docs/reader/design-v0.3.md](docs/reader/design-v0.3.md); later confirmed changes: [docs/reader/m3-spec-revision.md](docs/reader/m3-spec-revision.md).
 
-T3 Code is truly open. We share our roadmap, we share how we think about things, and of course we share all our code. A large number of our users run forks (our MIT license covers source code only, not T3 Code's trademarks or branding; see [TRADEMARK.md](TRADEMARK.md)). We work in the open, and should strive to stay that way.
+### Core features
 
-### 2. Performance without compromise
+- **Clickable code references** (`path:start-end`) that open and highlight the cited range in place, with anchor status (`exact`, `moved`, `changed`, `lost`) so a citation never silently points at the wrong lines.
+- **Select and ask**: select code and ask a follow-up in the original context.
+- **DeepWiki-style Wiki generation** for a repository, with visible generation progress; local generation works without sending code to a model, and Codex enrichment only runs when explicitly chosen.
+- **Architecture maps** and the repository model (intent, modules and dependencies, flows).
+- **PR architecture projection and review reports** in the left-column **Git** tab: affected modules, new dependencies, touched invariants, and file risk.
+- **Guided tours** and saved reading paths.
+- **Notes on selections**, private by default and shared only explicitly.
 
-Lots of apps have gotten bogged down with bad tech decisions and "slop". We have not, and we're proud of the performance of T3 Code. We regularly audit for performance regressions, often caused by sending too much data over websockets, css animations causing gpu spikes, lists being hard to render, and more. Make sure all changes are considerate of performance impact.
+### Layout
 
-### 3. Remote ready
+Three columns, and attention stays in the center:
 
-The architecture of T3 Code's websocket layer (`t3`) enables a lot of awesome remote features. These have become core to the product. Whether users are connecting directly over their local network, using Tailscale, or leaning in fully with T3 Connect (our tunnel solution, also in this repo), we need to make sure new features are properly supported.
+- **Left**: navigation with tabs (repository reading: tours, review queue, notes, history; **Git**: pull requests, branches, commits), maximizable.
+- **Center**: main content. Wiki pages, architecture maps, and PR review reports appear as content cards embedded in the conversation and expand in place into a full reading view; follow-up questions float over the text.
+- **Right**: auxiliary multi-tab `reader` panel for code references, related pages, PR diffs, and notes; collapsible, keeps the maximize button.
 
-### 4. Multi-surface
+### Branding
 
-T3 Code has 3 key app surfaces: **web**, **desktop**, and **mobile**.
+The UI is called **TaskForge Reader** and follows the TaskForge style. User-facing UI (window title, sidebar, menus, about page) must not present the product as T3 Code or describe it as an "unofficial T3 fork". "Built on T3 Code" may appear in documentation and license files only. Do not reintroduce upstream T3 Code names, wordmarks, or logos into the UI.
 
-**Web** is kind of two surfaces, as we have the public facing "app.t3.codes" as well as locally hosting the web app through the `t3` command. Both need to be supported by all new features where reasonable.
+## Milestones and scope
 
-**Desktop** is the main surface most users install first. It's a full Electron app that bundles the server runner as well. The desktop app can also be used as the host server, allowing remote connections from app.t3.codes or the mobile app.
+Per the design doc: **M0** reference jump and select-and-ask; **M1** structure skeleton and value validation; **M2** PR architecture projection; **M3** tours and reading experience; **M4** gates and code jump (LSP).
 
-**Mobile** is a React Native app for both iOS and Android, available on the App Store and Google Play. The mobile app allows for connecting to any T3 Code server to control work remotely.
+- **Do not start M4 work without Stephen's explicit go-ahead.**
+- Product and scope decisions belong to Stephen. Do not expand scope beyond the requested task.
 
-## A note from Theo
+## Keeping the fork close to upstream
 
-I like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
+Reader must stay easy to sync with upstream T3 Code releases.
 
-Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to honor the dev's intent in both a minimal and realistic fashion.
+- Put new Reader code in Reader-owned locations: `apps/server/src/reader/`, `apps/server/src/mcp/toolkits/reader/`, `apps/web/src/reader/`, `packages/reader-core/`, `packages/reader-analyzer/`, `packages/reader-mcp/`, `packages/reader-relocation/`, `packages/contracts/src/reader*.ts`, `scripts/reader/`, `docs/reader/`.
+- Touch upstream files only through thin seams. Prefer a new Reader file plus a one-line mount over editing upstream logic. Keep upstream diffs minimal.
+- Seam budget, measured by `scripts/reader/seam-check.ts` as changed lines in files that upstream already had (Reader-owned and newly added files, and the one-time branding change S10, are excluded): **M0 ≤ 260 lines, M3 cumulative ≤ 340 lines**. Before pushing changes that touch upstream files, run:
 
-The rest of this document is meant to help you navigate the codebase and make changes effectively. Think of these instructions less as "hard rules", more as "good defaults". The developer's preferences should be able to override anything here.
+  ```sh
+  node scripts/reader/seam-check.ts --stage m3
+  ```
 
-Of note: Most T3 Code contributions will come from T3 Code itself, often controlled remotely. This means you should be careful about accessing data, killing dev servers, and other things that may damage the T3 Code instance that the contributor is using.
+  If a change would exceed the budget, find a smaller seam or raise it with Stephen instead of quietly spending the budget.
+- The Reader core packages (`reader-core`, `reader-analyzer`, `reader-mcp`) must not depend on `@t3tools/*`.
+
+## Data, credentials, and safety boundaries
+
+- **Official T3 credentials may be reused read-only.** Reader may read login state from the official T3 data directory (`~/.t3/userdata`) and copy it into Reader's own profile; never write to, modify, refresh, or delete anything in the official T3 directory, and never start Reader against it. `READER_OFFICIAL_T3_USERDATA_DIR` overrides the source directory (see `apps/server/src/reader/officialCredentials.ts`).
+- Never print, commit, or log credentials, tokens, or secrets.
+- Code stays on the machine that runs the Reader server: static analysis runs locally, and Reader must not add new upload destinations. Wiki enrichment by a model (Codex) runs only when explicitly chosen.
+- Pilot and evaluation repositories (for example taskforge-mvp) are read-only inputs to Reader: do not modify them from Reader work.
+- All pushes and pull requests go to `lightencc/taskforge-reader` with base `main`. Never push to or open pull requests against upstream `pingdotgg/t3code`.
 
 ## Terminology
 
-- **you** = the agent reading this file. **we / us / maintainers** = Theo, Julius, and the people building T3 Code. **user** = person driving coding agents in T3 Code. **agent** = coding agent running inside T3 Code.
-- Domain terms (environment, project, thread, turn, provider, checkpoint, etc.): [00_glossary.md](docs/internals/00_glossary.md).
+- **you** = the agent reading this file. **Stephen** = the owner of TaskForge Reader and the decision maker for product and scope. **user** = a person using Reader. **agent** = coding agent running inside Reader.
+- Upstream T3 Code terms still describe the inherited base: domain terms (environment, project, thread, turn, provider, checkpoint, etc.) are in [00_glossary.md](docs/internals/00_glossary.md).
+- Reader terms: **CodeRef** (a code citation with a pinned version and anchor status), **model / Wiki** (the layered repository understanding stored in the target repository's `.reader/`), **projection** (a PR's changes mapped onto the architecture), **seam** (a small Reader change inside an upstream file), **tour / reading path**.
+
+## Inherited engineering rules
+
+The rest of this document comes from upstream T3 Code and still governs how to work in the shared codebase (process safety, checks, tests, Effect conventions, docs). Where it says "T3 Code", read it as the inherited base of TaskForge Reader. Reader-specific rules above take precedence.
 
 ## The three ways to hurt yourself
 
@@ -78,6 +107,7 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 ## Verifying
 
 - Before you push, run `vp run check:changed`. **Do not run repo-wide checks** (`vp run -r test`) unless asked—CI owns the full suite.
+- For Reader changes, also run the Reader tests you touched (`vp test run apps/server/src/reader apps/web/src/reader packages/reader-core packages/reader-analyzer packages/reader-mcp packages/reader-relocation scripts/reader`) and `node scripts/reader/seam-check.ts --stage m3` when upstream files changed. Say plainly which checks were run and which were not.
 - Iterate with `vp test run <files>` (add `-t "<name>"` for large files) and `vp run check <paths>` (format, lint, type errors and the Effect rules in one pass; without paths it checks the whole workspace in about a minute). Plain `vp lint` and `vp check` fail with an unknown `effecttsgo` plugin: only this script loads the Effect build of Oxlint. Run `node -e` snippets from the owning package (`effect` does not resolve from repo root).
 - Proof of a fix is not automatically a permanent test: commit a new test only when it clears the keep bar in [15_testing.md](docs/internals/15_testing.md) (zero new tests is valid, and almost never add a new standalone test file for a single bug fix). Follow [15_testing.md](docs/internals/15_testing.md) for draining async work (no sleeps/polling), web browser tests (`await using screen = await render(...)`), and real-app [Scenarios](docs/internals/15_testing.md#scenarios) (`vp run scenarios:prove`).
 - Give user-visible frontend changes one integrated pass in a real client: `test-t3-app` for web, `test-t3-mobile` for mobile (primary agent only; subagents do not launch dev servers). Inspect the rendered result and walk the flow as a user using the feature—checking layout, visual hierarchy, and ergonomics—and fix anything rough until you are satisfied before handing back. Use the free `Replay (dev)` provider unless the change depends on a real provider (then pick its cheapest model, e.g. Haiku or Luna). On mobile, run `vp run mobile:install <ios|android> [device-id]` before Metro rather than rebuilding from scratch.
@@ -89,6 +119,7 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 ## Pull requests
 
 - Never make a PR unless the developer explicitly asks you to do so.
+- Reader PRs target `lightencc/taskforge-reader`, base `main`, never upstream `pingdotgg/t3code`. Keep a PR as draft when asked.
 - `origin` is not always GitHub. Check `git remote get-url origin` before your first forge command and use that forge's CLI and skill. See [Forge mirror](docs/operations/00_development.md#forge-mirror-optional).
 - Conventional commit titles, plain language: `fix(web): new threads no longer spike CPU`.
 - Body: the problem in a sentence or two, then how you fixed it. In Verification, list your proof (including ephemeral repro output or captures); `Tests kept: none` is normal when a fix does not clear the keep bar. End with the model and harness that did the work.
@@ -119,6 +150,7 @@ Most code changes do not need an internal documentation change. Agents can read 
 - `packages/contracts` - Effect/Schema wire contracts plus small derived helpers. No heavy runtime logic.
 - `packages/shared` - shared runtime utils, subpath exports, no barrel.
 - `packages/client-runtime` - client connection and domain state shared by web and mobile.
+- Reader code: `apps/server/src/reader/` (Reader services, SQLite `reader.sqlite`, jobs, atlas, projections, notes, paths, official-credential read-only reuse), `apps/server/src/mcp/toolkits/reader/` (`reader_*` MCP tools), `apps/web/src/reader/` (three-column reading UI, cards, code refs, Git tab, notes, tours), `packages/reader-core`, `packages/reader-analyzer` (CLI `reader`: `init`, `analyze`, `check`, `validate`, `map`, `wiki-check`, `migrate`, `confirm`, `review`), `packages/reader-mcp`, `packages/reader-relocation`, `packages/contracts/src/reader*.ts`, `scripts/reader/` (seam check, M1/M2 evaluations), `docs/reader/` (design and evidence).
 - `.repos/` - vendored read-only references. Never edit or import from them (`vpr sync:repos` updates them; if sparse-checked-out, read via `git show origin/main:.repos/<path>`).
 
 ### Internal docs by area
