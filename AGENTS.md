@@ -10,7 +10,7 @@ Coding agents produce code faster than people can read it line by line. Reader h
 - **Communicate with AI more effectively**, by grounding questions and answers in exact code locations and in a model of the repository that people have reviewed.
 - **Keep AI-generated code maintainable under human supervision**, by reviewing changes against the architecture instead of reading every diff line by line.
 
-Reader is not a full IDE (it does not edit code), not a general code search platform, and not a replacement for T3 Code's existing coding, terminal, and diff features. Design baseline: [docs/reader/design-v0.3.md](docs/reader/design-v0.3.md); later confirmed changes: [docs/reader/m3-spec-revision.md](docs/reader/m3-spec-revision.md).
+Reader is not a full IDE (it does not edit code), not a general code search platform, and not a replacement for T3 Code's existing coding, terminal, and diff features. Design documentation lives in [docs/reader/](docs/reader/).
 
 ### Core features
 
@@ -34,11 +34,8 @@ Three columns, and attention stays in the center:
 
 The UI is called **TaskForge Reader** and follows the TaskForge style. User-facing UI (window title, sidebar, menus, about page) must not present the product as T3 Code or describe it as an "unofficial T3 fork". "Built on T3 Code" may appear in documentation and license files only. Do not reintroduce upstream T3 Code names, wordmarks, or logos into the UI.
 
-## Milestones and scope
+## Scope
 
-Per the design doc: **M0** reference jump and select-and-ask; **M1** structure skeleton and value validation; **M2** PR architecture projection; **M3** tours and reading experience; **M4** gates and code jump (LSP).
-
-- **Do not start M4 work without Stephen's explicit go-ahead.**
 - Product and scope decisions belong to Stephen. Do not expand scope beyond the requested task.
 
 ## Keeping the fork close to upstream
@@ -47,10 +44,10 @@ Reader must stay easy to sync with upstream T3 Code releases.
 
 - Put new Reader code in Reader-owned locations: `apps/server/src/reader/`, `apps/server/src/mcp/toolkits/reader/`, `apps/web/src/reader/`, `packages/reader-core/`, `packages/reader-analyzer/`, `packages/reader-mcp/`, `packages/reader-relocation/`, `packages/contracts/src/reader*.ts`, `scripts/reader/`, `docs/reader/`.
 - Touch upstream files only through thin seams. Prefer a new Reader file plus a one-line mount over editing upstream logic. Keep upstream diffs minimal.
-- Seam budget, measured by `scripts/reader/seam-check.ts` as changed lines in files that upstream already had (Reader-owned and newly added files, and the one-time branding change S10, are excluded): **M0 ≤ 260 lines, M3 cumulative ≤ 340 lines**. Before pushing changes that touch upstream files, run:
+- Keep the seam small: `scripts/reader/seam-check.ts` counts changed lines in files that upstream already had (Reader-owned and newly added files, and branding changes, are excluded) against a budget. Before opening a pull request, run:
 
   ```sh
-  node scripts/reader/seam-check.ts --stage m3
+  node scripts/reader/seam-check.ts
   ```
 
   If a change would exceed the budget, find a smaller seam or raise it with Stephen instead of quietly spending the budget.
@@ -107,7 +104,7 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 ## Verifying
 
 - Before you push, run `vp run check:changed`. **Do not run repo-wide checks** (`vp run -r test`) unless asked—CI owns the full suite.
-- For Reader changes, also run the Reader tests you touched (`vp test run apps/server/src/reader apps/web/src/reader packages/reader-core packages/reader-analyzer packages/reader-mcp packages/reader-relocation scripts/reader`) and `node scripts/reader/seam-check.ts --stage m3` when upstream files changed. Say plainly which checks were run and which were not.
+- For Reader changes, also run the Reader tests you touched (`vp test run apps/server/src/reader apps/web/src/reader packages/reader-core packages/reader-analyzer packages/reader-mcp packages/reader-relocation scripts/reader`) and `node scripts/reader/seam-check.ts` when upstream files changed. Say plainly which checks were run and which were not.
 - Iterate with `vp test run <files>` (add `-t "<name>"` for large files) and `vp run check <paths>` (format, lint, type errors and the Effect rules in one pass; without paths it checks the whole workspace in about a minute). Plain `vp lint` and `vp check` fail with an unknown `effecttsgo` plugin: only this script loads the Effect build of Oxlint. Run `node -e` snippets from the owning package (`effect` does not resolve from repo root).
 - Proof of a fix is not automatically a permanent test: commit a new test only when it clears the keep bar in [15_testing.md](docs/internals/15_testing.md) (zero new tests is valid, and almost never add a new standalone test file for a single bug fix). Follow [15_testing.md](docs/internals/15_testing.md) for draining async work (no sleeps/polling), web browser tests (`await using screen = await render(...)`), and real-app [Scenarios](docs/internals/15_testing.md#scenarios) (`vp run scenarios:prove`).
 - Give user-visible frontend changes one integrated pass in a real client: `test-t3-app` for web, `test-t3-mobile` for mobile (primary agent only; subagents do not launch dev servers). Inspect the rendered result and walk the flow as a user using the feature—checking layout, visual hierarchy, and ergonomics—and fix anything rough until you are satisfied before handing back. Use the free `Replay (dev)` provider unless the change depends on a real provider (then pick its cheapest model, e.g. Haiku or Luna). On mobile, run `vp run mobile:install <ios|android> [device-id]` before Metro rather than rebuilding from scratch.
@@ -150,7 +147,7 @@ Most code changes do not need an internal documentation change. Agents can read 
 - `packages/contracts` - Effect/Schema wire contracts plus small derived helpers. No heavy runtime logic.
 - `packages/shared` - shared runtime utils, subpath exports, no barrel.
 - `packages/client-runtime` - client connection and domain state shared by web and mobile.
-- Reader code: `apps/server/src/reader/` (Reader services, SQLite `reader.sqlite`, jobs, atlas, projections, notes, paths, official-credential read-only reuse), `apps/server/src/mcp/toolkits/reader/` (`reader_*` MCP tools), `apps/web/src/reader/` (three-column reading UI, cards, code refs, Git tab, notes, tours), `packages/reader-core`, `packages/reader-analyzer` (CLI `reader`: `init`, `analyze`, `check`, `validate`, `map`, `wiki-check`, `migrate`, `confirm`, `review`), `packages/reader-mcp`, `packages/reader-relocation`, `packages/contracts/src/reader*.ts`, `scripts/reader/` (seam check, M1/M2 evaluations), `docs/reader/` (design and evidence).
+- Reader code: `apps/server/src/reader/` (Reader services, SQLite `reader.sqlite`, jobs, atlas, projections, notes, paths, official-credential read-only reuse), `apps/server/src/mcp/toolkits/reader/` (`reader_*` MCP tools), `apps/web/src/reader/` (three-column reading UI, cards, code refs, Git tab, notes, tours), `packages/reader-core`, `packages/reader-analyzer` (CLI `reader`: `init`, `analyze`, `check`, `validate`, `map`, `wiki-check`, `migrate`, `confirm`, `review`), `packages/reader-mcp`, `packages/reader-relocation`, `packages/contracts/src/reader*.ts`, `scripts/reader/` (seam check, evaluations), `docs/reader/` (design and evidence).
 - `.repos/` - vendored read-only references. Never edit or import from them (`vpr sync:repos` updates them; if sparse-checked-out, read via `git show origin/main:.repos/<path>`).
 
 ### Internal docs by area
