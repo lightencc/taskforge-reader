@@ -1,3 +1,4 @@
+import { loadReaderPanel } from "../../reader/ReaderPanelEntry";
 import { preloadChunk } from "../../lib/chunkReloadGuard";
 import type { RightPanelSurface } from "../../rightPanelStore";
 
@@ -5,8 +6,6 @@ export const loadPullRequestDetailPanel = () =>
   import("../pullRequest/PullRequestDetailPanel").then((module) => ({
     default: module.PullRequestDetailPanel,
   }));
-
-import { loadReaderPanel } from "../../reader/ReaderPanelEntry"; // reader-seam: S3
 
 export const loadIssueDetailPanel = () =>
   import("../issue/IssueDetailPanel").then((module) => ({
@@ -31,10 +30,8 @@ export function preloadThreadPullRequestsPanel(): void {
 }
 
 export function preloadRightPanelSurface(kind: RightPanelSurface["kind"]): void {
+  if (kind === "reader") return preloadChunk(loadReaderPanel);
   switch (kind) {
-    case "reader": // reader-seam: S3
-      preloadChunk(loadReaderPanel);
-      return;
     case "pull-request":
       preloadPullRequestDetailPanel();
       return;

@@ -358,7 +358,7 @@ import {
 import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import { useCitedHistory } from "./chat/citationProcedure";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
-import { ReaderCenter, useReaderChat } from "../reader/cards"; // reader-seam: S11
+import { renderReaderCenter, useReaderChat, useKeepPanelSurface } from "../reader/cards";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
@@ -1937,12 +1937,9 @@ export default function ChatView(props: ChatViewProps) {
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
-  const reader = useReaderChat(
-    embedded ? null : activeThreadRef,
-    activeProject?.id,
-    workspacePath,
-    composerDraftTarget,
-  );
+  const keepPanelSurface = useKeepPanelSurface(activeThreadRef);
+  const readerRef = embedded ? null : activeThreadRef;
+  const reader = useReaderChat(readerRef, activeProject?.id, workspacePath, composerDraftTarget);
   const isDraftHeroState = resolveDraftHeroState({
     isLocalDraftThread,
     hasTimelineEntries: draftTimelineEntries.length > 0 || !!reader?.cards.length,
@@ -2817,7 +2814,7 @@ export default function ChatView(props: ChatViewProps) {
     createBrowserSurface,
     createBrowserSurfaceStable,
     duplicateBrowserSurfaceStable,
-    keepSurfaceStable, // reader-seam: S3
+    keepFileSurfaceStable,
     moveRightPanelSurfacesStable,
     onOpenToolDiffStable,
     openChangesFromThreadPanelStable,
@@ -4065,12 +4062,7 @@ export default function ChatView(props: ChatViewProps) {
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />
-            <ReaderCenter
-              reader={reader}
-              listRef={legendListRef}
-              composerRef={composerRef}
-              inset={composerReservedHeight}
-            />
+            {renderReaderCenter(reader, legendListRef, composerRef, composerReservedHeight)}
             <div
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
@@ -4710,7 +4702,8 @@ export default function ChatView(props: ChatViewProps) {
           previewRuntimeTabId={resolvePreviewRuntimeTabId}
           terminalLabelsById={activeTerminalLabelsById}
           onActivate={activateRightPanelSurfaceStable}
-          onKeepSurface={keepSurfaceStable} // reader-seam: S3
+          onKeepFile={keepFileSurfaceStable}
+          onKeepSurface={keepPanelSurface}
           onCloseSurface={closeRightPanelSurfaceStable}
           onCloseSelectedSurfaces={closeSelectedRightPanelSurfaces}
           onOpenInMainView={openSurfaceInMainView}

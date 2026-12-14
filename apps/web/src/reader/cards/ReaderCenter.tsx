@@ -1,3 +1,4 @@
+import { useStableCallback } from "~/hooks/useStableCallback";
 import "./reading.css";
 import { resolveComposerDraftKey, useComposerDraftStore } from "~/composerDraftStore";
 import { readerQuestions } from "../readerCodeRefContext";
@@ -15,7 +16,12 @@ import { recordReaderAction } from "../paths";
 import { openReaderContent } from "./readerCards";
 import type { LegendListRef } from "@legendapp/list/react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { ComposerContextId, UnknownContextRecord, type ReaderContentRef } from "@t3tools/contracts";
+import {
+  ComposerContextId,
+  UnknownContextRecord,
+  type ReaderContentRef,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import {
@@ -453,4 +459,19 @@ function Breadcrumb({
       )}
     </>
   );
+}
+
+export function useKeepPanelSurface(threadRef: ScopedThreadRef | null) {
+  return useStableCallback((id: string) => {
+    if (threadRef) useRightPanelStore.getState().keepSurface(threadRef, id);
+  });
+}
+
+export function renderReaderCenter(
+  reader: ReaderChat | null,
+  listRef: ChatProps["listRef"],
+  composerRef: ChatProps["composerRef"],
+  inset: number,
+) {
+  return <ReaderCenter reader={reader} listRef={listRef} composerRef={composerRef} inset={inset} />;
 }

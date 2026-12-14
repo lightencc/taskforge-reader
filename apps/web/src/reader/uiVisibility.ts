@@ -40,8 +40,10 @@ const hiddenActions = new Set([
   "thread-action:continue-elsewhere",
 ]);
 
-export function readerCommand({ value }: { value: string }) {
-  return !hiddenActions.has(value);
+export function removeHiddenCommands(items: { value: string }[]) {
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (hiddenActions.has(items[i]!.value)) items.splice(i, 1);
+  }
 }
 
 // Keep direct connections and existing grants usable without advertising upstream services.

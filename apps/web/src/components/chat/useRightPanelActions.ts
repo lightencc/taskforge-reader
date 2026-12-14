@@ -207,11 +207,11 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     useRightPanelStore.getState().openFile(activeThreadRef, relativePath, undefined, tabMode);
   };
   const openFileSurfaceStable = useStableCallback(openFileSurface);
-  const keepSurface = (surfaceId: string) => {
+  const keepFileSurface = (relativePath: string) => {
     if (!activeThreadRef) return;
-    useRightPanelStore.getState().keepSurface(activeThreadRef, surfaceId);
+    useRightPanelStore.getState().keepFile(activeThreadRef, relativePath);
   };
-  const keepSurfaceStable = useStableCallback(keepSurface);
+  const keepFileSurfaceStable = useStableCallback(keepFileSurface);
   const closePreviewPanel = () => {
     if (activeThreadRef) {
       const source = panelSurfaceMiniPlayerSource(activeRightPanelSurface);
@@ -390,7 +390,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     createBrowserSurface,
     createBrowserSurfaceStable,
     duplicateBrowserSurfaceStable,
-    keepSurfaceStable, // reader-seam: S3
+    keepFileSurfaceStable,
     moveRightPanelSurfacesStable,
     onOpenToolDiffStable,
     onToggleDiffStable,

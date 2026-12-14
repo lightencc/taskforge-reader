@@ -1,7 +1,18 @@
-import type { ReaderProjectionDiffInput, ReaderContentRef } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type {
+  ReaderProjectionDiffInput,
+  ReaderContentRef,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import type { StoreApi } from "zustand";
 import { readLocalStorageValue, useLocalStorage } from "../hooks/useLocalStorage";
-import type { FileTabMode, RightPanelSurface, ThreadRightPanelState } from "../rightPanelStore";
+import type {
+  FileTabMode,
+  RightPanelStoreState as PanelState,
+  RightPanelSurface,
+  ThreadRightPanelState,
+} from "../rightPanelStore";
 
 const rememberPanel = "reader.rememberPanel";
 
@@ -22,11 +33,15 @@ export function closeToRight(tabs: readonly RightPanelSurface[], index: number) 
   return tabs.filter((tab, i) => i <= index || !canCloseInBatch(tab));
 }
 
+export function otherTabs(tabs: readonly RightPanelSurface[], surface: RightPanelSurface) {
+  return tabs.filter((entry) => entry.id !== surface.id);
+}
+
 export function canCloseInBatch(surface: RightPanelSurface) {
   return surface.kind !== "reader" || surface.tabMode !== "kept";
 }
 
-export function keepPinned(current: ThreadRightPanelState): ThreadRightPanelState {
+export function closeAllExceptPinnedTabs(current: ThreadRightPanelState): ThreadRightPanelState {
   const surfaces = current.surfaces.filter((surface) => !canCloseInBatch(surface));
   if (surfaces.length === current.surfaces.length) return current;
   const active = surfaces.find((surface) => surface.id === current.activeSurfaceId) ?? surfaces[0];
@@ -62,14 +77,14 @@ export interface ReaderSurface {
   readonly commitUnreachable?: boolean;
 }
 
-export type ReaderCodeRefTarget = Omit<ReaderSurface, "id" | "kind" | "subkind"> & {
+type ReaderCodeRefTarget = Omit<ReaderSurface, "id" | "kind" | "subkind"> & {
   readonly path: string;
   readonly startLine: number;
   readonly endLine: number;
   readonly keepTab?: boolean;
 };
 
-export function readerCodeRefSurface({ keepTab, ...target }: ReaderCodeRefTarget): ReaderSurface {
+function readerCodeRefSurface({ keepTab, ...target }: ReaderCodeRefTarget): ReaderSurface {
   const id = JSON.stringify([
     target.path,
     target.startLine,
@@ -87,13 +102,13 @@ export function readerCodeRefSurface({ keepTab, ...target }: ReaderCodeRefTarget
   };
 }
 
-export function openReaderSurface(
+function openReaderSurface(
   current: ThreadRightPanelState,
   next: ReaderSurface,
 ): ThreadRightPanelState {
   const existing = current.surfaces.find((entry) => entry.id === next.id);
-  const preview = next.tabMode === "preview" && (!existing || isPreviewSurface(existing));
-  const replaced = existing ?? (preview ? current.surfaces.find(isPreviewSurface) : undefined);
+  const preview = next.tabMode === "preview" && (!existing || isPreview(existing));
+  const replaced = existing ?? (preview ? current.surfaces.find(isPreview) : undefined);
   const surface: ReaderSurface = {
     ...next,
     tabMode: preview ? "preview" : "kept",
@@ -110,7 +125,7 @@ export function openReaderSurface(
 }
 
 type FileSurface = Extract<RightPanelSurface, { kind: "file" }>;
-export function isPreviewSurface(
+export function isPreview(
   surface: RightPanelSurface,
 ): surface is (FileSurface | ReaderSurface) & { tabMode: "preview" } {
   return (
@@ -119,10 +134,53 @@ export function isPreviewSurface(
   );
 }
 
-export function keptSurface(
+function keptSurface(
   surface: (FileSurface | ReaderSurface) & { tabMode: "preview" },
 ): RightPanelSurface {
-  if (surface.kind === "reader") return { ...surface, tabMode: "kept" };
+  if (surface.kind === "reader") return keepReaderTab(surface);
   const { tabMode: _tabMode, ...kept } = surface;
   return kept;
+}
+
+export function keepReaderTab(surface: ReaderSurface): ReaderSurface {
+  return surface.tabMode === "preview" ? { ...surface, tabMode: "kept" } : surface;
+}
+
+export interface PanelActions {
+  openReaderCodeRef: (ref: ScopedThreadRef, target: ReaderCodeRefTarget) => void;
+  openReaderSurface: (ref: ScopedThreadRef, surface: ReaderSurface) => void;
+  keepSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
+}
+
+type Update = (
+  state: PanelState,
+  key: string,
+  update: (current: ThreadRightPanelState) => ThreadRightPanelState,
+) => Partial<PanelState>;
+
+export function panelActions(
+  set: StoreApi<PanelState>["setState"],
+  userAction: Update,
+  automaticUpdate: Update,
+  host: (ref: ScopedThreadRef) => ScopedThreadRef,
+): PanelActions {
+  const open = (ref: ScopedThreadRef, surface: ReaderSurface) =>
+    set((state) =>
+      userAction(state, scopedThreadKey(ref), (current) => openReaderSurface(current, surface)),
+    );
+  return {
+    openReaderCodeRef: (ref, target) => open(ref, readerCodeRefSurface(target)),
+    openReaderSurface: open,
+    keepSurface: (ref, id) =>
+      set((state) => {
+        const key = scopedThreadKey(host(ref));
+        const existing = state.byThreadKey[key]?.surfaces.find((entry) => entry.id === id);
+        if (!existing || !isPreview(existing)) return state;
+        const kept = keptSurface(existing);
+        return automaticUpdate(state, key, (current) => ({
+          ...current,
+          surfaces: current.surfaces.map((surface) => (surface.id === id ? kept : surface)),
+        }));
+      }),
+  };
 }

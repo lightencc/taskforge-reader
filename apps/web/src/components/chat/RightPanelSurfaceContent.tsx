@@ -1,3 +1,4 @@
+import { readerPanelContent } from "../../reader/ReaderPanelEntry";
 import { useGT } from "gt-react";
 import type {
   EditorId,
@@ -38,8 +39,6 @@ import {
   loadPullRequestDetailPanel,
   loadThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
-
-import { readerPanelContent } from "../../reader/ReaderPanelEntry"; // reader-seam: S3
 
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
@@ -110,9 +109,8 @@ export function RightPanelSurfaceContent(props: {
   const { surface, threadRef, visible, onCloseSurface } = props;
   const gt = useGT();
   if (surface === null) return null;
+  if (surface.kind === "reader") return readerPanelContent(surface, props);
   switch (surface.kind) {
-    case "reader": // reader-seam: S3
-      return readerPanelContent(surface, props);
     case "preview":
       return (
         <Suspense fallback={null}>

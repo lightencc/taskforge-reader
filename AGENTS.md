@@ -1,48 +1,35 @@
-# T3 Code
+# TaskForge Reader
 
-T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web, desktop, and mobile clients.
+TaskForge Reader is a TaskForge spin-off built on a T3 Code fork. It helps people understand large repositories from the architecture down, ask questions grounded in code, and review AI-generated changes against the design.
 
-You can think of T3 Code as an open source "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App, Cursor Glass and Conductor.
+Stephen owns product and scope decisions. Keep changes within the request. Push only to `lightencc/taskforge-reader` and target `main` for PRs. Never push or open PRs against `pingdotgg/t3code`.
 
-## What makes T3 Code special?
+## Reader conventions
 
-We have over 500,000 users who love T3 Code. It's important we maintain the things they love as we continue to iterate on the product. Here's a brief list of the things we can never compromise on.
+Use **TaskForge Reader** in the UI. Keep upstream attribution in documentation and licenses.
 
-### 1. Open at the core
+Keep reading and review in the center. Use the left column for repository navigation and Git, and the right panel for code references, related pages, diffs and notes.
 
-T3 Code is truly open. We share our roadmap, we share how we think about things, and of course we share all our code. A large number of our users run forks (our MIT license covers source code only, not T3 Code's trademarks or branding; see [TRADEMARK.md](TRADEMARK.md)). We work in the open, and should strive to stay that way.
+Show when a code reference has moved, changed or lost its anchor. Keep notes private unless explicitly shared.
 
-### 2. Performance without compromise
+Run static analysis locally. Require explicit opt-in for Codex Wiki enrichment. Never add upload destinations or modify pilot and evaluation repositories.
 
-Lots of apps have gotten bogged down with bad tech decisions and "slop". We have not, and we're proud of the performance of T3 Code. We regularly audit for performance regressions, often caused by sending too much data over websockets, css animations causing gpu spikes, lists being hard to render, and more. Make sure all changes are considerate of performance impact.
+Reader may copy login state from the official T3 profile into its own profile. Treat the source as read-only, including when overridden by `READER_OFFICIAL_T3_USERDATA_DIR`. Never print, log or commit secrets.
 
-### 3. Remote ready
+## Keeping upstream changes small
 
-The architecture of T3 Code's websocket layer (`t3`) enables a lot of awesome remote features. These have become core to the product. Whether users are connecting directly over their local network, using Tailscale, or leaning in fully with T3 Connect (our tunnel solution, also in this repo), we need to make sure new features are properly supported.
+Put Reader features in `apps/server/src/reader/`, `apps/server/src/mcp/toolkits/reader/` and `apps/web/src/reader/`. Limit changes to upstream files to thin integration points.
 
-### 4. Multi-surface
+Keep `packages/reader-*/` independent of `@t3tools/*`. Put wire contracts in `packages/contracts/src/reader*.ts` and shared adapters in `packages/shared/src/reader*.ts`.
 
-T3 Code has 3 key app surfaces: **web**, **desktop**, and **mobile**.
+Use `scripts/reader/` for tooling and [docs/reader/](docs/reader/) for design documentation.
 
-**Web** is kind of two surfaces, as we have the public facing "app.t3.codes" as well as locally hosting the web app through the `t3` command. Both need to be supported by all new features where reasonable.
+Run `vp test run <paths>` for the affected Reader suites and report what you verified.
 
-**Desktop** is the main surface most users install first. It's a full Electron app that bundles the server runner as well. The desktop app can also be used as the host server, allowing remote connections from app.t3.codes or the mobile app.
-
-**Mobile** is a React Native app for both iOS and Android, available on the App Store and Google Play. The mobile app allows for connecting to any T3 Code server to control work remotely.
-
-## A note from Theo
-
-I like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
-
-Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to honor the dev's intent in both a minimal and realistic fashion.
-
-The rest of this document is meant to help you navigate the codebase and make changes effectively. Think of these instructions less as "hard rules", more as "good defaults". The developer's preferences should be able to override anything here.
-
-Of note: Most T3 Code contributions will come from T3 Code itself, often controlled remotely. This means you should be careful about accessing data, killing dev servers, and other things that may damage the T3 Code instance that the contributor is using.
+Before opening a PR, run `node scripts/reader/seam-check.ts`. The budget counts additions and deletions in existing upstream files, excluding Reader-owned paths and designated branding files. If over budget, extract Reader logic or raise it with Stephen.
 
 ## Terminology
 
-- **you** = the agent reading this file. **we / us / maintainers** = Theo, Julius, and the people building T3 Code. **user** = person driving coding agents in T3 Code. **agent** = coding agent running inside T3 Code.
 - Domain terms (environment, project, thread, turn, provider, checkpoint, etc.): [00_glossary.md](docs/internals/00_glossary.md).
 
 ## The three ways to hurt yourself
@@ -62,7 +49,7 @@ The most common defect in this repo is a change that works on the path you teste
 - **Contracts.** Wire changes go in `packages/contracts` so server, web, mobile, and desktop follow.
 - **Reverse states.** Every way in needs a way out and a way to see it (snooze/unsnooze, close/reopen). A one-way door is a bug.
 - **Connection modes.** Local, remote/relay, and tunnel; multi-device and multi-environment.
-- **Languages.** Translate user-facing copy in `apps/{web,mobile}/src/i18n/translations` (`vp run i18n:generate` / `vp run i18n:check`) and `apps/marketing/src/i18n`. See [14_i18n.md](docs/internals/14_i18n.md).
+- **Languages.** Run `vp run i18n:generate` in each affected app (`apps/web`, `apps/mobile`, `apps/desktop`), translate its `src/i18n/translations` catalogs, then run `vp run i18n:check` at the root. Marketing copy lives in `apps/marketing/src/i18n`. See [14_i18n.md](docs/internals/14_i18n.md).
 - **Docs.** Check whether the change makes existing guidance inaccurate. Follow [Documentation](#documentation).
 
 ## Dev servers and test data

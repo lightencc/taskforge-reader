@@ -21,10 +21,7 @@ import {
 import type { ThreadPanelPresentation } from "./rightPanelLayout";
 import type { ChatFileAttachment } from "./types";
 
-import * as Reader from "./reader/readerSurface"; // reader-seam: S2
-export type { ReaderSurface } from "./reader/readerSurface";
-export { isPreviewSurface } from "./reader/readerSurface";
-
+import * as Reader from "./reader/readerSurface";
 const RIGHT_PANEL_KINDS = [
   "reader", // reader-seam: S2
   "diff",
@@ -189,7 +186,7 @@ export interface ThreadPanelVisibility {
   popoverOpen: boolean;
 }
 
-interface RightPanelStoreState {
+export interface RightPanelStoreState extends Reader.PanelActions {
   byThreadKey: Record<string, ThreadRightPanelState>;
   pendingMaximizeThreadKey: string | null;
   requestMaximize: (ref: ScopedThreadRef) => void;
@@ -233,9 +230,6 @@ interface RightPanelStoreState {
     line?: number,
     tabMode?: FileTabMode,
   ) => void;
-  openReaderCodeRef: (ref: ScopedThreadRef, target: Reader.ReaderCodeRefTarget) => void; // reader-seam: S2
-  openReaderSurface: (ref: ScopedThreadRef, surface: Reader.ReaderSurface) => void;
-  keepSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
   keepFile: (ref: ScopedThreadRef, relativePath: string) => void;
   /** Moves in place; "" opens the root explorer. folderTrail keeps the return path; keepSource opens beside the source. */
   navigateFolder: (
@@ -375,7 +369,7 @@ const singletonSurface = (
 
 const browserSurface = (tabId: string | null): RightPanelSurface =>
   tabId
-    ? { id: `browser:${tabId}` as const, kind: "preview", resourceId: tabId } // reader-seam: S2
+    ? { id: `browser:${tabId}` as const, kind: "preview", resourceId: tabId }
     : { id: "browser:new", kind: "preview", resourceId: null };
 
 type FileSurface = Extract<RightPanelSurface, { kind: "file" }>;
@@ -903,17 +897,17 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                   surfacesById.set(surface.id, surface);
               }
               const dedupedSurfaces = [...surfacesById.values()];
-              // reader-seam: S2
               const preferredPreviewId =
                 dedupedSurfaces.find(
-                  (surface) =>
-                    surface.id === savedActiveSurfaceId && Reader.isPreviewSurface(surface),
-                )?.id ?? dedupedSurfaces.find(Reader.isPreviewSurface)?.id;
+                  (surface) => surface.id === savedActiveSurfaceId && Reader.isPreview(surface),
+                )?.id ?? dedupedSurfaces.find(Reader.isPreview)?.id;
               const surfaces = dedupedSurfaces.map((surface) => {
-                if (!Reader.isPreviewSurface(surface) || surface.id === preferredPreviewId) {
+                if (!Reader.isPreview(surface) || surface.id === preferredPreviewId) {
                   return surface;
                 }
-                return Reader.keptSurface(surface);
+                if (surface.kind === "reader") return Reader.keepReaderTab(surface);
+                const { tabMode: _tabMode, ...kept } = surface;
+                return kept;
               });
               const rawActiveSurfaceId =
                 typeof savedActiveSurfaceId === "string" &&
@@ -1306,9 +1300,8 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               ++lastFileRevealRequestId,
               preview ? "preview" : "kept",
             );
-            // reader-seam: S2
             const previewIndex = preview
-              ? withoutStandaloneExplorer.findIndex(Reader.isPreviewSurface)
+              ? withoutStandaloneExplorer.findIndex(Reader.isPreview)
               : -1;
             return {
               ...current,
@@ -1326,25 +1319,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             };
           }),
         ),
-      openReaderCodeRef: (ref, target) =>
-        // reader-seam: S2
-        get().openReaderSurface(ref, Reader.readerCodeRefSurface(target)),
-      openReaderSurface: (ref, surface) =>
-        set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) =>
-            Reader.openReaderSurface(current, surface),
-          ),
-        ),
+      ...Reader.panelActions(set, userAction, automaticUpdate, rightPanelHostRef),
       keepFile: (ref, requestedPath) =>
-        get().keepSurface(ref, `file:${normalizeWorkspaceFilePath(requestedPath)}`),
-      keepSurface: (ref, surfaceId) =>
         set((state) => {
           const threadKey = scopedThreadKey(rightPanelHostRef(ref));
+          const surfaceId = `file:${normalizeWorkspaceFilePath(requestedPath)}` as const;
           const existing = state.byThreadKey[threadKey]?.surfaces.find(
-            (surface) => surface.id === surfaceId,
+            (surface): surface is FileSurface & { tabMode: "preview" } =>
+              surface.id === surfaceId && isPreviewFileSurface(surface),
           );
-          if (!existing || !Reader.isPreviewSurface(existing)) return state;
-          const kept = Reader.keptSurface(existing);
+          if (!existing) return state;
+          const { tabMode: _tabMode, ...kept } = existing;
           return automaticUpdate(state, threadKey, (current) => ({
             ...current,
             surfaces: current.surfaces.map((surface) =>
@@ -1502,7 +1487,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       closeAllSurfaces: (ref) =>
         set((state) =>
           closeAction(state, scopedThreadKey(ref), (current) =>
-            current.surfaces.length === 0 ? current : Reader.keepPinned(current),
+            current.surfaces.length === 0 ? current : Reader.closeAllExceptPinnedTabs(current),
           ),
         ),
       moveSurface: (ref, surfaceId, toIndex) =>
@@ -1526,8 +1511,10 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             const moving = current.surfaces
               .filter((surface) => movingIds.has(surface.id))
               .map((surface) => {
-                if (!Reader.isPreviewSurface(surface)) return surface; // reader-seam: S2
-                return Reader.keptSurface(surface);
+                if (surface.kind === "reader") return Reader.keepReaderTab(surface);
+                if (!isPreviewFileSurface(surface)) return surface;
+                const { tabMode: _tabMode, ...kept } = surface;
+                return kept;
               });
             const surfaces = current.surfaces.filter((surface) => !movingIds.has(surface.id));
             const insertIndex =

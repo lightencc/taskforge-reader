@@ -52,7 +52,6 @@ import {
   AuthPreviewOperateScope,
   type EditorId,
   type EnvironmentId,
-  type MessageId, // reader-seam: S4
   type ServerConfig,
   type ScopedThreadRef,
   type ServerProviderSkill,
@@ -266,7 +265,7 @@ interface ChatMarkdownProps {
   /** Folders the agent worked in before writing `text`, the latest first; read when a link opens. */
   agentDirectories?: (() => ReadonlyArray<string>) | undefined;
   threadRef?: ScopedThreadRef | undefined;
-  messageId?: MessageId | undefined; // reader-seam: S4
+  messageId?: Reader.ChatMarkdownCodeRefLookup["messageId"];
   pullRequestPanelRef?: ScopedThreadRef | undefined;
   environmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;

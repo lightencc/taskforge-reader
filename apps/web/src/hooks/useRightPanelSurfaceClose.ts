@@ -1,3 +1,4 @@
+import { canCloseInBatch, otherTabs } from "../reader/readerSurface";
 import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
@@ -27,7 +28,6 @@ import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
-import { canCloseInBatch } from "../reader/readerSurface";
 import { useStableCallback } from "./useStableCallback";
 
 /**
@@ -140,7 +140,7 @@ export function useRightPanelSurfaceClose(input: {
   const labelFor = (terminalId: string) =>
     terminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
   const closeSurfaces = (tabs: readonly RightPanelSurface[], keepPinned = true) => {
-    const toClose = keepPinned ? tabs.filter(canCloseInBatch) : tabs; // reader-seam: S3
+    const toClose = keepPinned ? tabs.filter(canCloseInBatch) : tabs;
     if (!threadRef) return;
     closeAfterAgentBrowserConfirmation(toClose, () => {
       const labels = readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)
@@ -182,10 +182,7 @@ export function useRightPanelSurfaceClose(input: {
     );
   });
   const closeOtherSurfaces = useStableCallback((surface: RightPanelSurface) =>
-    closeSurfaces(
-      surfaces.filter((entry) => entry.id !== surface.id),
-      false,
-    ),
+    closeSurfaces(otherTabs(surfaces, surface), false),
   );
   const closeSurfacesToRight = useStableCallback((surface: RightPanelSurface) => {
     const surfaceIndex = surfaces.findIndex((entry) => entry.id === surface.id);
