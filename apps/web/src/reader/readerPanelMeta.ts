@@ -1,7 +1,12 @@
 import { BookOpen, CodeXml, NotebookPen, FileDiff, Pin } from "lucide-react";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import type { ReaderSurface } from "./readerSurface";
+import { createElement } from "react";
+import type { RightPanelSurface } from "../rightPanelStore";
+import type { RightPanelTabsProps } from "../components/RightPanelTabs";
+import { isPreview, type ReaderSurface } from "./readerSurface";
+export { isPreview };
+export { readerPanelAction } from "./uiVisibility";
 
 export function readerPanelMeta(surface: ReaderSurface) {
   const { subkind, path, startLine, endLine } = surface;
@@ -34,4 +39,25 @@ export function readerPanelMeta(surface: ReaderSurface) {
             : CodeXml,
     tooltip: path ? `${label} · ${path}${range}` : (surface.title ?? label),
   };
+}
+
+export function panelIcon(surface: ReaderSurface) {
+  return createElement(readerPanelMeta(surface).Icon, { className: "size-3 shrink-0" });
+}
+
+export function canKeepPreview(props: RightPanelTabsProps, surface: RightPanelSurface) {
+  return (
+    isPreview(surface) &&
+    (props.onKeepSurface !== undefined ||
+      (surface.kind === "file" && props.onKeepFile !== undefined))
+  );
+}
+
+export function keepPreview(
+  props: { onKeepSurface?: RightPanelTabsProps["onKeepSurface"] },
+  surface: RightPanelSurface,
+) {
+  if (!props.onKeepSurface || !isPreview(surface)) return false;
+  props.onKeepSurface(surface.id);
+  return true;
 }

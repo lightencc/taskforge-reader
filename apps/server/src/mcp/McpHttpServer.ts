@@ -123,8 +123,7 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
-import { ReaderToolkit } from "./toolkits/reader/tools.ts"; // reader-seam: S7
-import * as ReaderHandlers from "./toolkits/reader/handlers.ts"; // reader-seam: S7
+import * as ReaderMcp from "./toolkits/reader/handlers.ts"; // reader-seam: S7
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -1578,8 +1577,7 @@ export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandl
 const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
-// reader-seam: S7
-export const layerReaderToolkit = toolkitRegistration(ReaderToolkit, ReaderHandlers.layer);
+export const layerReaderToolkit = toolkitRegistration(ReaderMcp.ReaderToolkit, ReaderMcp.layer);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,

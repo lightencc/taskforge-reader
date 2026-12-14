@@ -10,6 +10,7 @@ import * as ReaderService from "../../../reader/ReaderService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { ReaderToolkit } from "./tools.ts";
+export { ReaderToolkit };
 
 const MCP_REGISTERED_MESSAGE_ID = MessageId.make("reader:mcp");
 

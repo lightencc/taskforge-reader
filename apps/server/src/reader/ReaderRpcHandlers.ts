@@ -7,20 +7,13 @@ import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import * as ProjectionService from "./ProjectionService.ts";
 import * as ReaderService from "./ReaderService.ts";
 
-export type ReaderWsRpc = {
-  readonly _tag: (typeof READER_WS_METHODS)[keyof typeof READER_WS_METHODS];
-};
-
-export const isReaderWsRpc = (rpc: { readonly _tag: string }): boolean =>
-  rpc._tag.startsWith("reader.");
-
 export const ReaderServerRpcGroup =
   ReaderRpcGroup.middleware(RpcScopeAuthorization).middleware(RpcInstrumentation);
 
-export const makeHandlers = Effect.gen(function* () {
+export const handlers = Effect.gen(function* () {
   const projections = yield* ProjectionService.ProjectionService;
   const readerService = yield* ReaderService.ReaderService;
-  return yield* ReaderServerRpcGroup.toHandlers({
+  return ReaderServerRpcGroup.of({
     [READER_WS_METHODS.getProjection]: projections.get,
     [READER_WS_METHODS.projectionRisk]: projections.risk,
     [READER_WS_METHODS.projectionDiff]: projections.diff,
@@ -71,4 +64,6 @@ export const makeHandlers = Effect.gen(function* () {
   });
 });
 
-export const layerReaderRpcHandlers = Layer.effectContext(makeHandlers);
+export const layerReaderRpcHandlers = Layer.effectContext(
+  Effect.flatMap(handlers, (entries) => ReaderServerRpcGroup.toHandlers(entries)),
+);

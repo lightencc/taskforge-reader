@@ -167,7 +167,7 @@ export function WelcomePage({
   const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
   const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
   const showPhone = welcomeOffersPhone({
-    isPrimary,
+    isPrimary: isPrimary && showUpstreamOffers,
     cloud: hasCloudPublicConfig(),
     canShare: canReadRelay && canWriteRelay,
     policy: useManagedPolicy(environmentId),
@@ -337,9 +337,7 @@ export function WelcomePage({
                 )}
               </div>
             ) : null}
-            {projectsOpen && showUpstreamOffers && showPhone ? (
-              <PhoneSection environmentId={environmentId} />
-            ) : null}
+            {projectsOpen && showPhone ? <PhoneSection environmentId={environmentId} /> : null}
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               {projectsOpen ? (
                 <span />

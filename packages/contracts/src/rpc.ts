@@ -1,3 +1,4 @@
+import { ReaderRpcGroup } from "./reader.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -5,7 +6,6 @@ import {
   OrchestrationV2SearchThreadsInput,
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
-import { ReaderRpcGroup } from "./reader.ts"; // reader-seam: S5
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
   AgentMcpServers,
@@ -2971,6 +2971,5 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
-)
-  .merge(ReaderRpcGroup)
-  .middleware(RpcScopeAuthorization); // reader-seam: S5
+  ...ReaderRpcGroup.requests.values(),
+).middleware(RpcScopeAuthorization);

@@ -177,8 +177,7 @@ import * as ProviderMaintenanceRunner from "../src/provider/providerMaintenanceR
 import * as ProviderRegistry from "../src/provider/ProviderRegistry.ts";
 import * as PullRequestHttp from "../src/pullRequest/http.ts";
 import * as PullRequestReviewGuideService from "../src/pullRequest/PullRequestReviewGuideService.ts";
-import * as ProjectionService from "../src/reader/ProjectionService.ts"; // reader-seam: S6
-import * as ReaderService from "../src/reader/ReaderService.ts"; // reader-seam: S6
+import { readerRpcMocks } from "../src/reader/readerRpcMocks.ts";
 import * as PullRequestService from "../src/pullRequest/PullRequestService.ts";
 import * as DesktopTelemetryReceiver from "../src/resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as HostResources from "../src/resourceTelemetry/HostResources.ts";
@@ -1368,8 +1367,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
         Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
-        Layer.mock(ProjectionService.ProjectionService)({}), // reader-seam: S6
-        Layer.mock(ReaderService.ReaderService)({}), // reader-seam: S6
+        readerRpcMocks,
         Layer.mock(IssueService.IssueService)({}),
         Layer.mock(AgentMcpServers.AgentMcpServers)({}),
         Layer.mock(ThreadIssueService.ThreadIssueService)({}),

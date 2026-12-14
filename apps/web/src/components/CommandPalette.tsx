@@ -1,4 +1,4 @@
-import { readerCommand } from "~/reader/uiVisibility";
+import { removeHiddenCommands } from "~/reader/uiVisibility";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -1549,7 +1549,7 @@ function OpenCommandPaletteDialog(props: {
     if (defaultOption) startNewProject(defaultOption.environmentId, null);
   };
 
-  let actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+  const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
   if (projects.length > 0) {
     const activeProjectTitle =
@@ -2128,7 +2128,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  actionItems = actionItems.filter(readerCommand);
+  removeHiddenCommands(actionItems);
   const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
   const sourceSelectionViewValue =
     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;

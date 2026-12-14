@@ -777,8 +777,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 {answerPreview}
               </span>
             ) : null}
-            {payload?.type === "dynamic_tool" &&
-              readerToolLocation(threadRef, payload.toolName, payload.input)}
+            {readerToolLocation(threadRef, payload)}
             {mcpSignIn}
           </p>
         </div>

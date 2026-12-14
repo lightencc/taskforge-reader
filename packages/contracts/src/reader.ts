@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 
 import {
   AuthOrchestrationOperateScope,
+  AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
@@ -231,6 +232,11 @@ const WsReaderCheckAnchorsRpc = Rpc.make(READER_WS_METHODS.checkAnchors, {
   error: ReaderRpcFailure,
 });
 
+export type ReaderSubscriptionRpcTag = Extract<
+  (typeof READER_WS_METHODS)[keyof typeof READER_WS_METHODS],
+  `reader.subscribe${string}`
+>;
+
 const WsReaderSubscribeCodeRefsRpc = Rpc.make(READER_WS_METHODS.subscribeCodeRefs, {
   payload: ReaderSubscribeCodeRefsInput,
   success: ReaderCodeRefsSnapshot,
@@ -386,6 +392,8 @@ export const ReaderRpcGroup = RpcGroup.make(
 
 export * from "./readerContent.ts";
 export * from "./readerPaths.ts";
+
+export const narrationScopes = [AuthOrchestrationOperateScope, AuthFilesystemReadScope] as const;
 
 export const READER_WRITE_SCOPES = {
   [READER_WS_METHODS.narrateProjection]: AuthOrchestrationOperateScope,
