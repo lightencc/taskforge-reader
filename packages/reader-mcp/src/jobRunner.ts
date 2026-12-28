@@ -20,6 +20,7 @@ export type StageExecutors = Readonly<
   >
 >;
 interface StageResult {
+  review?: NonNullable<ReaderJobSnapshot["review"]>;
   scope?: NonNullable<ReaderJobSnapshot["scope"]>;
   commit?: () => void;
   status?: "done" | "warning" | "skipped";
@@ -141,7 +142,10 @@ export class ReaderJobRunner {
     }
   }
   startJob(
-    input: Pick<ReaderJobSnapshot, "projectId" | "kind" | "scope" | "ai"> &
+    input: Pick<
+      ReaderJobSnapshot,
+      "projectId" | "kind" | "scope" | "ai" | "wikiModel" | "recovery"
+    > &
       Pick<SavedJob, "repoRoot"> & {
         stageWeights?: Record<string, number>;
         executors: StageExecutors;
@@ -152,7 +156,9 @@ export class ReaderJobRunner {
       projectId: input.projectId,
       kind: input.kind,
       startedAt: new Date().toISOString(),
+      ...(input.recovery && { recovery: input.recovery }),
       ...(input.scope && { scope: input.scope }),
+      ...(input.wikiModel && { wikiModel: input.wikiModel }),
       ...(input.ai ? { ai: true } : {}),
     });
     if (Object.values(input.stageWeights ?? {}).some((w) => !Number.isFinite(w) || w <= 0))
@@ -170,7 +176,11 @@ export class ReaderJobRunner {
     controller?.abort();
     return snapshot;
   }
-  retryJob(id: string, mode: "from-failed" | "from-start", executors: StageExecutors) {
+  retryJob(
+    id: string,
+    mode: "from-failed" | "from-start" | "recover" | "recheck",
+    executors: StageExecutors,
+  ) {
     const s = this.advance(
       id,
       { type: "retry", mode },
@@ -208,7 +218,7 @@ export class ReaderJobRunner {
         const snapshot = advance({ type: "start", stage });
         if (signal.aborted || !this.store.isOpen) return;
         const cached = this.store.getStage(id, stage);
-        if (cached?.status === "done") advance({ type: "finish", stage });
+        if (!snapshot.recheck && cached?.status === "done") advance({ type: "finish", stage });
         else {
           const execute = executors[stage];
           if (!execute) throw new Error("Missing executor for " + stage);
@@ -228,11 +238,21 @@ export class ReaderJobRunner {
             open = false;
           }
           if (signal.aborted || !this.store.isOpen) return;
-          const { status = "done", detail = "", result, scope, commit } = output ?? {};
-          advance({ type: "finish", stage, status, detail, ...(scope && { scope }) }, () => {
-            commit?.();
-            this.store.cacheStage(id, stage, result, status);
-          });
+          const { status = "done", detail = "", result, scope, commit, review } = output ?? {};
+          advance(
+            {
+              type: "finish",
+              stage,
+              status,
+              detail,
+              ...(scope && { scope }),
+              ...(review && { review }),
+            },
+            () => {
+              commit?.();
+              this.store.cacheStage(id, stage, result, status);
+            },
+          );
         }
       }
     } catch (error) {

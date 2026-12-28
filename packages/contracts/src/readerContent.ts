@@ -44,7 +44,15 @@ export const ReaderAgentContentRef = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("tour"), tourId: TrimmedNonEmptyString }),
   Schema.Struct({ kind: Schema.Literal("path") }),
 ]);
-export const ReaderContentRef = Schema.Union([ReaderAgentContentRef, ReaderAtlasRef]);
+export const ReaderContentRef = Schema.Union([
+  ReaderAgentContentRef,
+  ReaderAtlasRef,
+  Schema.Struct({
+    kind: Schema.Literal("codemaps"),
+    question: Schema.optionalKey(Schema.String),
+    location: Schema.optionalKey(Schema.String),
+  }),
+]);
 export type ReaderContentRef = typeof ReaderContentRef.Type;
 
 export const ReaderReading = Schema.NullOr(

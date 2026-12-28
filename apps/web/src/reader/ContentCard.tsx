@@ -24,6 +24,7 @@ const icons = {
   job: BookOpenIcon,
   tour: RouteIcon,
   path: RouteIcon,
+  codemaps: RouteIcon,
 };
 const previewOptions = { preview: { maxLength: 180, fallback: "" } };
 

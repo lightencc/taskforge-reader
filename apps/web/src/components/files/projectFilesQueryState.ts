@@ -15,6 +15,8 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { trackUnsavedFile, untrackUnsavedFile } from "~/reader/unsavedFilesTracker";
+export { hasUnsavedFiles, subscribeUnsavedFiles } from "~/reader/unsavedFilesTracker";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { projectEnvironment } from "~/state/projects";
 import { useProjectPathSearch } from "~/state/queries";
@@ -42,6 +44,7 @@ function releaseUnsavedFile(atom: ReturnType<typeof optimisticFileAtom>): void {
   const unmount = unsavedFileMounts.get(atom);
   unsavedFileMounts.delete(atom);
   unmount?.();
+  untrackUnsavedFile(atom);
 }
 
 interface ProjectQueryState<A> {
@@ -92,6 +95,7 @@ export function setProjectFileQueryData(
   const atom = optimisticFileAtom(environmentId, cwd, relativePath);
   if (!unsavedFileMounts.has(atom)) {
     unsavedFileMounts.set(atom, appAtomRegistry.mount(atom));
+    trackUnsavedFile(atom, environmentId, cwd);
   }
   appAtomRegistry.set(atom, {
     saved: false,

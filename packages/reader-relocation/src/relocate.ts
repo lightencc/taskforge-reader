@@ -79,17 +79,13 @@ export function relocateAnchor(
           (s) => s.name === anchor.sym || s.qualifiedName === anchor.sym,
         )
       : [];
-    if (symbols.length > 1) return lost("ambiguous-match");
-    const symbol = symbols[0];
-    if (
-      symbol &&
-      (!Number.isSafeInteger(symbol.startLine) ||
-        !Number.isSafeInteger(symbol.endLine) ||
-        symbol.startLine < 1 ||
-        symbol.endLine < symbol.startLine ||
-        symbol.endLine > raw.length)
-    )
-      return lost("out-of-bounds");
+    const validSymbolBounds = (sym: SymbolSpan) =>
+      Number.isSafeInteger(sym.startLine) &&
+      Number.isSafeInteger(sym.endLine) &&
+      sym.startLine >= 1 &&
+      sym.endLine >= sym.startLine &&
+      sym.endLine <= raw.length;
+    if (symbols.length === 1 && !validSymbolBounds(symbols[0]!)) return lost("out-of-bounds");
     // A saved display snippet may have been truncated. Recover the complete text by hash.
     let search = needle;
     if (!fullSnippet) {
@@ -146,14 +142,32 @@ export function relocateAnchor(
     let found: RelocationResult;
     const range = ranges[0];
     if (range) {
-      if (symbol && (range[0] < symbol.startLine || range[1] > symbol.endLine))
-        return lost("ambiguous-match");
       const exact =
         !renamed &&
         last <= raw.length &&
         first <= range[0] &&
         last >= range[1] &&
         normalizedRange(first, last) === search;
+      let symbol: SymbolSpan | undefined;
+      if (symbols.length > 1) {
+        if (!exact) return lost("ambiguous-match");
+        const enclosing = symbols
+          .filter((s) => validSymbolBounds(s) && s.startLine <= first && s.endLine >= last)
+          .sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine));
+        const narrowest = enclosing[0];
+        if (
+          !narrowest ||
+          (enclosing.length > 1 &&
+            enclosing[1]!.endLine - enclosing[1]!.startLine ===
+              narrowest.endLine - narrowest.startLine)
+        )
+          return lost("ambiguous-match");
+        symbol = narrowest;
+      } else {
+        symbol = symbols[0];
+        if (symbol && (range[0] < symbol.startLine || range[1] > symbol.endLine))
+          return lost("ambiguous-match");
+      }
       found = {
         path,
         range: exact ? anchor.range : range,
@@ -167,7 +181,10 @@ export function relocateAnchor(
               : "hash-context-unique",
         ...(symbol && { matchedSym: symbol.qualifiedName }),
       };
-    } else if (symbol) {
+    } else if (symbols.length > 1) {
+      return lost("ambiguous-match");
+    } else if (symbols[0]) {
+      const symbol = symbols[0];
       found = {
         path,
         range: [symbol.startLine, symbol.endLine],

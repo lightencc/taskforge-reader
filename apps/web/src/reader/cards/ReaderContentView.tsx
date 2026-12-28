@@ -50,6 +50,11 @@ export function useReaderLabel(content: ReaderContentRef) {
       return { typeLabel: gt`Guided tour`, title: gt`Guided tour` };
     case "path":
       return { typeLabel: gt`History`, title: gt`Reading path` };
+    case "codemaps":
+      return {
+        typeLabel: gt`System map`,
+        title: content.location || content.question || gt`System map`,
+      };
   }
 }
 
@@ -108,5 +113,18 @@ export function ReaderContentView({
       return <ReaderPathView workspace={workspace} content={content} open={open} />;
     case "pr-report":
       return <ProjectionView workspace={workspace} content={content} open={open} />;
+    case "codemaps":
+      return (
+        <AtlasView
+          workspace={workspace}
+          content={{
+            kind: "atlas",
+            view: "map",
+            ...(content.location ? { focus: content.location } : {}),
+          }}
+          open={open}
+          onAsk={onAsk}
+        />
+      );
   }
 }

@@ -29,6 +29,9 @@ export const handlers = Effect.gen(function* () {
     [READER_WS_METHODS.subscribeUiCommands]: ({ threadId }) =>
       Stream.unwrap(readerService.subscribeUiCommands(threadId)),
     [READER_WS_METHODS.getAtlasSource]: (input) => readerService.getAtlasSource(input),
+    [READER_WS_METHODS.codeIndexStatus]: readerService.codeIndexStatus,
+    [READER_WS_METHODS.codeIndexAction]: readerService.codeIndexAction,
+    [READER_WS_METHODS.queryWorkspaceCode]: readerService.queryWorkspaceCode,
     [READER_WS_METHODS.getAtlas]: (input) => readerService.getAtlas(input),
     [READER_WS_METHODS.publishMemory]: (input) => readerService.publishMemory(input),
     [READER_WS_METHODS.getModel]: (input) => readerService.getModel(input),

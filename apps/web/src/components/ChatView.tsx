@@ -358,7 +358,7 @@ import {
 import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import { useCitedHistory } from "./chat/citationProcedure";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
-import { renderReaderCenter, useReaderChat, useKeepPanelSurface } from "../reader/cards";
+import { renderReaderCenter, useReaderChat } from "../reader/cards";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
@@ -1937,7 +1937,6 @@ export default function ChatView(props: ChatViewProps) {
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
-  const keepPanelSurface = useKeepPanelSurface(activeThreadRef);
   const readerRef = embedded ? null : activeThreadRef;
   const reader = useReaderChat(readerRef, activeProject?.id, workspacePath, composerDraftTarget);
   const isDraftHeroState = resolveDraftHeroState({
@@ -4703,7 +4702,7 @@ export default function ChatView(props: ChatViewProps) {
           terminalLabelsById={activeTerminalLabelsById}
           onActivate={activateRightPanelSurfaceStable}
           onKeepFile={keepFileSurfaceStable}
-          onKeepSurface={keepPanelSurface}
+          onKeepSurface={(id) => useRightPanelStore.getState().keepSurface(activeThreadRef, id)}
           onCloseSurface={closeRightPanelSurfaceStable}
           onCloseSelectedSurfaces={closeSelectedRightPanelSurfaces}
           onOpenInMainView={openSurfaceInMainView}

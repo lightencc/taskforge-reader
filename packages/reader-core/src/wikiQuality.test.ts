@@ -54,6 +54,7 @@ const mutations: readonly [WikiQualityRule, Partial<WikiPageDraft>][] = [
   ["Q1", { parentId: "core" }],
   ["Q1", { relevantFiles: [] }],
   ["Q2", { body: "事实一。事实二。[^1]" }],
+  ["Q2", { body: "| 状态 | 动作 |\n| --- | --- |\n| 等待 | 请求作业。 |" }],
   ["Q3", { body: "事实。[^9]" }],
   [
     "Q3",
@@ -100,4 +101,16 @@ it("rejects lost and unchecked citations, and accepts exactly 95 percent coverag
   expect(checkWikiQuality([overview]).violations.some((v) => v.rule === "Q3")).toBe(true);
   const page = { ...overview, body: "事实。[^1]".repeat(19) + "无引用。" };
   expect(checkWikiQuality([page], options).violations.some((v) => v.rule === "Q2")).toBe(false);
+});
+it("counts the citation after a quoted message without merging the next claim", () => {
+  const cited = "检查器返回“当前工位尚未配置发行公钥。”。[^1]";
+  const missing = (body: string) =>
+    checkWikiQuality([{ ...overview, body }], options).violations.filter((v) => v.rule === "Q2");
+  expect(missing(cited)).toHaveLength(0);
+  expect(missing(cited + "用户重新检查。")).toHaveLength(1);
+});
+it("checks a structured table row against the evidence attached to the whole row", () => {
+  const body = "| 状态 | 动作 |\n| --- | --- |\n| 等待 | 请求作业。没有作业时稍后重试。[^1] |";
+  const report = checkWikiQuality([{ ...overview, body }], options);
+  expect(report.violations.filter((v) => v.rule === "Q2")).toEqual([]);
 });

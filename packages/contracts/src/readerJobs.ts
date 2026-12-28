@@ -1,3 +1,4 @@
+import { ModelSelection } from "./modelSelection.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 import { AuthOrchestrationOperateScope, EnvironmentAuthorizationError } from "./auth.ts";
@@ -29,6 +30,7 @@ export type ReaderJobWorkspace = typeof ReaderJobWorkspace.Type;
 export const ReaderStartJobInput = Schema.Struct({
   ...workspace,
   kind,
+  wikiModel: Schema.optionalKey(ModelSelection),
   ai: Schema.optionalKey(Schema.Boolean),
 });
 export type ReaderStartJobInput = typeof ReaderStartJobInput.Type;
@@ -36,16 +38,73 @@ export const ReaderJobTarget = Schema.Struct(target);
 export type ReaderJobTarget = typeof ReaderJobTarget.Type;
 export const ReaderRetryJobInput = Schema.Struct({
   ...target,
-  mode: Schema.Literals(["from-failed", "from-start", "resume"]),
+  mode: Schema.Literals([
+    "from-failed",
+    "from-start",
+    "resume",
+    "recover",
+    "recheck",
+    "preflight",
+    "hybrid",
+  ]),
+  approval: Schema.optionalKey(
+    Schema.Struct({ receipt: Schema.NonEmptyString, budget: Schema.Int, model: ModelSelection }),
+  ),
 });
 export type ReaderRetryJobInput = typeof ReaderRetryJobInput.Type;
 
+export const ReaderWikiPreflight = Schema.Struct({
+  sourceJobId: Schema.String,
+  commit: Schema.String,
+  receipt: Schema.String,
+  budget: Schema.Int,
+  reusable: Schema.Array(Schema.String),
+  invalid: Schema.Array(Schema.String),
+  rejected: Schema.Array(Schema.String),
+  unknown: Schema.Array(Schema.String),
+});
 export const ReaderJobSnapshot = Schema.Struct({
   jobId: Schema.String,
+  wikiModel: Schema.optionalKey(
+    Schema.Struct({
+      instanceId: Schema.String,
+      model: Schema.String,
+      options: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            id: Schema.String,
+            value: Schema.Union([Schema.String, Schema.Boolean]),
+          }),
+        ),
+      ),
+    }),
+  ),
   ai: Schema.optionalKey(Schema.Boolean),
   projectId: Schema.String,
   kind: Schema.Literals(["wiki-full", "wiki-incremental", "projection"]),
-  phase: Schema.Literals(["queued", "running", "done", "failed", "cancelled", "interrupted"]),
+  phase: Schema.Literals([
+    "queued",
+    "running",
+    "done",
+    "partial",
+    "failed",
+    "cancelled",
+    "interrupted",
+  ]),
+  preflight: Schema.optionalKey(ReaderWikiPreflight),
+  recovery: Schema.optionalKey(
+    Schema.Struct({ sourceJobId: Schema.String, receipt: Schema.String, budget: Schema.Int }),
+  ),
+  cacheOnly: Schema.optionalKey(Schema.Boolean),
+  recheck: Schema.optionalKey(Schema.Boolean),
+  review: Schema.optionalKey(
+    Schema.Struct({
+      ready: Schema.Int,
+      blocked: Schema.Int,
+      keys: Schema.Array(Schema.String),
+      superseded: Schema.optionalKey(Schema.Array(Schema.String)),
+    }),
+  ),
   currentStage: Schema.String,
   currentStep: Schema.String,
   stages: Schema.Array(
@@ -71,10 +130,10 @@ export const ReaderJobSnapshot = Schema.Struct({
 export type ReaderJobSnapshot = typeof ReaderJobSnapshot.Type;
 
 export class ReaderJobError extends Schema.TaggedError<ReaderJobError>()("ReaderJobError", {
-  code: Schema.Literals(["workspace", "unavailable", "active", "storage"]),
+  code: Schema.Literals(["workspace", "unavailable", "active", "storage", "model"]),
 }) {
   override get message() {
-    return "The Wiki job request could not be completed.";
+    return "无法完成 Wiki 请求，请检查权限、模型资格和当前任务状态。";
   }
 }
 const error = Schema.Union([ReaderJobError, EnvironmentAuthorizationError]);

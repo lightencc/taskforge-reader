@@ -315,3 +315,75 @@ it("does not let quotes inside JS/TS regex literals corrupt later anchor resolut
     resolvedRange: [2, 4],
   });
 });
+
+it("preserves snippet and context strings byte-for-byte without folded wrapping across YAML round-trip", () => {
+  const goSnippet = [
+    "\t// EvaluateSkillPrompt checks whether the afterturn skill hook should execute for the current session state and returns an error on mismatch.",
+    "\tfunc EvaluateSkillPrompt(ctx context.Context, req *Request) error {",
+    "\t\tif req == nil {",
+    "\t\t\treturn nil",
+    "\t\t}",
+    "",
+    '\t\tconst msg = "a very long literal string that exceeds eighty columns and must never be wrapped across physical lines in YAML output"',
+    "\t\treturn runHook(ctx, req, msg)",
+    "\t}",
+  ].join("\n");
+  const contextBefore =
+    "  // Leading indented comment that is also longer than eighty characters to verify exact line preservation without folded scalar wrapping";
+  const contextAfter = "\treturn nil  \n\n\t// trailing blank and spaces";
+  const tour = {
+    id: "tour-yaml-exact",
+    schemaVersion: 1,
+    title: "Exact YAML round-trip",
+    goal: "Preserve snippet bytes",
+    steps: [
+      {
+        id: "s12",
+        title: "Evaluate skill prompt",
+        summary: "Checks hook execution",
+        anchors: [
+          {
+            path: "server-go/internal/afterturn/skill.go",
+            startLine: 46,
+            endLine: 54,
+            snippet: goSnippet,
+            snippetHash: relocation.hashNormalizedSnippet(goSnippet, "go"),
+            contextBefore,
+            contextAfter,
+          },
+        ],
+      },
+    ],
+  };
+
+  const yamlText = stringifyReaderYaml(tour);
+  expect(yamlText).not.toMatch(/^\s*(?:snippet|contextBefore|contextAfter):\s*>/m);
+
+  const parsed = parseReaderYaml(yamlText) as typeof tour;
+  const roundTripped = parsed.steps[0]!.anchors[0]!;
+  expect(roundTripped.snippet).toBe(goSnippet);
+  expect(roundTripped.snippet.split("\n")).toHaveLength(goSnippet.split("\n").length);
+  expect(relocation.hashNormalizedSnippet(roundTripped.snippet, "go")).toBe(
+    roundTripped.snippetHash,
+  );
+  expect(roundTripped.contextBefore).toBe(contextBefore);
+  expect(roundTripped.contextAfter).toBe(contextAfter);
+
+  // Also verify CRLF, leading spaces, and trailing newline round-trip byte-for-byte.
+  const crlfTour = {
+    ...tour,
+    steps: [
+      {
+        ...tour.steps[0]!,
+        anchors: [
+          {
+            ...tour.steps[0]!.anchors[0]!,
+            snippet: "  // long CRLF comment " + "x".repeat(120) + "\r\n  return 1;\r\n",
+          },
+        ],
+      },
+    ],
+  };
+  const crlfParsed = parseReaderYaml(stringifyReaderYaml(crlfTour)) as typeof crlfTour;
+  expect(crlfParsed.steps[0]!.anchors[0]!.snippet).toBe(crlfTour.steps[0]!.anchors[0]!.snippet);
+});

@@ -28,6 +28,20 @@ function ReaderCardPreview({ workspace, content, open }: ReaderContentProps) {
         preview={content.focus || gt`Explore layers, decisions, history and verification evidence.`}
       />
     );
+  if (content.kind === "codemaps")
+    return (
+      <ContentCard
+        {...label}
+        content={content}
+        open={open}
+        summary={workspace.workspaceRoot.split(/[\\/]/).at(-1) ?? ""}
+        preview={
+          content.question ||
+          content.location ||
+          gt`Explore layers, decisions, history and verification evidence.`
+        }
+      />
+    );
   if (content.kind === "wiki-page" || content.kind === "diagram" || content.kind === "review")
     return <ModelCard workspace={workspace} open={open} content={content} />;
   if (content.kind === "notes")

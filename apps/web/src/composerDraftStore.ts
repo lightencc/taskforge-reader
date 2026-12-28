@@ -958,7 +958,6 @@ const EMPTY_THREAD_DRAFT = Object.freeze<ComposerThreadDraftState>({
 export { createEmptyThreadDraft }; // reader-seam: S8
 function createEmptyThreadDraft(): ComposerThreadDraftState {
   return {
-    readerRecords: undefined, // reader-seam: S8
     prompt: "",
     images: EMPTY_IMAGES,
     files: EMPTY_FILES,

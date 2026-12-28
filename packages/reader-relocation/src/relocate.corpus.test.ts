@@ -298,4 +298,40 @@ describe("relocation mutation corpus", () => {
       );
     }
   });
+  it("resolves exact anchor inside duplicate symbol names on same-location/content while rejecting stale relocation", () => {
+    const duplicateFile = [
+      "export function parse(input: string): string;",
+      "export function parse(input: number): number;",
+      "export function parse(input: string | number) {",
+      '  if (typeof input === "string") return input.trim();',
+      "  return input + 1;",
+      "}",
+    ].join("\n");
+    const exactAnchor = capture(duplicateFile, [3, 6], "parse.ts", "parse");
+    expect(relocateAnchor(exactAnchor, { currentContent: duplicateFile })).toMatchObject({
+      status: "exact",
+      path: "parse.ts",
+      range: [3, 6],
+      reason: "exact-match",
+      matchedSym: "parse",
+    });
+
+    // Changed revision where the body shifted down: duplicate symbol name must stay conservative.
+    const shiftedFile = "// inserted header\n" + duplicateFile;
+    expect(relocateAnchor(exactAnchor, { currentContent: shiftedFile })).toMatchObject({
+      status: "lost",
+      path: "parse.ts",
+      range: null,
+      reason: "ambiguous-match",
+    });
+
+    // Changed revision where the body was edited in place: duplicate symbol name must stay conservative.
+    const editedFile = duplicateFile.replace("return input + 1;", "return input + 2;");
+    expect(relocateAnchor(exactAnchor, { currentContent: editedFile })).toMatchObject({
+      status: "lost",
+      path: "parse.ts",
+      range: null,
+      reason: "ambiguous-match",
+    });
+  });
 });

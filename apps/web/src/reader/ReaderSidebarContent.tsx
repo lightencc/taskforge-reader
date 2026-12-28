@@ -52,13 +52,14 @@ function ReadingPane(props: ReaderNavigationProps) {
   );
 }
 
-export function ReaderSidebarContent({
-  threadRef,
-  draftId,
+export { SidebarGroup, useSidebarMobile } from "../components/ui/sidebar";
+export { ReaderSidebarContent as SidebarContent };
+
+function ReaderSidebarContent({
+  reader: { threadRef, draftId },
   ...props
 }: ComponentProps<typeof SidebarContent> & {
-  threadRef: ScopedThreadRef | null;
-  draftId: DraftId | null;
+  reader: { threadRef: ScopedThreadRef | null; draftId: DraftId | null };
 }) {
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();

@@ -77,8 +77,11 @@ function rowFor({ node, source }: Entry, evidence: readonly ReaderModelEvidence[
     kind: node.kind,
     title: node.title,
     summary: node.summary.slice(0, 500),
+    ...(node.wikiOrder !== undefined && { wikiOrder: node.wikiOrder }),
     ...(node.parentId ? { parentId: node.parentId } : {}),
     preview: preview.slice(0, 180),
+    ...(node.status === "draft" &&
+      node.audit && { auditStatus: node.audit.issues.length ? "blocked" : "ready" }),
     steps:
       node.kind === "flow" && node.call
         ? [node.call.action]
@@ -248,6 +251,14 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
         ),
       ),
     );
+    for (const issue of node.audit?.issues ?? []) {
+      qualityIssues.push(
+        (issue.scope === "book" ? "全书一致性 · " : "分组证据 · ") +
+          issue.key +
+          " · " +
+          issue.reason,
+      );
+    }
     const detail: ReaderModelNode = {
       ...(node.kind === "flow" && node.call ? { call: node.call } : {}),
       ...(node.provenance.author === "ai" ||
@@ -285,6 +296,7 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
         );
       }),
     );
+    nodes.sort((a, b) => (a.wikiOrder ?? Infinity) - (b.wikiOrder ?? Infinity));
     const snapshot = yield* random.uuidV4();
     if (snapshots.size >= 8) snapshots.delete(snapshots.keys().next().value!);
     snapshots.set(snapshot, { root, head, entries });
@@ -325,6 +337,8 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
       const { detail, head } = yield* describe(root, entry, yield* resolveHeadCommit(runner, root));
       if (input.version !== detail.version) return yield* stale();
       const { action } = input;
+      if (node.audit?.issues.length && action !== "reject")
+        return yield* modelError("这份草稿仍有审校问题。请先在生成结果中申请定向重审。");
       const draft = detail.status === "draft";
       const needsReview = detail.status === "needs-review" || detail.status === "stale";
       const editing = action === "edit";
@@ -375,6 +389,7 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
             }
           : {}),
       };
+      delete next.audit;
       if (amending) {
         const selected = input.evidence;
         if (!selected) {

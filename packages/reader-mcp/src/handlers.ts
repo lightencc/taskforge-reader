@@ -251,6 +251,7 @@ export function callReaderTool(
         const id = string(raw.id),
           aliases = array(raw.aliases).map(string);
         const names = [id, ...aliases];
+        if ("audit" in raw) throw new TypeError("不能覆盖待复核草稿或提交自定义审校结果。");
         if (Object.hasOwn(resolutions, id)) throw new Error("Duplicate draft id");
         if (
           existing.some(
@@ -282,8 +283,16 @@ export function callReaderTool(
         modules: array(args.moduleIds ?? []).map(string),
         codeIdentifiers: array(args.knownSymbols ?? []).map(string),
       });
-      const revisions = store.transaction(() =>
-        pages.map((page) => {
+      const revisions = store.transaction(() => {
+        const blocked = new Set(
+          store
+            .listDrafts(root)
+            .filter((p) => p.audit?.issues.length)
+            .map((p) => p.id),
+        );
+        return pages.map((page) => {
+          if ([page.id, ...(page.aliases ?? [])].some((name) => blocked.has(name)))
+            throw new TypeError("不能覆盖待复核草稿。");
           const violations = report.violations.filter((v) => !v.pageId || v.pageId === page.id);
           return store.saveDraft(root, page, {
             violations,
@@ -293,8 +302,8 @@ export function callReaderTool(
               passed: !violations.some((v) => v.rule === r.rule),
             })),
           });
-        }),
-      );
+        });
+      });
       return compact(
         report.violations.map((v) => ({ ...v, message: v.message.slice(0, 300) })),
         {

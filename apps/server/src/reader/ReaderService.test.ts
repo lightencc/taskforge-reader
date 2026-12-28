@@ -1,3 +1,6 @@
+import { ReaderWikiModel } from "./jobs/ReaderWikiModel.ts";
+import { classifyWikiProviderError } from "./jobs/executors.ts";
+import { ProviderInstanceId, TextGenerationError } from "@t3tools/contracts";
 import {
   hashNormalizedSnippet,
   parseCorrectionsJsonl,
@@ -108,6 +111,7 @@ const projectionFor = (root: string) =>
   );
 function makeTestLayer(input: {
   readonly workspaceRoot: string;
+  readonly wiki?: ReaderWikiModel["Service"];
   readonly projectId?: ProjectId;
   readonly threadId?: ThreadId;
   readonly dbPath?: string;
@@ -168,6 +172,7 @@ function makeTestLayer(input: {
   } as unknown as ProjectionStore.ProjectionStoreV2["Service"]);
 
   const baseDeps = Layer.mergeAll(
+    input.wiki ? Layer.succeed(ReaderWikiModel, input.wiki) : Layer.empty,
     projectServiceLayer,
     threadManagementLayer,
     orchestratorLayer,
@@ -1450,6 +1455,74 @@ describe("RefResolver & ReaderService", () => {
 describe("Reader Wiki jobs", () => {
   const projectId = ProjectId.make("reader:test");
   function fixture() {
+    const calls: string[] = [];
+    const wiki: ReaderWikiModel["Service"] = {
+      select: () =>
+        Effect.succeed({
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "codex-test",
+          options: [{ id: "reasoningEffort", value: "medium" }],
+        }),
+      write: async (_, request) => {
+        const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
+        calls.push(data.current?.key ?? request.task);
+        if (request.task === "plan")
+          return {
+            system: "权限校验",
+            glossary: [],
+            pages: [
+              ["overview", "overview", "api/index.ts", ""],
+              ["architecture", "architecture", "api/index.ts", ""],
+              ["api", "module", "api/index.ts", "architecture"],
+              ["lib", "module", "lib/index.ts", "architecture"],
+              ["permissions", "intent", "invariants.md", "overview"],
+              ["start", "tour", "api/index.ts", "overview"],
+            ].map(([key, kind, file, parent]) => ({
+              key,
+              kind,
+              title: key,
+              goal: "理解调用边界",
+              parent,
+              files: [file],
+              keywords: [],
+            })),
+          };
+        if (request.task === "audit") {
+          for (const page of data.group ?? []) {
+            const row = page.checks.find(
+              (c: { text: string }) => c.text === "身份 所有者，操作 批准",
+            );
+            assert.isNotEmpty(row?.evidence[0].excerpt);
+          }
+          return { issues: [] };
+        }
+        return {
+          summary: "服务端会检查调用者身份。",
+          sections: [
+            {
+              heading: "审批条件",
+              paragraphs: [[{ text: "只有所有者可以批准请求。", sources: [1] }]],
+              steps: [],
+              table: {
+                headers: ["身份", "操作"],
+                rows: [{ cells: ["所有者", "批准"], sources: [1] }],
+              },
+              code: null,
+              diagram: {
+                type: "flowchart",
+                title: "批准路径",
+                legend: "箭头表示提交",
+                caption: "服务端检查身份后执行审批。",
+                nodes: ["所有者", "请求"],
+                groups: [],
+                edges: [{ from: 1, to: 2, label: "批准", style: "solid", sources: [1] }],
+              },
+            },
+          ],
+          related: [],
+        };
+      },
+    };
     const dir = NodeFS.realpathSync(
       NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "wiki-jobs-")),
     );
@@ -1487,17 +1560,20 @@ describe("Reader Wiki jobs", () => {
       projectId,
       workspaceRoot: root,
       dbPath: NodePath.join(home, "reader.sqlite"),
+      wiki,
     });
     const db = new ReaderSqliteStore({ homeDir: home });
     return {
       db,
+      calls,
+      wiki,
       deps,
       root,
       home,
       write,
       commit,
       head,
-      input: { projectId, workspaceRoot: root },
+      input: { projectId, workspaceRoot: root, ai: true },
       [Symbol.dispose]() {
         db.close();
         NodeFS.rmSync(dir, { recursive: true, force: true });
@@ -1514,6 +1590,586 @@ describe("Reader Wiki jobs", () => {
       Stream.runHead,
       Effect.map(Option.getOrThrow),
     );
+
+  it.live("混合恢复的传输重试也计费，断点继续不能超过已确认上限", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const respond = f.wiki.write;
+      const medium = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-6.3-astra",
+        options: [{ id: "reasoningEffort", value: "medium" }],
+      };
+      f.wiki.select = (_, saved) => Effect.succeed(saved ?? medium);
+      let calls = 0;
+      f.wiki.write = async (model, request, signal) => {
+        if (model.options?.[0]?.value === "high") {
+          calls++;
+          throw new TextGenerationError({ operation: "generateWiki", detail: "503" });
+        }
+        if (request.task === "audit")
+          throw new TextGenerationError({ operation: "generateWiki", detail: "quota" });
+        return respond(model, request, signal);
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+        const start = yield* service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+        yield* waitFor(watch, "failed");
+        const retry = service[READER_WS_METHODS.retryJob];
+        const target = { ...f.input, jobId: start.jobId };
+        const result = yield* retry({ ...target, mode: "preflight" });
+        const pre = ("preflight" in result ? result.preflight : undefined)!;
+        assert.strictEqual(pre.budget, 3);
+        const next = yield* retry({
+          ...target,
+          mode: "hybrid",
+          approval: {
+            receipt: pre.receipt,
+            budget: 3,
+            model: { ...medium, options: [{ id: "reasoningEffort", value: "high" }] },
+          },
+        });
+        assert.strictEqual((yield* waitFor(watch, "failed")).currentStep, "transient");
+        yield* retry({ ...target, jobId: next.jobId, mode: "from-failed" });
+        assert.strictEqual((yield* waitFor(watch, "failed")).currentStep, "review-budget");
+        assert.strictEqual(calls, 3);
+        assert.isEmpty(f.db.listDrafts(f.root));
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
+
+  it.live("混合预检不写源任务，确认后只补写缺页和祖先并以 High 全书重审", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const respond = f.wiki.write;
+      const medium = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-6.3-astra",
+        options: [{ id: "reasoningEffort", value: "medium" }],
+      };
+      const high = { ...medium, options: [{ id: "reasoningEffort", value: "high" }] };
+      f.wiki.select = (_, saved) => Effect.succeed(saved ?? medium);
+      f.wiki.write = async (model, request, signal) => {
+        const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
+        if (model.options?.[0]?.value === "medium" && data.current?.key === "api")
+          throw new TextGenerationError({ operation: "generateWiki", detail: "quota" });
+        const result = await respond(model, request, signal);
+        if (data.group?.some((p: { key: string }) => p.key === "lib"))
+          return { issues: [{ key: "lib", reason: "应补充守卫" }] };
+        return result;
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+        const start = yield* service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+        const source = yield* waitFor(watch, "failed");
+        assert.strictEqual(source.currentStep, "quota");
+        const calls = f.calls.length;
+        const retry = service[READER_WS_METHODS.retryJob];
+        const target = { ...f.input, jobId: start.jobId };
+        const result = yield* retry({ ...target, mode: "preflight" });
+        const pre = ("preflight" in result ? result.preflight : undefined)!;
+        assert.isDefined(pre);
+        assert.sameMembers([...pre.reusable], ["start", "permissions", "lib"]);
+        assert.deepStrictEqual(pre.invalid, ["api"]);
+        assert.deepStrictEqual(pre.unknown, ["architecture", "overview"]);
+        assert.strictEqual(pre.budget, 6);
+        const approval = { receipt: pre.receipt, budget: 6, model: high };
+        for (const bad of [
+          { ...approval, budget: 7 },
+          { ...approval, receipt: "stale" },
+          { ...approval, model: medium },
+        ])
+          yield* retry({ ...target, mode: "hybrid", approval: bad }).pipe(Effect.flip);
+        assert.strictEqual(f.calls.length, calls);
+        assert.deepStrictEqual(f.db.getJob(start.jobId)?.snapshot, source);
+        assert.isEmpty(f.db.listDrafts(f.root));
+        const next = yield* retry({ ...target, mode: "hybrid", approval });
+        assert.notEqual(next.jobId, start.jobId);
+        assert.deepStrictEqual(next.wikiModel, high);
+        const partial = yield* waitFor(watch, "partial");
+        assert.strictEqual(partial.phase, "partial", JSON.stringify(partial));
+        assert.deepStrictEqual(f.calls.slice(calls), [
+          "api",
+          "architecture",
+          "overview",
+          "audit",
+          "audit",
+          "audit",
+        ]);
+        assert.strictEqual(f.db.getStage(next.jobId, "data:cost")?.result_json, "6");
+        assert.deepStrictEqual(f.db.getJob(start.jobId)?.snapshot, source);
+        assert.lengthOf(f.db.listDrafts(f.root), 6);
+        assert.include(
+          f.db.listDrafts(f.root).find((p) => p.id === "lib")?.provenance.model,
+          "medium",
+        );
+        yield* retry({ ...target, mode: "hybrid", approval }).pipe(Effect.flip);
+        yield* retry({ ...target, jobId: next.jobId, mode: "recheck" });
+        const checked = yield* waitFor(watch, "partial");
+        assert.strictEqual(checked.phase, "partial", JSON.stringify(checked));
+        assert.deepStrictEqual(f.calls.slice(calls + 6), ["lib", "audit", "audit"]);
+        assert.strictEqual(f.db.getStage(next.jobId, "data:recheck-cost")?.result_json, "3");
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
+
+  it.live("旧目录 A/B 改成 A/C 后，C 待复核时 B 只保留在历史中", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const respond = f.wiki.write;
+      let replace = false;
+      f.wiki.write = async (model, request, signal) => {
+        const result = await respond(model, request, signal);
+        if (request.task === "plan") {
+          const plan = result as { pages: { key: string }[] };
+          return {
+            ...plan,
+            pages: plan.pages
+              .filter((p) => p.key === "overview" || p.key === (replace ? "lib" : "api"))
+              .map((p) => ({ ...p, parent: p.key === "overview" ? "" : "overview" })),
+          };
+        }
+        if (
+          request.task === "audit" &&
+          replace &&
+          JSON.parse(request.prompt.split("\n输入材料\n")[1]!).group
+        )
+          return { issues: [{ key: "lib", reason: "缺少条件" }] };
+        return result;
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+        const start = () => service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+        yield* start();
+        assert.strictEqual((yield* waitFor(watch, "done")).phase, "done");
+        const model = yield* service.getModel(f.input);
+        const old = yield* service.getModelNode({
+          ...f.input,
+          nodeId: "api",
+          snapshot: model.snapshot,
+        });
+        const original = f.db.listDrafts(f.root).find((p) => p.id === "api")!;
+        replace = true;
+        yield* start();
+        const partial = yield* waitFor(watch, "partial");
+        assert.strictEqual(partial.phase, "partial", JSON.stringify(partial));
+        assert.sameMembers(
+          f.db.listDrafts(f.root).map((p) => p.id),
+          ["overview", "lib"],
+        );
+        assert.isFalse((yield* service.getModel(f.input)).nodes.some((p) => p.id === "api"));
+        yield* service
+          .reviewModelNode({ ...f.input, nodeId: "api", version: old.version, action: "confirm" })
+          .pipe(Effect.flip);
+        const history = JSON.parse(
+          String(f.db.getStage(partial.jobId, "data:superseded")?.result_json),
+        );
+        assert.deepStrictEqual(JSON.parse(history[0].page_json), original);
+        assert.deepStrictEqual(partial.review?.superseded, ["api"]);
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
+
+  it.live("已确认章节以核实过的只读内容参加全书审校，关联冲突阻止整理", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const respond = f.wiki.write;
+      let mixed = false;
+      let seen = false;
+      f.wiki.write = async (model, request, signal) => {
+        const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
+        if (mixed && data.book) {
+          const entry = data.book.find((p: { key: string }) => p.key === "api");
+          seen = Boolean(
+            entry?.body?.includes("只有所有者") && entry.summary && !data.editable.includes("api"),
+          );
+          return { issues: [{ key: "api", reason: "与新章节矛盾" }] };
+        }
+        return respond(model, request, signal);
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+        const start = () => service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+        yield* start();
+        assert.strictEqual((yield* waitFor(watch, "done")).phase, "done");
+        const model = yield* service.getModel(f.input);
+        const page = yield* service.getModelNode({
+          ...f.input,
+          nodeId: "api",
+          snapshot: model.snapshot,
+        });
+        yield* service.reviewModelNode({
+          ...f.input,
+          nodeId: "api",
+          version: page.version,
+          action: "confirm",
+        });
+        const before = f.db.listDrafts(f.root);
+        mixed = true;
+        yield* start();
+        const failure = yield* waitFor(watch, "done");
+        assert.isTrue(seen, JSON.stringify(failure));
+        assert.strictEqual(failure.currentStep, "validation:audit");
+        assert.deepStrictEqual(f.db.listDrafts(f.root), before);
+        f.write("api/index.ts", "export const altered = true;\n");
+        seen = false;
+        yield* start();
+        const stale = yield* waitFor(watch, "done");
+        assert.strictEqual(stale.currentStep, "changed");
+        assert.isFalse(seen);
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
+
+  it.live(
+    "首篇等待期间更改下一篇的源码，发送下一次请求前停止，改回后重启也不能沿用旧文件身份",
+    () =>
+      Effect.gen(function* () {
+        using f = fixture();
+        const respond = f.wiki.write;
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const prompts: string[] = [];
+        f.wiki.write = async (model, request, signal) => {
+          prompts.push(request.prompt);
+          if (request.task === "article" && f.calls.length === 1) {
+            entered.resolve();
+            await release.promise;
+          }
+          return respond(model, request, signal);
+        };
+        const target = yield* Effect.gen(function* () {
+          const service = yield* ReaderService.ReaderService;
+          const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+          const job = yield* service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+          yield* Effect.raceFirst(
+            Effect.promise(() => entered.promise),
+            waitFor(watch, "done"),
+          );
+          f.write("invariants.md", "# NOT_APPROVED_FOR_WIKI\n");
+          release.resolve();
+          const failed = yield* waitFor(watch, "done");
+          assert.deepStrictEqual(f.calls, ["plan", "start"]);
+          assert.isFalse(prompts.some((p) => p.includes("NOT_APPROVED_FOR_WIKI")));
+          assert.strictEqual(failed.currentStep, "changed");
+          assert.strictEqual(f.db.getStage(job.jobId, "data:cost")?.result_json, "2");
+          assert.isEmpty(f.db.listDrafts(f.root));
+          return { ...f.input, jobId: job.jobId };
+        }).pipe(Effect.scoped, Effect.provide(f.deps));
+        f.write("replacement.md", "# Constraints\n- Only the owner can approve.\n");
+        NodeFS.renameSync(
+          NodePath.join(f.root, "replacement.md"),
+          NodePath.join(f.root, "invariants.md"),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* ReaderService.ReaderService;
+          yield* service[READER_WS_METHODS.retryJob]({ ...target, mode: "from-failed" });
+          const failed = yield* waitFor(service[READER_WS_METHODS.subscribeJobs](f.input), "done");
+          assert.strictEqual(failed.currentStep, "changed");
+          assert.strictEqual(prompts.length, 2);
+          assert.isEmpty(f.db.listDrafts(f.root));
+        }).pipe(Effect.scoped, Effect.provide(f.deps));
+      }),
+  );
+
+  it.live("已获准的脏文件在临时传输错误后被修改，禁止重发和重复扣减", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      f.write("api/index.ts", "export const approvedDirty = 1;\n");
+      const respond = f.wiki.write;
+      let attempts = 0;
+      f.wiki.write = async (model, request, signal) => {
+        if (request.task === "article") {
+          attempts++;
+          assert.include(request.prompt, "approvedDirty");
+          f.write("api/index.ts", "export const replaced = 2;\n");
+          throw new TextGenerationError({ operation: "generateWiki", detail: "503" });
+        }
+        return respond(model, request, signal);
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const job = yield* service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+        const failed = yield* waitFor(service[READER_WS_METHODS.subscribeJobs](f.input), "done");
+        assert.strictEqual(attempts, 1);
+        assert.strictEqual(failed.currentStep, "changed");
+        assert.strictEqual(f.db.getStage(job.jobId, "data:cost")?.result_json, "2");
+        assert.isEmpty(f.db.listDrafts(f.root));
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
+
+  it.live("混合补写过程中新增忽略规则，后续祖先、全书及分组请求全部停止", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const respond = f.wiki.write;
+      const medium = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-6.3-astra",
+        options: [{ id: "reasoningEffort", value: "medium" }],
+      };
+      f.wiki.select = (_, saved) => Effect.succeed(saved ?? medium);
+      let highCalls = 0;
+      f.wiki.write = async (model, request, signal) => {
+        const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
+        if (model.options?.[0]?.value === "high") {
+          highCalls++;
+          f.write(".reader/reader.yaml", "ignore: [lib/index.ts]\n");
+        } else if (data.current?.key === "api") {
+          throw new TextGenerationError({ operation: "generateWiki", detail: "quota" });
+        }
+        return respond(model, request, signal);
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+        const source = yield* service[READER_WS_METHODS.startJob]({
+          ...f.input,
+          kind: "wiki-full",
+        });
+        const original = yield* waitFor(watch, "failed");
+        const target = { ...f.input, jobId: source.jobId };
+        const retry = service[READER_WS_METHODS.retryJob];
+        const result = yield* retry({ ...target, mode: "preflight" });
+        const pre = ("preflight" in result ? result.preflight : undefined)!;
+        const next = yield* retry({
+          ...target,
+          mode: "hybrid",
+          approval: {
+            receipt: pre.receipt,
+            budget: pre.budget,
+            model: { ...medium, options: [{ id: "reasoningEffort", value: "high" }] },
+          },
+        });
+        const failure = yield* waitFor(watch, "done");
+        assert.strictEqual(failure.currentStep, "changed");
+        assert.strictEqual(highCalls, 1);
+        assert.strictEqual(f.db.getStage(next.jobId, "data:cost")?.result_json, "1");
+        assert.deepStrictEqual(f.db.getJob(source.jobId)?.snapshot, original);
+        assert.isEmpty(f.db.listDrafts(f.root));
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
+
+  it.live.each([
+    { cacheOnly: true, title: "纯缓存恢复拒绝已被链接替换的来源且零新增调用" },
+    { cacheOnly: false, title: "定向修订开始后替换来源，禁止发送缓存的全书和分组材料" },
+  ])("$title", ({ cacheOnly }) =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const respond = f.wiki.write;
+      let books = 0;
+      let rechecking = false;
+      const replace = () => {
+        const path = NodePath.join(f.root, "lib/index.ts");
+        NodeFS.unlinkSync(path);
+        NodeFS.linkSync(NodePath.join(f.root, "api/index.ts"), path);
+      };
+      f.wiki.write = async (model, request, signal) => {
+        const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
+        if (data.book) books++;
+        if (cacheOnly && books === 3 && data.group)
+          throw new TextGenerationError({ operation: "generateWiki", detail: "quota" });
+        const value = await respond(model, request, signal);
+        if (rechecking && request.task === "article") replace();
+        if (data.group?.some((p: { key: string }) => p.key === "api"))
+          return { issues: [{ key: "api", reason: "请补充边界" }] };
+        return value;
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+        const source = yield* service[READER_WS_METHODS.startJob]({
+          ...f.input,
+          kind: "wiki-full",
+        });
+        const first = yield* waitFor(watch, "partial");
+        assert.strictEqual(first.phase, cacheOnly ? "failed" : "partial");
+        const drafts = f.db.listDrafts(f.root);
+        const calls = f.calls.length;
+        const cost = f.db.getStage(source.jobId, "data:cost")?.result_json;
+        if (cacheOnly) replace();
+        else rechecking = true;
+        yield* service[READER_WS_METHODS.retryJob]({
+          ...f.input,
+          jobId: source.jobId,
+          mode: cacheOnly ? "recover" : "recheck",
+        });
+        const failure = yield* waitFor(watch, "partial");
+        assert.strictEqual(failure.currentStep, "changed");
+        assert.deepStrictEqual(f.calls.slice(calls), cacheOnly ? [] : ["api"]);
+        assert.strictEqual(f.db.getStage(source.jobId, "data:cost")?.result_json, cost);
+        assert.strictEqual(
+          f.db.getStage(source.jobId, "data:recheck-cost")?.result_json,
+          cacheOnly ? undefined : "1",
+        );
+        assert.deepStrictEqual(f.db.listDrafts(f.root), drafts);
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
+
+  it.live("目录只发送已过滤的导览，原有超限文件不入正文，等待时改动再写回仍停止", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const guide = "# PINNED_GUIDE\napi_key=DEMO_REDACTION_MARKER_ONLY\n";
+      f.write("README.md", guide);
+      f.write("architecture.md", "OVERSIZED_MARKER" + "x".repeat(2 * 1024 * 1024));
+      f.write("credentials.json", "EXCLUDED_MARKER");
+      f.commit();
+      const respond = f.wiki.write;
+      const prompts: string[] = [];
+      f.wiki.write = async (model, request, signal) => {
+        prompts.push(request.prompt);
+        const value = await respond(model, request, signal);
+        if (request.task === "plan") {
+          f.write("README.md", "temporary");
+          f.write("README.md", guide);
+        }
+        return value;
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const job = yield* service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+        const failure = yield* waitFor(service[READER_WS_METHODS.subscribeJobs](f.input), "done");
+        assert.strictEqual(failure.currentStep, "changed");
+        assert.deepStrictEqual(f.calls, ["plan"]);
+        assert.include(prompts[0], "PINNED_GUIDE");
+        assert.notMatch(
+          prompts[0]!,
+          /DEMO_REDACTION_MARKER_ONLY|OVERSIZED_MARKER|EXCLUDED_MARKER|credentials\.json/,
+        );
+        assert.strictEqual(f.db.getStage(job.jobId, "data:cost")?.result_json, "1");
+        assert.isEmpty(f.db.listDrafts(f.root));
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
+
+  it.live("扫描后源码被替换，即使新内容的位置匹配也不能沿用原提交", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const respond = f.wiki.write;
+      f.wiki.write = async (model, request, signal) => {
+        const result = await respond(model, request, signal);
+        if (request.task === "plan")
+          f.write("api/index.ts", "export function run() { return 99; }\n");
+        return result;
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+        yield* service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+        const result = yield* waitFor(watch, "done");
+        assert.strictEqual(result.phase, "failed");
+        assert.strictEqual(result.currentStep, "changed");
+        assert.deepStrictEqual(f.calls, ["plan"]);
+        assert.isEmpty(f.db.listDrafts(f.root));
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
+
+  it.live("残余问题保留为草稿，服务端拒绝确认，显式重审只修订问题页一次", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const respond = f.wiki.write;
+      const flagged = ["api", "lib", "permissions", "start"];
+      const names = ["审批系统总览", "服务架构", "审批接口", "权限判断", "审批条件", "快速上手"];
+      f.write("api/index.ts", "export function approve(owner: boolean) { return owner; }\n");
+      f.write("lib/index.ts", "export function canApprove(owner: boolean) { return owner; }\n");
+      f.commit();
+      f.wiki.write = async (model, request, signal) => {
+        const value = await respond(model, request, signal);
+        const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
+        if (request.task === "plan") {
+          const base = (value as { pages: readonly object[] }).pages;
+          return {
+            system: "审批样例",
+            glossary: [],
+            pages: [
+              ...base.map((page, i) => ({ ...page, title: names[i] })),
+              ...Array.from({ length: 41 }, (_, i) => ({
+                ...base[2],
+                key: "example-" + i,
+                title: "审批示例 " + (i + 1),
+              })),
+            ],
+          };
+        }
+        if (request.task !== "audit" || !data.group) return value;
+        return {
+          issues: flagged
+            .filter((key) => data.group.some((item: { key: string }) => item.key === key))
+            .map((key) => ({ key, reason: "遗漏审批前提" })),
+        };
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+        const started = yield* service[READER_WS_METHODS.startJob]({
+          ...f.input,
+          kind: "wiki-full",
+        });
+        const result = yield* waitFor(watch, "partial");
+        assert.strictEqual(result.phase, "partial", JSON.stringify(result));
+        assert.isBelow(result.percent, 100);
+        assert.strictEqual(result.review?.ready, 43);
+        assert.sameMembers([...(result.review?.keys ?? [])], flagged);
+        assert.lengthOf(f.db.listDrafts(f.root), 47);
+        const model = yield* service.getModel(f.input);
+        for (const nodeId of flagged) {
+          const detail = yield* service.getModelNode({
+            ...f.input,
+            snapshot: model.snapshot,
+            nodeId,
+          });
+          assert.strictEqual(detail.auditStatus, "blocked");
+          assert.isTrue(detail.qualityIssues?.some((s) => s.includes("遗漏审批前提")));
+          for (const action of ["confirm", "refresh", "edit", "amend"] as const) {
+            yield* service
+              .reviewModelNode({
+                ...f.input,
+                nodeId,
+                version: detail.version,
+                action,
+                summary: "试图绕过复核",
+              })
+              .pipe(Effect.flip);
+          }
+        }
+        assert.isFalse(NodeFS.existsSync(NodePath.join(f.root, ".reader/pages")));
+        const clean = yield* service.getModel(f.input);
+        const overview = yield* service.getModelNode({
+          ...f.input,
+          nodeId: "overview",
+          snapshot: clean.snapshot,
+        });
+        assert.strictEqual(overview.auditStatus, "ready");
+        yield* service.reviewModelNode({
+          ...f.input,
+          nodeId: "overview",
+          version: overview.version,
+          action: "confirm",
+        });
+        const recheck = { ...f.input, jobId: started.jobId, mode: "recheck" as const };
+        const before = f.calls.length;
+        yield* service[READER_WS_METHODS.retryJob](recheck);
+        yield* service[READER_WS_METHODS.retryJob](recheck).pipe(Effect.flip);
+        const again = yield* waitFor(watch, "partial");
+        assert.strictEqual(again.phase, "partial", JSON.stringify(again));
+        assert.isTrue(again.recheck);
+        assert.sameMembers(f.calls.slice(before), [...flagged, "audit", "audit"]);
+        assert.strictEqual(f.db.getStage(started.jobId, "data:recheck-cost")?.result_json, "6");
+        yield* service[READER_WS_METHODS.retryJob](recheck).pipe(Effect.flip);
+        assert.strictEqual(
+          (yield* service.getModel(f.input)).nodes.find((n) => n.id === "overview")?.status,
+          "confirmed",
+        );
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
 
   it.live("runs real analysis, streams scoped snapshots and republishes only affected drafts", () =>
     Effect.gen(function* () {
@@ -1555,7 +2211,7 @@ describe("Reader Wiki jobs", () => {
         assert.isTrue(
           drafts.every(
             (d) =>
-              d.provenance.author !== "ai" &&
+              d.provenance.author === "ai" &&
               !d.relevantFiles?.some((file) => file.startsWith(".vercel/")),
           ),
         );
@@ -1568,7 +2224,24 @@ describe("Reader Wiki jobs", () => {
           snapshot: model.snapshot,
           nodeId: "overview",
         });
-        assert.isNotEmpty(overview.qualityIssues);
+        assert.isEmpty(overview.qualityIssues ?? []);
+        assert.strictEqual(start.wikiModel?.options?.[0]?.value, "medium");
+        assert.deepStrictEqual(f.calls, [
+          "plan",
+          "start",
+          "permissions",
+          "lib",
+          "api",
+          "architecture",
+          "overview",
+          "audit",
+          "audit",
+          "audit",
+        ]);
+        assert.deepStrictEqual(
+          model.nodes.filter((n) => n.wikiOrder !== undefined).map((n) => n.id),
+          ["overview", "architecture", "api", "lib", "permissions", "start"],
+        );
         assert.isTrue(overview.evidence.every((e) => e.status === "exact"));
         assert.sameMembers(
           model.nodes.filter((n) => n.status === "draft").map((n) => n.id),
@@ -1613,6 +2286,76 @@ describe("Reader Wiki jobs", () => {
   );
 
   it.live(
+    "rejects local-only requests and resumes after a provider failure without publishing partial drafts",
+    () =>
+      Effect.gen(function* () {
+        using f = fixture();
+        const respond = f.wiki.write;
+        let offline = true;
+        f.wiki.write = async (model, request, signal) => {
+          if (offline && request.task === "article" && f.calls.includes("lib"))
+            throw new TextGenerationError({ operation: "generateWiki", detail: "quota" });
+          return respond(model, request, signal);
+        };
+        yield* Effect.gen(function* () {
+          const service = yield* ReaderService.ReaderService;
+          const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+          const refuse = yield* service[READER_WS_METHODS.startJob]({
+            ...f.input,
+            ai: false,
+            kind: "wiki-full",
+          }).pipe(Effect.flip);
+          assert.strictEqual(refuse.code, "model");
+          const job = yield* service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+          const failed = yield* waitFor(watch, "failed");
+          assert.strictEqual(failed.stages.find((s) => s.id === "behavior")?.error, "quota");
+          assert.isEmpty(f.db.listDrafts(f.root));
+          offline = false;
+          yield* service[READER_WS_METHODS.retryJob]({
+            ...f.input,
+            jobId: job.jobId,
+            mode: "from-failed",
+          });
+          const done = yield* waitFor(watch, "done");
+          assert.strictEqual(done.phase, "done");
+          assert.strictEqual(f.calls.filter((id) => id === "lib").length, 1);
+          assert.lengthOf(f.db.listDrafts(f.root), 6);
+        }).pipe(Effect.scoped, Effect.provide(f.deps));
+      }),
+  );
+
+  it.live("keeps the last book when a page fails its initial draft and two repairs", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+        const start = () => service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+        yield* start();
+        assert.strictEqual((yield* waitFor(watch, "done")).phase, "done");
+        const prior = f.db.listDrafts(f.root);
+        assert.lengthOf(prior, 6);
+        const respond = f.wiki.write;
+        let attempts = 0;
+        f.wiki.write = async (model, request, signal) => {
+          const answer = await respond(model, request, signal);
+          if (f.calls.at(-1) !== "start") return answer;
+          attempts++;
+          return { summary: "", sections: [], related: [] };
+        };
+        yield* start();
+        const failure = yield* waitFor(watch, "failed");
+        assert.strictEqual(
+          failure.stages.find((s) => s.id === "behavior")?.error,
+          "validation:start:render",
+        );
+        assert.strictEqual(attempts, 3);
+        assert.deepStrictEqual(f.db.listDrafts(f.root), prior);
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
+
+  it.live(
     "cancels, restores interruption and retries a real parse failure at its cached stage",
     () =>
       Effect.gen(function* () {
@@ -1648,6 +2391,357 @@ describe("Reader Wiki jobs", () => {
           const result = yield* waitFor(jobs[READER_WS_METHODS.subscribeJobs](target), "done");
           assert.strictEqual(result.phase, "done", JSON.stringify(result));
           assert.deepStrictEqual(result.stages[0], interrupted.stages[0]);
+        }).pipe(Effect.scoped, Effect.provide(f.deps));
+      }),
+  );
+
+  it("classifies provider errors without silently retrying cancellation, interruption, auth, quota, safety, or unknown errors", () => {
+    assert.strictEqual(classifyWikiProviderError(new Error("anything"), true), "interrupted");
+    assert.strictEqual(
+      classifyWikiProviderError(
+        new TextGenerationError({ operation: "generateWiki", detail: "turn interrupted" }),
+        false,
+      ),
+      "interrupted",
+    );
+    assert.strictEqual(
+      classifyWikiProviderError(new Error("request refused by safety policy"), false),
+      "safety",
+    );
+    assert.strictEqual(
+      classifyWikiProviderError(new Error("401 Unauthorized login required"), false),
+      "login",
+    );
+    assert.strictEqual(classifyWikiProviderError(new Error("429 quota exhausted"), false), "quota");
+    assert.strictEqual(
+      classifyWikiProviderError(new Error("503 Service Unavailable"), false),
+      "transient",
+    );
+    assert.strictEqual(
+      classifyWikiProviderError(new Error("socket hang up ECONNRESET"), false),
+      "transient",
+    );
+    assert.strictEqual(
+      classifyWikiProviderError(new Error("Invalid structured output from model"), false),
+      "invalid-structured-output",
+    );
+    assert.strictEqual(
+      classifyWikiProviderError(new Error("Codex CLI failed with exit code 1"), false),
+      "model",
+    );
+  });
+
+  it.live(
+    "preserves uninterrupted equivalence across audit interruption, invalidates stale checkpoints, and retries only documented transient errors",
+    () =>
+      Effect.gen(function* () {
+        // 1. Baseline uninterrupted run with a round-0 revision of `api`
+        using baseline = fixture();
+        const baselineRespond = baseline.wiki.write;
+        let baselineBookAudits = 0;
+        baseline.wiki.write = async (model, request, signal) => {
+          const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
+          if (request.task === "audit" && data.book) {
+            baselineBookAudits++;
+            return {
+              issues:
+                baselineBookAudits === 1 ? [{ key: "api", reason: "请补充审批边界说明。" }] : [],
+            };
+          }
+          const result = await baselineRespond(model, request, signal);
+          if (request.task === "article" && data.current?.key === "api" && data.correction) {
+            return {
+              ...(result as Record<string, unknown>),
+              summary: "服务端会检查调用者身份并记录审批边界。",
+            };
+          }
+          return result;
+        };
+        const expectedDrafts = yield* Effect.gen(function* () {
+          const jobs = yield* ReaderService.ReaderService;
+          const watch = jobs[READER_WS_METHODS.subscribeJobs](baseline.input);
+          yield* jobs[READER_WS_METHODS.startJob]({ ...baseline.input, kind: "wiki-full" });
+          const done = yield* waitFor(watch, "done");
+          assert.strictEqual(done.phase, "done", JSON.stringify(done));
+          return baseline.db.listDrafts(baseline.root);
+        }).pipe(Effect.scoped, Effect.provide(baseline.deps));
+        assert.lengthOf(expectedDrafts, 6);
+        assert.strictEqual(
+          expectedDrafts.find((d) => d.id === "api")?.summary,
+          "服务端会检查调用者身份并记录审批边界。",
+        );
+
+        // 2. Interrupted run: transient 503 succeeds on bounded retry, then group audit #2 fails with "turn interrupted"
+        using resumed = fixture();
+        const resumedRespond = resumed.wiki.write;
+        let transientCount = 0;
+        let bookAuditCalls = 0;
+        let groupAuditCalls = 0;
+        let failGroupTwo = true;
+        resumed.wiki.write = async (model, request, signal) => {
+          const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
+          if (request.task === "audit" && data.book) {
+            if (transientCount < 2) {
+              transientCount++;
+              throw new TextGenerationError({
+                operation: "generateWiki",
+                detail: "503 Service Unavailable",
+              });
+            }
+            bookAuditCalls++;
+            return {
+              issues: bookAuditCalls === 1 ? [{ key: "api", reason: "请补充审批边界说明。" }] : [],
+            };
+          }
+          if (request.task === "audit" && data.group) {
+            groupAuditCalls++;
+            if (failGroupTwo && groupAuditCalls === 2) {
+              throw new TextGenerationError({
+                operation: "generateWiki",
+                detail: "turn interrupted",
+              });
+            }
+            return { issues: [] };
+          }
+          const result = await resumedRespond(model, request, signal);
+          if (request.task === "article" && data.current?.key === "api" && data.correction) {
+            return {
+              ...(result as Record<string, unknown>),
+              summary: "服务端会检查调用者身份并记录审批边界。",
+            };
+          }
+          return result;
+        };
+
+        yield* Effect.gen(function* () {
+          const jobs = yield* ReaderService.ReaderService;
+          const watch = jobs[READER_WS_METHODS.subscribeJobs](resumed.input);
+          const started = yield* jobs[READER_WS_METHODS.startJob]({
+            ...resumed.input,
+            kind: "wiki-full",
+          });
+          const failed = yield* waitFor(watch, "failed");
+          const behavior = failed.stages.find((s) => s.id === "behavior")!;
+          assert.strictEqual(behavior.error, "interrupted");
+          assert.strictEqual(behavior.detail, "group-audit:1:1/2");
+          assert.strictEqual(transientCount, 2);
+          // "turn interrupted" must NOT be silently retried
+          assert.strictEqual(groupAuditCalls, 2);
+          // Fail-closed: no partial drafts published
+          assert.isEmpty(resumed.db.listDrafts(resumed.root));
+
+          // Tamper one page checkpoint fingerprint to verify stale cache is rejected
+          resumed.db.cacheStage(started.jobId, "data:page:lib", {
+            version: 1,
+            fingerprint: "stale-fingerprint",
+            value: { page: { id: "lib" }, article: {} },
+          });
+
+          const callsBeforeResume = resumed.calls.length;
+          failGroupTwo = false;
+          yield* jobs[READER_WS_METHODS.retryJob]({
+            ...resumed.input,
+            jobId: started.jobId,
+            mode: "from-failed",
+          });
+          const done = yield* waitFor(watch, "done");
+          assert.strictEqual(done.phase, "done", JSON.stringify(done));
+          const callsAfterResume = resumed.calls.slice(callsBeforeResume);
+          // Only `lib` (tampered) was re-drafted; the other 5 pages were reused from valid checkpoints!
+          assert.strictEqual(callsAfterResume.filter((c) => c === "lib").length, 1);
+          assert.strictEqual(
+            callsAfterResume.filter((c) => c === "start" || c === "permissions" || c === "overview")
+              .length,
+            0,
+          );
+          // Round-0 book audit and group-0 audit were reused from valid checkpoints!
+          assert.strictEqual(bookAuditCalls, 2); // 1 from before resume + 1 for round 1 after revision
+
+          const actualDrafts = resumed.db.listDrafts(resumed.root);
+          assert.lengthOf(actualDrafts, 6);
+          // Normalize dynamic revision metadata (atRevision commit differs between temp repos)
+          const stripRev = (pages: typeof actualDrafts) =>
+            pages.map((p) => ({
+              id: p.id,
+              title: p.title,
+              kind: p.kind,
+              summary: p.summary,
+              body: p.body,
+              provenance: { author: p.provenance.author, model: p.provenance.model },
+            }));
+          assert.deepStrictEqual(stripRev(actualDrafts), stripRev(expectedDrafts));
+        }).pipe(Effect.scoped, Effect.provide(resumed.deps));
+      }),
+  );
+
+  it.live(
+    "classifies malformed audit schema as validation:audit and propagates cancellation during audit",
+    () =>
+      Effect.gen(function* () {
+        using f = fixture();
+        const respond = f.wiki.write;
+        let badAuditCalls = 0;
+        f.wiki.write = async (model, request, signal) => {
+          if (request.task === "audit") {
+            badAuditCalls++;
+            return { malformed: true };
+          }
+          return respond(model, request, signal);
+        };
+        yield* Effect.gen(function* () {
+          const jobs = yield* ReaderService.ReaderService;
+          const watch = jobs[READER_WS_METHODS.subscribeJobs](f.input);
+          yield* jobs[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+          const failed = yield* waitFor(watch, "failed");
+          assert.strictEqual(
+            failed.stages.find((s) => s.id === "behavior")?.error,
+            "validation:audit",
+          );
+          assert.strictEqual(badAuditCalls, 3);
+          assert.isEmpty(f.db.listDrafts(f.root));
+        }).pipe(Effect.scoped, Effect.provide(f.deps));
+
+        // Cancellation during audit propagates AbortSignal and publishes nothing
+        using f2 = fixture();
+        const respond2 = f2.wiki.write;
+        const enteredAudit = Promise.withResolvers<AbortSignal>();
+        f2.wiki.write = async (model, request, signal) => {
+          if (request.task === "audit") {
+            enteredAudit.resolve(signal);
+            await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+            throw new TextGenerationError({ operation: "generateWiki", detail: "aborted" });
+          }
+          return respond2(model, request, signal);
+        };
+        yield* Effect.gen(function* () {
+          const jobs = yield* ReaderService.ReaderService;
+          const started = yield* jobs[READER_WS_METHODS.startJob]({
+            ...f2.input,
+            kind: "wiki-full",
+          });
+          const signal = yield* Effect.promise(() => enteredAudit.promise);
+          const cancelled = yield* jobs[READER_WS_METHODS.cancelJob]({
+            ...f2.input,
+            jobId: started.jobId,
+          });
+          assert.strictEqual(cancelled.phase, "cancelled");
+          assert.isTrue(signal.aborted);
+          assert.isEmpty(f2.db.listDrafts(f2.root));
+        }).pipe(Effect.scoped, Effect.provide(f2.deps));
+      }),
+  );
+
+  it.live(
+    "recovers a 36-page Wiki job interrupted during group evidence review after drafting without re-drafting or false 94% completion",
+    () =>
+      Effect.gen(function* () {
+        using f = fixture();
+        const moduleKeys = Array.from(
+          { length: 34 },
+          (_, i) => `mod-${String(i + 1).padStart(2, "0")}`,
+        );
+        for (const key of moduleKeys) {
+          f.write(
+            `src/${key}.ts`,
+            `export function run_${key.replace("-", "_")}() { return "${key}"; }\n`,
+          );
+        }
+        f.commit();
+
+        const planPages = [
+          {
+            key: "overview",
+            kind: "overview",
+            title: "Overview",
+            goal: "Understand system",
+            parent: "",
+            files: ["api/index.ts"],
+            keywords: [],
+          },
+          {
+            key: "architecture",
+            kind: "architecture",
+            title: "Architecture",
+            goal: "Understand modules",
+            parent: "overview",
+            files: ["api/index.ts"],
+            keywords: [],
+          },
+          ...moduleKeys.map((key) => ({
+            key,
+            kind: "module",
+            title: key,
+            goal: `Understand ${key}`,
+            parent: "architecture",
+            files: [`src/${key}.ts`],
+            keywords: [],
+          })),
+        ];
+        assert.lengthOf(planPages, 36);
+
+        let bookAudits = 0;
+        let groupAudits = 0;
+        let articleDrafts = 0;
+        let failAtFourthGroup = true;
+        const respond = f.wiki.write;
+        f.wiki.write = async (model, request, signal) => {
+          const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
+          if (request.task === "plan") {
+            return { system: "Synthetic 36-page Alma fixture", glossary: [], pages: planPages };
+          }
+          if (request.task === "article") {
+            articleDrafts++;
+            return respond(model, request, signal);
+          }
+          if (request.task === "audit" && data.book) {
+            bookAudits++;
+            return { issues: [] };
+          }
+          if (request.task === "audit" && data.group) {
+            groupAudits++;
+            if (failAtFourthGroup && groupAudits === 4) {
+              throw new TextGenerationError({
+                operation: "generateWiki",
+                detail: "turn interrupted",
+              });
+            }
+            return { issues: [] };
+          }
+          return respond(model, request, signal);
+        };
+
+        yield* Effect.gen(function* () {
+          const jobs = yield* ReaderService.ReaderService;
+          const watch = jobs[READER_WS_METHODS.subscribeJobs](f.input);
+          const started = yield* jobs[READER_WS_METHODS.startJob]({
+            ...f.input,
+            kind: "wiki-full",
+          });
+          const failed = yield* waitFor(watch, "failed");
+          const behavior = failed.stages.find((s) => s.id === "behavior")!;
+          assert.strictEqual(failed.phase, "failed");
+          assert.strictEqual(behavior.error, "interrupted");
+          // Stopped at group 3/9 done (4th group interrupted), NOT falsely "36/36" at 94%!
+          assert.strictEqual(behavior.detail, "group-audit:1:3/9");
+          assert.isBelow(failed.percent, 94);
+          assert.strictEqual(articleDrafts, 36);
+          assert.strictEqual(bookAudits, 1);
+          assert.strictEqual(groupAudits, 4);
+          assert.isEmpty(f.db.listDrafts(f.root));
+
+          // Explicit resume: 0 pages re-drafted, 0 book audits re-run, only remaining 6 groups run!
+          failAtFourthGroup = false;
+          yield* jobs[READER_WS_METHODS.retryJob]({
+            ...f.input,
+            jobId: started.jobId,
+            mode: "from-failed",
+          });
+          const done = yield* waitFor(watch, "done");
+          assert.strictEqual(done.phase, "done", JSON.stringify(done));
+          assert.strictEqual(articleDrafts, 36);
+          assert.strictEqual(bookAudits, 1);
+          assert.strictEqual(groupAudits, 10); // 4 (3 passed + 1 failed) + 6 remaining groups = 10 total calls
+          assert.lengthOf(f.db.listDrafts(f.root), 36);
         }).pipe(Effect.scoped, Effect.provide(f.deps));
       }),
   );

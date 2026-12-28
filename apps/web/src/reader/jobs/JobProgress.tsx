@@ -42,6 +42,7 @@ const statuses = {
   skipped: msg("Skipped"),
   done: msg("Done"),
   failed: msg("Failed"),
+  partial: msg("Failed"),
   cancelled: msg("Cancelled"),
   interrupted: msg("Interrupted"),
   queued: msg("Queued"),

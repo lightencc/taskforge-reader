@@ -33,6 +33,24 @@ interface Mutation {
 }
 const cases: Mutation[] = [
   {
+    name: "code after a nested template containing escaped Markdown delimiters",
+    content: 'const keys = `Keys ${items.map(k => `\\`${k}\\``).join(",")}`;\n' + line,
+    status: "exact",
+    range: [2, 2],
+  },
+  {
+    name: "Markdown paragraph after a fenced example and unmatched backtick",
+    content: "```sh\nrun\n```\n`example\n确认完成。\n`next`",
+    anchor: {
+      path: "notes.md",
+      range: [5, 5],
+      snippet: "确认完成。",
+      snippetHash: hashNormalizedSnippet("确认完成。", "md"),
+    },
+    status: "exact",
+    range: [5, 5],
+  },
+  {
     name: "reflowed duplicate outside symbol",
     content: "begin\nother\nreturn\ntask.id;\n" + line,
     status: "lost",
