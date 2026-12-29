@@ -40,9 +40,11 @@ function wikiModelChoices(
   return providers.flatMap((provider) => {
     const { driver, instanceId } = provider;
     if (
-      (driver !== "codex" && driver !== "antigravity") ||
+      driver !== "codex" ||
       !provider.enabled ||
       !provider.installed ||
+      provider.status === "error" ||
+      provider.status === "disabled" ||
       provider.auth.status === "unauthenticated" ||
       !isProviderAvailable(provider) ||
       !isProviderTextGenerationCapable(provider) ||
@@ -50,11 +52,7 @@ function wikiModelChoices(
     )
       return [];
     return provider.models.flatMap((model) => {
-      if (
-        model.supportsTextGeneration === false ||
-        (driver === "antigravity" && !/^(gemini-4-)?neon$/i.test(model.slug))
-      )
-        return [];
+      if (model.supportsTextGeneration === false) return [];
       const descriptor = model.capabilities?.optionDescriptors?.find(
         (d) => d.role === "reasoning" || d.id === "reasoningEffort" || d.id === "thought_level",
       );
@@ -65,7 +63,7 @@ function wikiModelChoices(
         efforts.find((o) => o.id === reasoning?.currentValue) ??
         efforts.find((o) => o.isDefault) ??
         efforts[0];
-      return [{ instanceId, driver, model, efforts, optionId: reasoning?.id, defaultEffort }];
+      return [{ instanceId, model, efforts, optionId: reasoning?.id, defaultEffort }];
     });
   });
 }
@@ -82,10 +80,12 @@ function resolveWikiModel(
       c.instanceId === selected?.instanceId &&
       (c.model.slug === selected.model || c.model.aliases?.includes(selected.model)),
   );
-  const codex = choices.filter((c) => c.driver === "codex");
+
   const choice =
     requested ??
-    (settings.wikiModelSelection ? undefined : (codex.find((c) => c.model.isDefault) ?? codex[0]));
+    (settings.wikiModelSelection
+      ? undefined
+      : (choices.find((c) => c.model.isDefault) ?? choices[0]));
   if (!choice) return null;
   const id = choice.optionId;
   const value = requested && selected?.options?.find((o) => o.id === id)?.value;

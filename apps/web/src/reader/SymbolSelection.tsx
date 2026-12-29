@@ -5,7 +5,7 @@ import {
   executeAtomQuery,
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
-import { READER_WS_METHODS, type ReaderSymbolWiki, type ScopedThreadRef } from "@t3tools/contracts";
+import { READER_WS_METHODS, type ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { BookOpenIcon, RouteIcon } from "lucide-react";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
@@ -118,15 +118,15 @@ export async function querySymbol(
 
 export function openSymbolMap(
   workspace: ReaderWorkspace,
-  wiki: ReaderSymbolWiki,
+  target: SymbolTarget,
   gt: ReturnType<typeof useGT>,
 ) {
-  const { path, line, column } = wiki.position;
-  const name = wiki.definition.name;
+  const { path, line, column, name } = target;
   const location = path + ":" + line + ":" + column;
   useRightPanelStore.getState().close(workspace.threadRef);
   openReaderContent(workspace, {
     kind: "codemaps",
+    target,
     location,
     question: gt`How does ${{ name }} at ${{ location }} work? Show its callers and callees with source references.`,
   });
@@ -206,7 +206,7 @@ export function SymbolSelection({
       if (controller.signal.aborted) return;
       setNavigation(undefined);
       if (result?.wiki && !hasUnsavedFiles(threadRef.environmentId, workspace.workspaceRoot)) {
-        openSymbolMap(workspace, result.wiki, gt);
+        openSymbolMap(workspace, symbolTarget, gt);
         return;
       }
     }

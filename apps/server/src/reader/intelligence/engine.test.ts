@@ -637,6 +637,45 @@ test("reports text fallback after an empty LSP response and stops at the cursor 
   }
 });
 
+test("keeps Go and TypeScript parseArgs matches unverified and prefers the selected language", async () => {
+  const { temp, root, git, directory } = await setup();
+  const engine = new CodeIntelligence(directory);
+  const signal = new AbortController().signal;
+  const go = "package main\nfunc main() { parseArgs() }\nfunc parseArgs() {}\n";
+  const ts = "export function parseArgs(input: string): string { return input; }";
+  try {
+    await NodeFSP.writeFile(NodePath.join(root, "a.ts"), ts);
+    await NodeFSP.writeFile(NodePath.join(root, "z.go"), go);
+    git("add", "a.ts", "z.go");
+    engine.status(root);
+    await engine.settle();
+    const inspect = (path: string, text: string, line: number, column: number) =>
+      engine.query(
+        root,
+        {
+          operation: "symbolWiki",
+          query: "parseArgs",
+          at: { path, line, column },
+          symbol: { fileHash: digest(text), phase: "details" },
+        },
+        signal,
+      );
+    const result = await inspect("z.go", go, 2, 15);
+    expect(result.symbolIssue).toBe("unresolved");
+    expect(result.evidence[0]?.path).toBe("z.go");
+    expect(result.evidence.every((item) => item.relation === "candidate")).toBe(true);
+    expect(result.evidence.some((item) => item.path === "a.ts")).toBe(true);
+    expect((await inspect("a.ts", ts, 1, 17)).wiki).toMatchObject({
+      parameters: "input: string",
+      returns: "string",
+      definition: { path: "a.ts", startLine: 1 },
+    });
+  } finally {
+    await engine.close();
+    await NodeFSP.rm(temp, { recursive: true, force: true });
+  }
+});
+
 test("resolves declarations by UTF-16 position without folding overloads, homonyms or text matches", async () => {
   const { temp, root, git, directory } = await setup();
   const engine = new CodeIntelligence(directory);

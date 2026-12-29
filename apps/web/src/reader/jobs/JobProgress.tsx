@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 import { useModel } from "../model/model";
 import { useAtomValue } from "@effect/atom-react";
 import type { ReaderJobSnapshot, ReaderRetryJobInput } from "@t3tools/contracts";
@@ -48,6 +49,11 @@ const statuses = {
   queued: msg("Queued"),
 };
 const failures: Record<string, string> = {
+  model: msg(
+    "No eligible Codex model. Check the project provider, CLI login and text generation models, or build a local outline.",
+  ),
+  login: msg("Sign in to Codex"),
+  quota: msg("Check your Codex quota before retrying."),
   repository: msg("Open a Git repository with at least one commit."),
   changed: msg("The checkout changed. Restart the analysis."),
   baseline: msg("Generate the Wiki before updating it."),
@@ -177,18 +183,29 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
   const start = useAtomCommand(startJob);
   const [pending, setPending] = useState(false);
   const [choice, setChoice] = useState<"wiki-full" | "wiki-incremental" | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string>();
   if (!ready || error) return <Unavailable error={error} />;
   const generate = async (ai: boolean) => {
     if (!choice || pending) return;
     setPending(true);
-    setFailed(false);
+    setFailed(undefined);
     const result = await start({ environmentId, input: { ...input, kind: choice, ai } });
     setPending(false);
     if (result._tag === "Success") {
       setChoice(null);
       open({ kind: "job", jobId: result.value.jobId });
-    } else setFailed(true);
+    } else {
+      const error = Cause.squash(result.cause);
+      setFailed(
+        typeof error === "object" &&
+          error !== null &&
+          "_tag" in error &&
+          error._tag === "ReaderJobError" &&
+          "code" in error
+          ? String(error.code)
+          : "unknown",
+      );
+    }
   };
   if (job && active(job))
     return (
@@ -235,7 +252,7 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
         onOpenChange={(next) => {
           if (!next && !pending) {
             setChoice(null);
-            setFailed(false);
+            setFailed(undefined);
           }
         }}
       >
@@ -278,13 +295,16 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
                   <BotIcon />
                   {gt`Explain with Codex`}
                 </Button>
-                <p className="text-sm text-muted-foreground">{gt`Send selected source and documentation excerpts to Codex for up to six key pages. Uses the server’s Codex CLI login and model quota. Other pages keep their local outline.`}</p>
+                <p className="text-sm text-muted-foreground">{gt`Send selected source and documentation excerpts to Codex to plan, write and review the Wiki. Multiple requests use your model quota.`}</p>
               </div>
               {failed && (
-                <p
-                  role="alert"
-                  className="text-sm text-destructive-foreground"
-                >{gt`Could not start generation. Check project access and whether a job is already running.`}</p>
+                <p role="alert" className="text-sm text-destructive-foreground">
+                  {failed === "model"
+                    ? gt`No eligible Codex model. Check the project provider, CLI login and text generation models, or build a local outline.`
+                    : failed === "storage"
+                      ? gt`Check that Reader can write to its data folder.`
+                      : gt`Could not start generation. Check project access and whether a job is already running.`}
+                </p>
               )}
             </div>
           </DialogPanel>

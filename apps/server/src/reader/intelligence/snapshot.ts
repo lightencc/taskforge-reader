@@ -59,7 +59,8 @@ function allowedSourcePath(file: string) {
 const buildFiles =
   /^(?:package\.json|(?:ts|js)config(?:\.[\w-]+)?\.json|Cargo\.toml|go\.mod|pyrightconfig\.json|pyproject\.toml|pom\.xml|build\.gradle(?:\.kts)?|Makefile|compile_commands\.json|compile_flags\.txt|CMakeLists\.txt|[^/]+\.csproj|Package\.swift)$/;
 
-const languageOf = (file: string) => languages.get(NodePath.extname(file).slice(1).toLowerCase());
+export const languageOf = (file: string) =>
+  languages.get(NodePath.extname(file).slice(1).toLowerCase());
 export const isTypeScriptFamily = (language: string) =>
   /^(?:java|type)script(?:react)?$/.test(language);
 export const digest = (value: string | Buffer) =>

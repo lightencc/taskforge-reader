@@ -2351,43 +2351,77 @@ describe("Reader Wiki jobs", () => {
     }),
   );
 
-  it.live(
-    "rejects local-only requests and resumes after a provider failure without publishing partial drafts",
-    () =>
-      Effect.gen(function* () {
-        using f = fixture();
-        const respond = f.wiki.write;
-        let offline = true;
-        f.wiki.write = async (model, request, signal) => {
-          if (offline && request.task === "article" && f.calls.includes("lib"))
-            throw new TextGenerationError({ operation: "generateWiki", detail: "quota" });
-          return respond(model, request, signal);
-        };
-        yield* Effect.gen(function* () {
-          const service = yield* ReaderService.ReaderService;
-          const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
-          const refuse = yield* service[READER_WS_METHODS.startJob]({
-            ...f.input,
-            ai: false,
-            kind: "wiki-full",
-          }).pipe(Effect.flip);
-          assert.strictEqual(refuse.code, "model");
-          const job = yield* service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
-          const failed = yield* waitFor(watch, "failed");
-          assert.strictEqual(failed.stages.find((s) => s.id === "behavior")?.error, "quota");
-          assert.isEmpty(f.db.listDrafts(f.root));
-          offline = false;
-          yield* service[READER_WS_METHODS.retryJob]({
-            ...f.input,
-            jobId: job.jobId,
-            mode: "from-failed",
-          });
-          const done = yield* waitFor(watch, "done");
-          assert.strictEqual(done.phase, "done");
-          assert.strictEqual(f.calls.filter((id) => id === "lib").length, 1);
-          assert.lengthOf(f.db.listDrafts(f.root), 6);
-        }).pipe(Effect.scoped, Effect.provide(f.deps));
-      }),
+  it.live("publishes a local outline without selecting or invoking a model", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const withoutModel = makeTestLayer({
+        projectId,
+        workspaceRoot: f.root,
+        dbPath: NodePath.join(f.home, "reader.sqlite"),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const refused = yield* service[READER_WS_METHODS.startJob]({
+          ...f.input,
+          kind: "wiki-full",
+        }).pipe(Effect.flip);
+        assert.strictEqual(refused.code, "model");
+        assert.isEmpty(f.db.listJobs(projectId, f.root));
+        const job = yield* service[READER_WS_METHODS.startJob]({
+          ...f.input,
+          ai: false,
+          kind: "wiki-full",
+        });
+        assert.isUndefined(job.wikiModel);
+        const done = yield* waitFor(service[READER_WS_METHODS.subscribeJobs](f.input), "done");
+        assert.strictEqual(done.phase, "done", JSON.stringify(done.stages));
+        assert.isNotEmpty(f.db.listDrafts(f.root));
+        assert.isTrue(
+          f.db.listDrafts(f.root).every((page) => page.provenance.author === "analyzer"),
+        );
+        f.write("api/index.ts", "export function run() { return 3; }\n");
+        f.commit();
+        yield* service[READER_WS_METHODS.startJob]({
+          ...f.input,
+          ai: false,
+          kind: "wiki-incremental",
+        });
+        const updated = yield* waitFor(service[READER_WS_METHODS.subscribeJobs](f.input), "done");
+        assert.strictEqual(updated.phase, "done", JSON.stringify(updated.stages));
+        assert.strictEqual(updated.scope?.changedFiles, 1);
+      }).pipe(Effect.scoped, Effect.provide(withoutModel));
+    }),
+  );
+
+  it.live("resumes after a provider failure without publishing partial drafts", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const respond = f.wiki.write;
+      let offline = true;
+      f.wiki.write = async (model, request, signal) => {
+        if (offline && request.task === "article" && f.calls.includes("lib"))
+          throw new TextGenerationError({ operation: "generateWiki", detail: "quota" });
+        return respond(model, request, signal);
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+        const job = yield* service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+        const failed = yield* waitFor(watch, "failed");
+        assert.strictEqual(failed.stages.find((s) => s.id === "behavior")?.error, "quota");
+        assert.isEmpty(f.db.listDrafts(f.root));
+        offline = false;
+        yield* service[READER_WS_METHODS.retryJob]({
+          ...f.input,
+          jobId: job.jobId,
+          mode: "from-failed",
+        });
+        const done = yield* waitFor(watch, "done");
+        assert.strictEqual(done.phase, "done");
+        assert.strictEqual(f.calls.filter((id) => id === "lib").length, 1);
+        assert.lengthOf(f.db.listDrafts(f.root), 6);
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
   );
 
   it.live("keeps the last book when a page fails its initial draft and two repairs", () =>

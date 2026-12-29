@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import { declaration, tokenAt, type IndexedSource } from "./declarations.ts";
 import { languageService } from "./languages.ts";
-import { digest, revisionLookup } from "./snapshot.ts";
+import { digest, languageOf, revisionLookup } from "./snapshot.ts";
 import { makeEvidence, type Candidate, type IndexStore } from "./store.ts";
 
 type Position = NonNullable<ReaderCodeQuery["at"]>;
@@ -152,11 +152,16 @@ export async function symbolWiki(
   }
   if (!parsed && !resolved) {
     if (details) {
+      const rank = (hit: Candidate) =>
+        Number(hit.path === at.path) + Number(languageOf(hit.path) === origin.language);
+      const matches = [
+        ...store.query("definition", name, 0, 60).filter((hit) => hit.name === name),
+        ...store.query("references", name, 0, 60),
+      ].filter((hit) => hit.path !== at.path || hit.line !== at.line || hit.column !== at.column);
       collect(
-        store.query("definition", name, 0, 12).filter((hit) => hit.name === name),
+        matches.toSorted((a, b) => rank(b) - rank(a)),
         "candidate",
       );
-      collect(store.query("references", name, 0, 12), "candidate");
     }
     return { ...unavailable, symbolIssue: "unresolved", semantic, evidence };
   }

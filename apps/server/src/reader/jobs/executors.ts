@@ -126,7 +126,7 @@ export async function runPreflight(
 export function makeExecutors(
   host: WorkerHost,
   store: ReaderSqliteStore,
-  write: (r: WikiRequest, signal: AbortSignal) => Promise<unknown>,
+  write?: (r: WikiRequest, signal: AbortSignal) => Promise<unknown>,
 ): StageExecutors {
   type Stop = "checkpoint" | "review-budget" | `review-budget:${number}:${number}`;
   const invokeWrite = async (
@@ -137,6 +137,7 @@ export function makeExecutors(
     value?: unknown;
     error?: WikiProviderErrorClass | Stop | "analysis";
   }> => {
+    if (!write) return { error: "model" };
     if (signal.aborted) return { error: "interrupted" };
     try {
       const stop = reserve();

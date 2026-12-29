@@ -21,6 +21,8 @@ import {
   scanRepository,
   supportsDependencies,
   wikiArchitecture,
+  wikiIntent,
+  wikiStructure,
   type WikiImport,
   type ScannedFile,
 } from "@taskforge-reader/analyzer";
@@ -526,6 +528,33 @@ async function analyze(
     );
   };
   if (stage === "intent" || stage === "structure" || stage === "behavior" || stage === "redraft") {
+    if (!snapshot.ai) {
+      const input = { files: scan.files, dirty: scan.dirty, rev, read: currentSource };
+      const intent =
+        incremental || stage === "intent" ? wikiIntent(input) : read<WikiPageDraft[]>("intent");
+      if (stage === "intent") return finish(intent, { detail: String(intent.length) });
+      const { architecture, fileImports } = read<Dependencies>("dependencies");
+      const structure =
+        stage === "behavior"
+          ? read<WikiPageDraft[]>("structure")
+          : wikiStructure(input, architecture, fileImports, intent);
+      if (stage === "structure") return finish(structure, { detail: String(structure.length) });
+      const drafts = [...structure, ...intent].filter(allowed);
+      const inputs = Object.fromEntries(drafts.map((page) => [page.id, digest(page)]));
+      const pages = drafts.filter(
+        (page) => !incremental || managed[page.id]?.input !== inputs[page.id],
+      );
+      checkSources();
+      return finish(
+        pages,
+        { detail: "0/" + pages.length },
+        {
+          inputs,
+          protectedSnapshot,
+          candidates: digest([jobId, scan.commit, pages]),
+        },
+      );
+    }
     if (!snapshot.wikiModel) throw new WikiFailure("model");
     if (stage !== "intent") {
       const protocol = wikiProtocol(scan, snapshot.wikiModel);
@@ -877,6 +906,7 @@ async function analyze(
     requiredSections: [],
   });
   for (const page of pages) {
+    if (!snapshot.ai) continue;
     const statuses = checks.resolutions[page.id];
     if (
       !page.audit ||

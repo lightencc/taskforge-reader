@@ -1,3 +1,4 @@
+import { SymbolWikiPanel } from "../SymbolWikiPanel";
 import { AtlasView, useAtlasLabels } from "../atlas/AtlasView";
 import { displayName } from "./readerText";
 import { ReaderModelView } from "../model";
@@ -52,8 +53,8 @@ export function useReaderLabel(content: ReaderContentRef) {
       return { typeLabel: gt`History`, title: gt`Reading path` };
     case "codemaps":
       return {
-        typeLabel: gt`System map`,
-        title: content.location || content.question || gt`System map`,
+        typeLabel: gt`Code map`,
+        title: content.target?.name || content.location || content.question || gt`Code map`,
       };
   }
 }
@@ -114,17 +115,20 @@ export function ReaderContentView({
     case "pr-report":
       return <ProjectionView workspace={workspace} content={content} open={open} />;
     case "codemaps":
-      return (
-        <AtlasView
-          workspace={workspace}
-          content={{
-            kind: "atlas",
-            view: "map",
-            ...(content.location ? { focus: content.location } : {}),
-          }}
-          open={open}
-          onAsk={onAsk}
-        />
+      return content.target ? (
+        <SymbolWikiPanel workspace={workspace} target={content.target} map />
+      ) : (
+        <MissingSymbol />
       );
   }
+}
+
+function MissingSymbol() {
+  const gt = useGT();
+  return (
+    <p
+      role="status"
+      className="p-4 text-sm"
+    >{gt`Select a symbol in the current file to generate its code map.`}</p>
+  );
 }

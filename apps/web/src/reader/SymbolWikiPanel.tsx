@@ -21,8 +21,8 @@ import type { ReaderWorkspace } from "./readerContent";
 import type { SymbolTarget } from "./readerSurface";
 import { openSymbolMap, querySymbol } from "./SymbolSelection";
 
-type Props = { workspace: ReaderWorkspace; target: SymbolTarget };
-export function SymbolWikiPanel({ workspace, target }: Props) {
+type Props = { workspace: ReaderWorkspace; target: SymbolTarget; map?: boolean };
+export function SymbolWikiPanel({ workspace, target, map = false }: Props) {
   const gt = useGT();
   const messages = useMessages();
   const access = useFilesystemReadAccess(workspace.threadRef.environmentId, messages);
@@ -58,6 +58,7 @@ export function SymbolWikiPanel({ workspace, target }: Props) {
         key={JSON.stringify([snapshot.id, workspace, target, attempt])}
         workspace={workspace}
         target={target}
+        map={map}
         snapshot={snapshot.id}
         live={status.data}
         retry={retry}
@@ -79,6 +80,7 @@ export function SymbolWikiPanel({ workspace, target }: Props) {
 }
 
 function SymbolPage({
+  map,
   workspace,
   target,
   snapshot,
@@ -193,7 +195,7 @@ function SymbolPage({
       return;
     }
     if (action === "map") {
-      openSymbolMap(workspace, fresh.wiki, gt);
+      openSymbolMap(workspace, target, gt);
       return;
     }
     if (fresh.wiki.definition.dirtyHash === undefined) {
@@ -241,13 +243,13 @@ function SymbolPage({
     (result && result.status.state !== "ready");
   return (
     <section
-      aria-label={gt`Symbol Wiki`}
+      aria-label={map ? gt`Code map` : gt`Symbol Wiki`}
       className="h-full min-w-0 space-y-4 overflow-auto p-4 text-sm wrap-anywhere"
     >
       <header className="space-y-2">
         <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
           <BookOpenIcon className="size-3.5" />
-          {gt`Symbol Wiki`}
+          {map ? gt`Code map` : gt`Symbol Wiki`}
         </div>
         <h2 className="font-mono text-lg font-semibold">{target.name}</h2>
         {(!definition ||
@@ -318,10 +320,16 @@ function SymbolPage({
                   <MessageSquarePlusIcon />
                   {gt`Add to chat`}
                 </Button>
-                <Button size="xs" disabled={checking || pending} onClick={() => void follow("map")}>
-                  <RouteIcon />
-                  {gt`Generate code map`}
-                </Button>
+                {!map && (
+                  <Button
+                    size="xs"
+                    disabled={checking || pending}
+                    onClick={() => void follow("map")}
+                  >
+                    <RouteIcon />
+                    {gt`Generate code map`}
+                  </Button>
+                )}
               </div>
               {!!wiki.explanation?.facts.length && (
                 <section className="space-y-2 border-t pt-3">
@@ -396,12 +404,25 @@ function SymbolPage({
               {result?.status.partial && (
                 <p className="text-xs text-muted-foreground">{gt`Some files were skipped or exceeded the index budget.`}</p>
               )}
+              {map &&
+                wiki &&
+                !result?.evidence.some(
+                  (item) => item.relation === "incomingCalls" || item.relation === "outgoingCalls",
+                ) && (
+                  <p role="status">{gt`No verified calls in this index. Check the language server and index coverage.`}</p>
+                )}
               {Object.entries(groups).map(([key, title]) => {
                 const rows = result?.evidence.filter((item) => item.relation === key);
                 if (!rows?.length) return null;
                 return (
                   <section key={key} className="space-y-2 border-t pt-3">
-                    <h3 className="text-xs font-medium">{title}</h3>
+                    <h3 className="text-xs font-medium">
+                      {map && key === "incomingCalls"
+                        ? title + " → " + target.name
+                        : map && key === "outgoingCalls"
+                          ? target.name + " → " + title
+                          : title}
+                    </h3>
                     {rows.map((item) => {
                       const site =
                         item.relation === "outgoingCalls" &&

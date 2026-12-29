@@ -239,7 +239,9 @@ function withFakeCodexEnv<A, E, R>(
     managedRuntime?: boolean;
     cliVersion?: string | null;
   },
-  effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
+  effectFn: (
+    textGeneration: Effect.Success<ReturnType<typeof makeCodexTextGeneration>>,
+  ) => Effect.Effect<A, E, R>,
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -276,6 +278,22 @@ function withFakeCodexEnv<A, E, R>(
 }
 
 it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
+  it.effect("runs structured Wiki requests through the selected Codex CLI", () =>
+    withFakeCodexEnv(
+      { output: '{"title":"Outline"}', models: ["codex-test"], requireArg: "--model codex-test" },
+      (generation) =>
+        Effect.gen(function* () {
+          const result = yield* generation.generateWiki({
+            operation: "generateWiki",
+            cwd: process.cwd(),
+            prompt: "Fixture",
+            outputSchema: Schema.Struct({ title: Schema.String }),
+            modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "codex-test"),
+          });
+          expect(result).toEqual({ title: "Outline" });
+        }),
+    ),
+  );
   it.effect.each(["exec"] as const)(
     "kills a stalled %s CLI when its request is interrupted",
     (command) =>
