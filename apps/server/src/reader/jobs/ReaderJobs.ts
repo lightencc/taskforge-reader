@@ -28,6 +28,17 @@ import { makeExecutors, runPreflight } from "./executors.ts";
 const invalidStorage = new ReaderJobError({ code: "storage" });
 const invalidModel = new ReaderJobError({ code: "model" });
 const decodePreflight = Schema.decodeUnknownEffect(ReaderWikiPreflight);
+const decodeRevision = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      round: Schema.Number,
+      done: Schema.Number,
+      total: Schema.Number,
+      failedPage: Schema.optional(Schema.String),
+      renderIssue: Schema.optional(Schema.String),
+    }),
+  ),
+);
 const decodeModel = Schema.decodeEffect(ModelSelection);
 export const makeReaderJobs = Effect.fn("ReaderService.makeJobs")(function* (
   stateDir: string | undefined,
@@ -256,12 +267,35 @@ export const makeReaderJobs = Effect.fn("ReaderService.makeJobs")(function* (
     if (current?.sequence !== snapshot.sequence)
       return yield* new ReaderJobError({ code: "unavailable" });
     const mode = input.mode === "from-failed" && recoverable ? "recover" : input.mode;
-    if (revision)
-      jobs.store.cacheStage(input.jobId, "data:resume-revision", {
-        round: Number(revision[1]) - 1,
-        done: Number(revision[2]),
-        total: Number(revision[3]),
-      });
+    const renderFailure = /^validation:([a-z][a-z0-9._-]{0,79}):render(?::([a-z]+))?$/.exec(
+      snapshot.currentStep,
+    );
+    if (revision) {
+      const round = Number(revision[1]) - 1;
+      const done = Number(revision[2]);
+      const saved = jobs.store.getStage(input.jobId, "data:resume-revision");
+      const previous = saved && Option.getOrUndefined(decodeRevision(saved.result_json));
+      if (
+        saved &&
+        (!previous || (previous.round === round && previous.total !== Number(revision[3])))
+      )
+        return yield* invalidStorage;
+      if (
+        !previous ||
+        round > previous.round ||
+        (round === previous.round && done >= previous.done)
+      )
+        jobs.store.cacheStage(input.jobId, "data:resume-revision", {
+          round,
+          done,
+          total: Number(revision[3]),
+          ...(renderFailure
+            ? { failedPage: renderFailure[1], renderIssue: renderFailure[2] }
+            : previous?.round === round && previous.failedPage
+              ? { failedPage: previous.failedPage, renderIssue: previous.renderIssue }
+              : {}),
+        });
+    }
     const restarted =
       mode === "resume"
         ? jobs.resumeJob(input.jobId, executors)

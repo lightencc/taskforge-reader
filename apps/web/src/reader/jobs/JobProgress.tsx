@@ -237,14 +237,29 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
   const permitted = useAtomValue(startJob.permissionAtom(environmentId));
   const start = useAtomCommand(startJob);
   const [pending, setPending] = useState(false);
-  const [choice, setChoice] = useState<"wiki-full" | "wiki-incremental" | null>(null);
+  const [selection, select] = useState<{
+    kind: "wiki-full" | "wiki-incremental";
+    jobId: string | undefined;
+    phase: ReaderJobSnapshot["phase"] | undefined;
+  } | null>(null);
+  const choice =
+    selection && selection.jobId === job?.jobId && selection.phase === job?.phase
+      ? selection.kind
+      : null;
+  const starting = useRef(false);
+  const setChoice = (kind: "wiki-full" | "wiki-incremental" | null) => {
+    setFailed(undefined);
+    select(kind ? { kind, jobId: job?.jobId, phase: job?.phase } : null);
+  };
   const [failed, setFailed] = useState<string>();
   if (!ready || error) return <Unavailable error={error} />;
   const generate = async (ai: boolean) => {
-    if (!choice || pending) return;
+    if (!choice || starting.current || !permitted || (job && active(job))) return;
+    starting.current = true;
     setPending(true);
     setFailed(undefined);
     const result = await start({ environmentId, input: { ...input, kind: choice, ai } });
+    starting.current = false;
     setPending(false);
     if (result._tag === "Success") {
       setChoice(null);
@@ -287,12 +302,12 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
             <Button
               size="xs"
               variant="outline"
-              aria-label={gt`Update Wiki`}
-              title={gt`Update Wiki`}
+              aria-label={job.phase === "done" ? gt`Update Wiki` : gt`Wiki options`}
+              title={job.phase === "done" ? gt`Update Wiki` : gt`Wiki options`}
               onClick={() => setChoice(job.phase === "done" ? "wiki-incremental" : "wiki-full")}
             >
               <RefreshCwIcon />
-              {gt`Update`}
+              {job.phase === "done" ? gt`Update` : gt`Wiki options`}
             </Button>
           )}
         </div>
@@ -303,7 +318,7 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
         </Button>
       ) : null}
       <Dialog
-        open={choice !== null}
+        open={choice !== null && permitted}
         onOpenChange={(next) => {
           if (!next && !pending) {
             setChoice(null);
@@ -314,28 +329,75 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
         <DialogPopup>
           <DialogHeader>
             <DialogTitle>
-              {choice === "wiki-incremental" ? gt`Update Wiki` : gt`Generate Wiki`}
+              {job && job.phase !== "done"
+                ? gt`Wiki options`
+                : choice === "wiki-incremental"
+                  ? gt`Update Wiki`
+                  : gt`Generate Wiki`}
             </DialogTitle>
             <DialogDescription>{gt`Start with the overview and follow its references. Generating drafts does not write to your repository. Saving edits or reviewing pages does.`}</DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <div className="space-y-4">
-              {job && (
-                <div className="flex gap-2">
-                  {job.phase === "done" && (
-                    <Button
-                      size="sm"
-                      variant={choice === "wiki-incremental" ? "default" : "outline"}
-                      aria-pressed={choice === "wiki-incremental"}
-                      onClick={() => setChoice("wiki-incremental")}
-                    >{gt`Incremental update`}</Button>
+              {job && job.phase !== "done" && (
+                <div className="space-y-2 border-b pb-4">
+                  <p className="text-sm">
+                    {job.phase === "partial"
+                      ? gt`Open the review queue without using a model. A Codex recheck is separate and uses quota.`
+                      : job.phase === "interrupted"
+                        ? gt`The last job was interrupted. Open it to resume from compatible saved work.`
+                        : job.phase === "cancelled"
+                          ? gt`The last job was cancelled. Open it to continue from compatible saved work.`
+                          : gt`The last job failed. Open it to check the error and retry the failed stage with compatible saved work.`}
+                  </p>
+                  {job.ai && job.phase !== "partial" && (
+                    <p className="text-sm text-muted-foreground">{gt`Continuing with Codex may use quota. Viewing the job is free.`}</p>
                   )}
                   <Button
                     size="sm"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => {
+                      setChoice(null);
+                      open(
+                        job.phase === "partial"
+                          ? { kind: "review" }
+                          : { kind: "job", jobId: job.jobId },
+                      );
+                    }}
+                  >
+                    {job.phase === "partial" ? gt`Review Wiki drafts` : gt`View previous job`}
+                  </Button>
+                </div>
+              )}
+              {job?.phase === "done" && (
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    disabled={pending}
+                    variant={choice === "wiki-incremental" ? "default" : "outline"}
+                    aria-pressed={choice === "wiki-incremental"}
+                    onClick={() => setChoice("wiki-incremental")}
+                  >{gt`Incremental update`}</Button>
+                  <Button
+                    size="sm"
+                    disabled={pending}
                     variant={choice === "wiki-full" ? "default" : "outline"}
                     aria-pressed={choice === "wiki-full"}
                     onClick={() => setChoice("wiki-full")}
                   >{gt`Regenerate Wiki`}</Button>
+                </div>
+              )}
+              {job && (
+                <div className="space-y-1">
+                  {job.phase !== "done" && (
+                    <h3 className="font-medium">{gt`Start a new full Wiki`}</h3>
+                  )}
+                  <p className="text-sm text-muted-foreground">
+                    {choice === "wiki-incremental"
+                      ? gt`Choose a method below to update affected drafts. Selecting a mode does not start a job.`
+                      : gt`Choose a method below to start a separate full run. Previous progress will not resume. Published results may replace generated drafts. Confirmed pages and manual edits are protected.`}
+                  </p>
                 </div>
               )}
               <div className="space-y-1.5">

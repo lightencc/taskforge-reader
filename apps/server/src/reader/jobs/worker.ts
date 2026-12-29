@@ -43,6 +43,7 @@ import { validatePlan } from "./wikiArticle.ts";
 import { evidenceCatalog, gatherEvidence, safeWikiText } from "./wikiEvidence.ts";
 import { wikiRequest, type WikiPlan, type WikiRequest, type WriteWiki } from "./wikiWriting.ts";
 import {
+  type RevisionResume,
   type VersionedCheckpoint,
   type WikiProgressEvent,
   DEFAULT_WIKI_CONCURRENCY,
@@ -558,7 +559,7 @@ async function analyze(
     if (!snapshot.wikiModel) throw new WikiFailure("model");
     const resumeRevision =
       !snapshot.recheck && store.getStage(jobId, "data:resume-revision")
-        ? read<{ round: number; done: number; total: number }>("resume-revision")
+        ? read<RevisionResume>("resume-revision")
         : undefined;
     if (
       resumeRevision &&
@@ -601,6 +602,11 @@ async function analyze(
     if (stage === "intent")
       return finish({ files: catalog.paths.length }, { detail: String(catalog.paths.length) });
     const cached = (id: string, key: string) => store.getStage(id, "data:" + key)?.result_json;
+    if (resumeRevision?.failedPage) {
+      const key = "revision:" + resumeRevision.round + ":" + resumeRevision.failedPage;
+      if (cached(jobId, key) !== undefined && cached(jobId, "render-repair:" + key) === undefined)
+        throw new WikiFailure("checkpoint");
+    }
     const before =
       scan.previous && cached(scan.previous, "plan")
         ? read<WikiPlan>("plan", scan.previous)
@@ -740,6 +746,20 @@ async function analyze(
       jobId,
       ...(inspect && { reuse: inspect.lookup }),
       ...(resumeRevision && { resumeRevision }),
+      readFailure: (key) => {
+        try {
+          const value = JSON.parse(String(cached(jobId, "wiki-diagnostic:" + key)));
+          return value && typeof value === "object" ? value : undefined;
+        } catch {
+          return undefined;
+        }
+      },
+      reserveRepair: (key, hash) => {
+        const marker = "render-repair:" + key;
+        if (cached(jobId, marker) !== undefined)
+          throw new WikiFailure("checkpoint-input:" + key.split(":")[2]);
+        persist({ [marker]: hash });
+      },
       legacy: scan.wikiVersion === 4 && !!snapshot.cacheOnly,
       cacheOnly: !!snapshot.cacheOnly,
       ...(snapshot.recheck && snapshot.review && { recheck: snapshot.review.keys }),

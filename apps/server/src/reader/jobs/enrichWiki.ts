@@ -195,6 +195,23 @@ function auditPercent(
   return 99;
 }
 
+export type RevisionResume = {
+  round: number;
+  done: number;
+  total: number;
+  failedPage?: string;
+  renderIssue?: string;
+};
+const renderRepairs = {
+  text: "每个标题、摘要、事实和表格单元格都使用非空单行纯文本，删除换行、链接、脚注和 Markdown 标题。",
+  table: "重新逐行比对表头与单元格数量，每行严格等列且非空；不适合表格的事实改写为有依据的段落。",
+  source: "逐项对照本次来源列表，从 1 开始编号。每条事实和连线都要有存在的来源，删除无依据的断言。",
+  diagram: "按节点顺序从 1 重新编号，核对每条边的起终点与依据、分组唯一性，保留总览必需的架构图。",
+  code: "只保留有依据的短代码段，去掉围栏和凭据；无法安全展示时改用有依据的正文。",
+  body: "补写非空正文段落，直接解释机制与可观察结果，每条事实绑定有效来源。",
+  related: "关联页面只使用目录内已存在的键，逐项核对关联理由，去除无效条目。",
+} satisfies Record<ArticleRenderError["issue"], string>;
+
 interface WikiInput {
   plan: WikiPlan;
   catalog: Catalog;
@@ -210,7 +227,9 @@ interface WikiInput {
   targets: Set<string>;
   jobId?: string;
   legacy?: boolean;
-  resumeRevision?: { round: number; done: number; total: number };
+  resumeRevision?: RevisionResume;
+  readFailure?: (checkpoint: string) => WikiDiagnostic | undefined;
+  reserveRepair?: (checkpoint: string, fingerprint: string) => void;
   cacheOnly?: boolean;
   recheck?: readonly string[];
   concurrency?: number;
@@ -569,7 +588,40 @@ export async function enrichWiki(input: WikiInput) {
   ): Promise<Checkpoint> {
     const { key } = current;
     const { anchors, sources, summaries } = prepared;
-    const limit = extra || input.reuse ? (attempts.get(key) ?? 0) + 1 : 3;
+    const repair =
+      input.resumeRevision?.failedPage === key &&
+      checkpoint === "revision:" + input.resumeRevision.round + ":" + key;
+    const previous = repair ? input.readFailure?.(checkpoint) : undefined;
+    if (repair) {
+      if (
+        !previous ||
+        !("requestFingerprint" in previous) ||
+        previous.version !== version ||
+        previous.inputFingerprint !== inputFingerprint ||
+        previous.checkpoint !== checkpoint ||
+        previous.reason !== "render" ||
+        previous.attempt !== 3 ||
+        typeof previous.requestFingerprint !== "string" ||
+        !/^[a-f0-9]{64}$/.test(previous.requestFingerprint) ||
+        (previous.renderIssue !== undefined &&
+          (typeof previous.renderIssue !== "string" ||
+            !Object.hasOwn(renderRepairs, previous.renderIssue) ||
+            (input.resumeRevision?.renderIssue &&
+              previous.renderIssue !== input.resumeRevision.renderIssue))) ||
+        !input.reserveRepair
+      )
+        throw new WikiFailure("checkpoint-input:" + key);
+      const hint = previous.renderIssue
+        ? renderRepairs[previous.renderIssue]
+        : "旧记录仅指明渲染失败，具体字段未知。逐节重新构造正文，核对单行文本、表格列数、来源编号、图节点与关联页面；非必需且不能验证的结构改为有依据的段落，保留必需图表。";
+      correction +=
+        "\n上次修订未能渲染。保留上述审校目标，依据原始材料重新组织本页，不要照抄旧结构。" + hint;
+    }
+    const limit = repair
+      ? Math.min(3, (attempts.get(key) ?? 0) + 1)
+      : extra || input.reuse
+        ? (attempts.get(key) ?? 0) + 1
+        : 3;
     let reason: string | undefined;
     let renderIssue: ArticleRenderError["issue"] | undefined;
     while ((attempts.get(key) ?? 0) < limit) {
@@ -590,6 +642,11 @@ export async function enrichWiki(input: WikiInput) {
         },
         !current.parent,
       );
+      if (previous && "requestFingerprint" in previous) {
+        const hash = fingerprintOf(request);
+        if (hash === previous.requestFingerprint) throw new WikiFailure("checkpoint-input:" + key);
+        input.reserveRepair!(checkpoint, hash);
+      }
       const result = await write(request);
       reason = replyIssue(result);
       try {
@@ -608,8 +665,10 @@ export async function enrichWiki(input: WikiInput) {
           attempt,
           reason,
         });
-        const formatted = formatArticleValidationError(result, error);
-        correction = formatted;
+        correction =
+          renderIssue && checkpoint.startsWith("revision:")
+            ? correction + "\n" + renderRepairs[renderIssue]
+            : formatArticleValidationError(result, error);
       }
     }
     throw new WikiFailure(
@@ -1023,11 +1082,18 @@ export async function enrichWiki(input: WikiInput) {
     // Validate the saved prefix before scheduling any missing revisions.
     if (savedTopics) {
       await runDynamicDag([...savedTopics], maxConcurrency, revise);
-      await runDynamicDag(
-        revised.filter((t) => !savedTopics.has(t)),
-        maxConcurrency,
-        revise,
-      );
+      const pending = revised.filter((t) => !savedTopics.has(t));
+      if (resume?.round === round && resume.failedPage) {
+        const target = revised.find((t) => t.key === resume.failedPage);
+        if (!target) throw new WikiFailure("checkpoint");
+        if (!savedTopics.has(target)) {
+          if (children(target.key).some((t) => pending.includes(t)))
+            throw new WikiFailure("checkpoint");
+          await revise(target);
+          pending.splice(pending.indexOf(target), 1);
+        }
+      }
+      await runDynamicDag(pending, maxConcurrency, revise);
     } else await runDynamicDag(revised, maxConcurrency, revise);
   }
   throw new WikiFailure("validation:audit");
