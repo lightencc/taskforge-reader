@@ -556,6 +556,18 @@ async function analyze(
       );
     }
     if (!snapshot.wikiModel) throw new WikiFailure("model");
+    const resumeRevision =
+      !snapshot.recheck && store.getStage(jobId, "data:resume-revision")
+        ? read<{ round: number; done: number; total: number }>("resume-revision")
+        : undefined;
+    if (
+      resumeRevision &&
+      (scan.wikiVersion !== 5 ||
+        !scan.sourceStamp ||
+        !store.getStage(jobId, "data:wiki-protocol") ||
+        !/^[1-9]\d*$/.test(String(store.getStage(jobId, "data:cost")?.result_json)))
+    )
+      return { error: "checkpoint" };
     if (stage !== "intent") {
       const protocol = wikiProtocol(scan, snapshot.wikiModel);
       const saved = store.getStage(jobId, "data:wiki-protocol");
@@ -593,7 +605,7 @@ async function analyze(
       scan.previous && cached(scan.previous, "plan")
         ? read<WikiPlan>("plan", scan.previous)
         : undefined;
-    if ((snapshot.cacheOnly || snapshot.recheck) && !cached(jobId, "plan"))
+    if ((resumeRevision || snapshot.cacheOnly || snapshot.recheck) && !cached(jobId, "plan"))
       return { error: "checkpoint" };
     const recovery = snapshot.recovery;
     if (recovery) {
@@ -727,6 +739,7 @@ async function analyze(
     const pages = await enrichWiki({
       jobId,
       ...(inspect && { reuse: inspect.lookup }),
+      ...(resumeRevision && { resumeRevision }),
       legacy: scan.wikiVersion === 4 && !!snapshot.cacheOnly,
       cacheOnly: !!snapshot.cacheOnly,
       ...(snapshot.recheck && snapshot.review && { recheck: snapshot.review.keys }),
@@ -750,10 +763,13 @@ async function analyze(
           if (raw !== undefined)
             recheck.set(key, NodeCrypto.createHash("sha256").update(String(raw)).digest("hex"));
         }
-        if (!raw) return undefined;
+        if (raw === undefined) return undefined;
         try {
-          return JSON.parse(String(raw)) as VersionedCheckpoint<T>;
+          const value = JSON.parse(String(raw)) as VersionedCheckpoint<T>;
+          if (resumeRevision && !value) throw new WikiFailure("checkpoint");
+          return value;
         } catch {
+          if (resumeRevision) throw new WikiFailure("checkpoint");
           return undefined;
         }
       },
@@ -764,7 +780,10 @@ async function analyze(
       diagnostic: (value) => {
         const prefix =
           "requestFingerprint" in value ? "wiki-diagnostic:" : "wiki-checkpoint-diagnostic:";
-        persist({ [prefix + value.checkpoint]: value });
+        const key = prefix + value.checkpoint;
+        if (resumeRevision && cached(jobId, key) !== undefined)
+          persist({ [key + ":" + sequence]: value });
+        else persist({ [key]: value });
       },
       progress: (event) => send(event),
     });

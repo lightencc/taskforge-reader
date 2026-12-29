@@ -3,7 +3,12 @@ import * as NodeCrypto from "node:crypto";
 import type { AnchorRevision, ReaderNode, WikiPageDraft } from "@taskforge-reader/core";
 import { checkWikiQuality } from "@taskforge-reader/core";
 import * as Schema from "effect/Schema";
-import { formatArticleValidationError, renderArticle, validatePlan } from "./wikiArticle.ts";
+import {
+  ArticleRenderError,
+  formatArticleValidationError,
+  renderArticle,
+  validatePlan,
+} from "./wikiArticle.ts";
 import { gatherEvidence, safeWikiText, type evidenceCatalog } from "./wikiEvidence.ts";
 import {
   wikiRequest,
@@ -16,6 +21,7 @@ import {
 
 export const decodePlan = Schema.decodeUnknownSync(wikiSchemas.plan);
 const decodeArticle = Schema.decodeUnknownSync(wikiSchemas.article);
+const isRenderError = Schema.is(ArticleRenderError);
 const parseAudit = Schema.decodeUnknownSync(wikiSchemas.audit, { onExcessProperty: "error" });
 function decodeAudit(value: unknown) {
   try {
@@ -40,6 +46,7 @@ export type WikiDiagnostic =
       requestFingerprint: string;
       attempt: number;
       reason: string;
+      renderIssue?: ArticleRenderError["issue"];
       error?: "validation:audit";
     }
   | {
@@ -203,6 +210,7 @@ interface WikiInput {
   targets: Set<string>;
   jobId?: string;
   legacy?: boolean;
+  resumeRevision?: { round: number; done: number; total: number };
   cacheOnly?: boolean;
   recheck?: readonly string[];
   concurrency?: number;
@@ -383,6 +391,7 @@ export async function enrichWiki(input: WikiInput) {
 
   const { version, planHash, evidence, topicInputs, validate, pageFingerprint, children } =
     preparePages(input, completed);
+  const resume = input.resumeRevision;
   const requestedConcurrency =
     typeof input.concurrency === "number" && Number.isFinite(input.concurrency)
       ? input.concurrency
@@ -562,6 +571,7 @@ export async function enrichWiki(input: WikiInput) {
     const { anchors, sources, summaries } = prepared;
     const limit = extra || input.reuse ? (attempts.get(key) ?? 0) + 1 : 3;
     let reason: string | undefined;
+    let renderIssue: ArticleRenderError["issue"] | undefined;
     while ((attempts.get(key) ?? 0) < limit) {
       if (shouldStop?.()) throw siblingAborted;
       const attempt = (attempts.get(key) ?? 0) + 1;
@@ -588,8 +598,10 @@ export async function enrichWiki(input: WikiInput) {
         });
         return { page, article, attempts: attempt };
       } catch (error) {
+        renderIssue = isRenderError(error) ? error.issue : undefined;
         input.diagnostic?.({
           checkpoint,
+          ...(renderIssue && { renderIssue }),
           version,
           inputFingerprint,
           requestFingerprint: fingerprintOf(request),
@@ -600,7 +612,9 @@ export async function enrichWiki(input: WikiInput) {
         correction = formatted;
       }
     }
-    throw new WikiFailure("validation:" + key + (reason ? ":" + reason : ""));
+    throw new WikiFailure(
+      "validation:" + key + (reason ? ":" + reason : "") + (renderIssue ? ":" + renderIssue : ""),
+    );
   }
 
   function applyCheckpoint(value: Checkpoint) {
@@ -618,6 +632,7 @@ export async function enrichWiki(input: WikiInput) {
     extra: boolean,
     shouldStop?: () => boolean,
   ): Promise<AuditResult> {
+    const roundIndex = Number(key.split(":")[2]);
     const saved = input.readCheckpoint<AuditResult>(key);
     const validateAudit = (value: unknown) => {
       const audit = decodeAudit(value);
@@ -633,7 +648,10 @@ export async function enrichWiki(input: WikiInput) {
         throw new WikiFailure("validation:audit");
       }
     }
-    if ((input.cacheOnly || input.recheck) && (!extra || !input.recheck)) {
+    if (
+      (resume && roundIndex <= resume.round) ||
+      ((input.cacheOnly || input.recheck) && (!extra || !input.recheck))
+    ) {
       checkpointDiagnostic(key, fingerprint, saved);
       throw new WikiFailure("checkpoint");
     }
@@ -687,7 +705,7 @@ export async function enrichWiki(input: WikiInput) {
       } else if (shouldRestore(saved, fingerprint, topic)) {
         value = restore(saved, checkpointKey, topic, prepared);
       } else {
-        if (input.cacheOnly || input.recheck) {
+        if (resume || input.cacheOnly || input.recheck) {
           checkpointDiagnostic(checkpointKey, fingerprint, saved);
           throw new WikiFailure("checkpoint-input:" + topic.key);
         }
@@ -867,6 +885,19 @@ export async function enrichWiki(input: WikiInput) {
 
     const fixes = Map.groupBy(issues, (item) => item.key);
     revised = topics.filter((t) => fixes.has(t.key));
+    let savedTopics: Set<Topic> | undefined;
+    if (resume && round <= resume.round) {
+      const required = round < resume.round ? revised.length : resume.done;
+      savedTopics = new Set(
+        revised.filter((t) => input.readCheckpoint("revision:" + round + ":" + t.key)),
+      );
+      if (
+        !revised.length ||
+        savedTopics.size < required ||
+        (round === resume.round && revised.length !== resume.total)
+      )
+        throw new WikiFailure("checkpoint");
+    }
     if (round === finalRound && input.recheck) {
       const keys = input.recheck;
       if (
@@ -912,7 +943,7 @@ export async function enrichWiki(input: WikiInput) {
     }
     let revisedDone = 0;
     let revisingFailed = false;
-    await runDynamicDag(revised, maxConcurrency, async (topic) => {
+    const revise = async (topic: Topic) => {
       try {
         if (input.protectedIds?.has(topic.key) && (extra || round === finalRound))
           throw new WikiFailure("validation:audit");
@@ -950,7 +981,10 @@ export async function enrichWiki(input: WikiInput) {
         if (shouldRestore(savedRevision, revisionFingerprint, topic)) {
           updated = restore(savedRevision, revisionKey, topic, prepared, round === finalRound);
         } else {
-          if ((input.cacheOnly || input.recheck) && (round !== finalRound || !input.recheck)) {
+          if (
+            (resume && (savedRevision || round < resume.round)) ||
+            ((input.cacheOnly || input.recheck) && (round !== finalRound || !input.recheck))
+          ) {
             checkpointDiagnostic(revisionKey, revisionFingerprint, savedRevision);
             throw new WikiFailure("checkpoint-input:" + topic.key);
           }
@@ -985,7 +1019,16 @@ export async function enrichWiki(input: WikiInput) {
         if (error !== siblingAborted) revisingFailed = true;
         throw error;
       }
-    });
+    };
+    // Validate the saved prefix before scheduling any missing revisions.
+    if (savedTopics) {
+      await runDynamicDag([...savedTopics], maxConcurrency, revise);
+      await runDynamicDag(
+        revised.filter((t) => !savedTopics.has(t)),
+        maxConcurrency,
+        revise,
+      );
+    } else await runDynamicDag(revised, maxConcurrency, revise);
   }
   throw new WikiFailure("validation:audit");
 }

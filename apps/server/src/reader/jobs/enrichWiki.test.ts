@@ -232,6 +232,7 @@ describe("逐页审校恢复", () => {
         jobId?: string;
         legacy?: boolean;
         recheck?: readonly string[];
+        resumeRevision?: { round: number; done: number; total: number };
       } = {},
     ) =>
       enrichWiki({
@@ -421,6 +422,21 @@ describe("逐页审校恢复", () => {
     const [page] = await execute();
     expect(calls).toEqual(["audit", "audit"]);
     expect(page?.audit?.issues).toEqual([]);
+  });
+
+  it("validates all saved revisions before scheduling missing siblings", async () => {
+    const f = run();
+    await f.execute();
+    const before = f.calls();
+    const options = { resumeRevision: { round: 0, done: 3, total: 4 } };
+    expect(await f.execute(options)).toHaveLength(5);
+    f.cache.delete("revision:0:tui");
+    const saved = f.cache.get("revision:0:clients")!;
+    f.cache.set("revision:0:clients", { ...saved, fingerprint: "wrong" });
+    await expect(f.execute(options)).rejects.toMatchObject({ message: "checkpoint-input:clients" });
+    f.cache.delete("revision:0:clients");
+    await expect(f.execute(options)).rejects.toMatchObject({ message: "checkpoint" });
+    expect(f.calls()).toBe(before);
   });
 
   it("缺失或错配的引用不能沿用旧审校，缓存恢复不补调模型", async () => {
@@ -863,4 +879,52 @@ describe("DAG parallel wiki drafting and auditing", () => {
     const diagramHint = formatArticleValidationError({}, new Error("图分组节点序号无效或重复"));
     expect(diagramHint).toContain("diagram.nodes");
   });
+});
+it("attributes invalid revisions without leaking article text or repeating accepted work", async () => {
+  const store = new Map<string, VersionedCheckpoint<unknown>>();
+  const diagnostics: unknown[] = [];
+  let calls = 0;
+  const run = () =>
+    enrichWiki({
+      plan,
+      catalog,
+      rev,
+      dirty: {},
+      model: "test-model",
+      previous: [],
+      targets: new Set(["overview"]),
+      write: async (request) => {
+        if (request.task === "audit") return { issues: [{ key: "overview", reason: "补充入口" }] };
+        calls++;
+        if (calls === 1) return validArticle();
+        const article = validArticle();
+        return {
+          ...article,
+          sections: [
+            {
+              ...article.sections[0],
+              table: {
+                headers: ["标题", "值"],
+                rows: [{ cells: ["PRIVATE_FIXTURE"], sources: [1] }],
+              },
+            },
+          ],
+        };
+      },
+      readCheckpoint: <T>(key: string) => store.get(key) as VersionedCheckpoint<T> | undefined,
+      writeCheckpoint: (key, value) => store.set(key, value),
+      progress: () => {},
+      diagnostic: (d) => diagnostics.push(d),
+    });
+  await expect(run()).rejects.toMatchObject({ message: "validation:overview:render:table" });
+  expect(calls).toBe(3);
+  expect(diagnostics.at(-1)).toMatchObject({
+    checkpoint: "revision:0:overview",
+    reason: "render",
+    attempt: 3,
+    renderIssue: "table",
+  });
+  expect(JSON.stringify(diagnostics)).not.toContain("PRIVATE_FIXTURE");
+  expect(store.has("revision:0:overview")).toBe(false);
+  expect(store.has("page:overview")).toBe(true);
 });

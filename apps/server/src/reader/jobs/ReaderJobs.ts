@@ -209,6 +209,13 @@ export const makeReaderJobs = Effect.fn("ReaderService.makeJobs")(function* (
         ),
       });
     }
+    const revision =
+      snapshot.ai &&
+      !snapshot.recovery &&
+      !snapshot.recheck &&
+      /^revising:(\d+):(\d+)\/(\d+)$/.exec(
+        snapshot.stages.find((s) => s.id === snapshot.currentStage)?.detail ?? "",
+      );
     const recoverable =
       !snapshot.recheck &&
       !snapshot.recovery &&
@@ -221,7 +228,12 @@ export const makeReaderJobs = Effect.fn("ReaderService.makeJobs")(function* (
     if (
       jobs.store.listJobs(input.projectId, root, 1)[0]?.jobId !== input.jobId ||
       (input.mode === "from-start" &&
-        (snapshot.cacheOnly || snapshot.recheck || snapshot.recovery || recoverable)) ||
+        (snapshot.cacheOnly ||
+          snapshot.recheck ||
+          snapshot.recovery ||
+          recoverable ||
+          revision ||
+          jobs.store.getStage(input.jobId, "data:resume-revision"))) ||
       (input.mode === "recover" &&
         (snapshot.recheck ||
           snapshot.recovery ||
@@ -244,6 +256,12 @@ export const makeReaderJobs = Effect.fn("ReaderService.makeJobs")(function* (
     if (current?.sequence !== snapshot.sequence)
       return yield* new ReaderJobError({ code: "unavailable" });
     const mode = input.mode === "from-failed" && recoverable ? "recover" : input.mode;
+    if (revision)
+      jobs.store.cacheStage(input.jobId, "data:resume-revision", {
+        round: Number(revision[1]) - 1,
+        done: Number(revision[2]),
+        total: Number(revision[3]),
+      });
     const restarted =
       mode === "resume"
         ? jobs.resumeJob(input.jobId, executors)

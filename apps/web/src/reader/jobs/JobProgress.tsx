@@ -5,7 +5,7 @@ import type { ReaderJobSnapshot, ReaderRetryJobInput } from "@t3tools/contracts"
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { msg, useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, BookOpenIcon, CheckIcon, RefreshCwIcon, BotIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
   DialogPopup,
@@ -43,7 +43,7 @@ const statuses = {
   skipped: msg("Skipped"),
   done: msg("Done"),
   failed: msg("Failed"),
-  partial: msg("Failed"),
+  partial: msg("Manual review needed"),
   cancelled: msg("Cancelled"),
   interrupted: msg("Interrupted"),
   queued: msg("Queued"),
@@ -64,20 +64,74 @@ function active(job: ReaderJobSnapshot) {
   return job.phase === "queued" || job.phase === "running";
 }
 
-function Step({ stage }: { stage: Stage }) {
+const renderIssues: Record<string, string> = {
+  table: msg("Table columns do not match."),
+  source: msg("A source number is invalid or missing."),
+  diagram: msg("Check diagram nodes and edges."),
+  text: msg("A text field contains invalid formatting."),
+  code: msg("The code block failed validation."),
+  related: msg("A related page is missing."),
+  body: msg("The article lacks usable prose."),
+};
+function Step({ stage, ai }: { stage: Stage; ai?: boolean | undefined }) {
   const gt = useGT();
   const m = useMessages();
-  if (stage.error) return m(failures[stage.error] ?? failures.analysis!);
+  const progress = /^(writing|book-audit|group-audit|revising|anchors):(?:(\d+):)?(\d+\/\d+)$/.exec(
+    stage.detail ?? "",
+  );
+  const [, phase, round, ratio] = progress ?? [];
+  const label =
+    phase === "writing"
+      ? gt`Writing pages · ${{ ratio }}`
+      : phase === "book-audit"
+        ? gt`Book review · Round ${{ ratio }}`
+        : phase === "group-audit"
+          ? gt`Group review, round ${{ round }} · ${{ ratio }}`
+          : phase === "revising"
+            ? gt`Revision round ${{ round }} · ${{ ratio }}`
+            : phase === "anchors"
+              ? gt`References checked · ${{ count: ratio }}`
+              : null;
+  const error = stage.error;
+  if (error) {
+    const match = /^validation:([a-z][a-z0-9._-]{0,79})(?::([\w-]+)(?::([\w-]+))?)?$/.exec(error);
+    if (match) {
+      const [, page, reason, issue] = match;
+      const message =
+        reason === "render"
+          ? gt`Page ${{ page }} could not render.`
+          : page === "audit" && !reason
+            ? gt`The review result failed validation.`
+            : page === "plan" && !reason
+              ? gt`The Wiki outline failed validation.`
+              : gt`Page ${{ page }} failed content validation.`;
+      return (
+        <>
+          {label} {message} {issue && Object.hasOwn(renderIssues, issue) && m(renderIssues[issue]!)}{" "}
+          {gt`Review existing drafts. Retrying with Codex uses quota.`}
+        </>
+      );
+    }
+    if (/^(checkpoint|checkpoint-input|checkpoint-content|review-budget)(:|$)/.test(error))
+      return gt`Saved work is incomplete, incompatible or over budget. Review existing drafts before starting a new Wiki.`;
+    return m(Object.hasOwn(failures, error) ? failures[error]! : failures.analysis!);
+  }
+  if (label) return label;
   if (stage.status === "skipped" && stage.detail === "model")
     return gt`Requires a model. This run uses static analysis only.`;
   if (stage.status === "skipped" && stage.id === "hotspots" && stage.detail)
     return gt`Not enough Git history`;
   const count = stage.detail;
   if (!count || stage.status === "skipped") return null;
-  if (stage.status === "running") return count;
+  if (!/^\d+(\/\d+)?$/.test(count)) return null;
+  if (stage.status === "running") return gt`Files · ${{ count }}`;
   switch (stage.id) {
     case "changes":
       return gt`Changed files · ${{ count }}`;
+    case "intent":
+      return ai ? gt`Files · ${{ count }}` : gt`Drafts · ${{ count }}`;
+    case "structure":
+      return gt`Pages · ${{ count }}`;
     case "scan":
       return gt`Files · ${{ count }}`;
     case "dependencies": {
@@ -88,6 +142,7 @@ function Step({ stage }: { stage: Stage }) {
       return gt`Hotspots · ${{ count }}`;
     case "behavior":
     case "redraft": {
+      if (!count.includes("/")) return gt`Pages · ${{ count }}`;
       const [ai, total] = count.split("/");
       return total ? gt`Drafts · ${{ total }} · AI-assisted · ${{ ai }}` : null;
     }
@@ -153,7 +208,7 @@ function Summary({ job, compact = false }: { job: ReaderJobSnapshot; compact?: b
               gt`Generating Wiki`
             )
           ) : (
-            <Step stage={current} />
+            <Step ai={job.ai} stage={current} />
           )}
         </span>
       )}
@@ -174,7 +229,7 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
   const gt = useGT();
   const { environmentId, input, job, error, ready } = useJob(workspace);
   const { refresh } = useModel(workspace);
-  const doneId = job?.phase === "done" ? job.jobId : null;
+  const doneId = job?.phase === "done" || job?.phase === "partial" ? job.jobId : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Completed background jobs replace the server's cached Wiki drafts.
   useEffect(() => {
     if (doneId) refresh();
@@ -406,7 +461,7 @@ export function JobProgressPreview({ workspace, jobId }: CardProps) {
       <span className="sr-only">
         <Summary job={job} />
       </span>
-      <Step stage={stage} />
+      <Step ai={job.ai} stage={stage} />
     </>
   );
 }
@@ -430,16 +485,38 @@ export function JobProgressView({
   const permitted = useAtomValue(retryJob.permissionAtom(environmentId));
   const [background, setBackground] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const [rejected, setRejected] = useState(false);
   if (!job) return <Unavailable error={error} />;
   const control = async (mode: ReaderRetryJobInput["mode"] | "cancel") => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setPending(true);
-    const target = { ...input, jobId };
-    if (mode === "cancel") await cancel({ environmentId, input: target });
-    else await retry({ environmentId, input: { ...target, mode } });
-    setPending(false);
+    setRejected(false);
+    try {
+      const target = { ...input, jobId };
+      const result =
+        mode === "cancel"
+          ? await cancel({ environmentId, input: target })
+          : await retry({ environmentId, input: { ...target, mode } });
+      setRejected(result._tag !== "Success");
+    } finally {
+      inFlight.current = false;
+      setPending(false);
+    }
   };
   const running = active(job);
   const collapsed = running && jobId === background;
+  const canRestart =
+    !job.cacheOnly &&
+    !job.recheck &&
+    !job.recovery &&
+    !job.stages.some(
+      (s) =>
+        s.detail?.startsWith("revising:") ||
+        (s.detail?.startsWith("group-audit:3:") && s.error?.startsWith("validation:")) ||
+        s.error?.startsWith("checkpoint"),
+    );
   const recent = job.stages.filter((s) => s.detail || s.error).slice(-3);
   return (
     <section className="mx-auto w-full max-w-3xl space-y-5 p-4 text-sm">
@@ -493,12 +570,12 @@ export function JobProgressView({
                           : m(stageLabels[stage.id] ?? statuses.pending)}
                         {stage.status !== "running" && (
                           <span className="block text-xs font-normal text-muted-foreground empty:hidden">
-                            <Step stage={stage} />
+                            <Step ai={job.ai} stage={stage} />
                           </span>
                         )}
                       </span>
                     </span>
-                    <span className="flex items-baseline gap-3 text-xs tabular-nums">
+                    <span className="flex shrink-0 items-baseline gap-3 text-xs tabular-nums">
                       {stage.startedAt &&
                         (stage.endedAt ? (
                           formatDuration(Date.parse(stage.endedAt) - Date.parse(stage.startedAt), m)
@@ -517,7 +594,7 @@ export function JobProgressView({
               <h3 className="mb-2 font-medium text-foreground">{gt`Recent activity`}</h3>
               {recent.map((s) => (
                 <p key={s.id}>
-                  <Step stage={s} />
+                  <Step ai={job.ai} stage={s} />
                 </p>
               ))}
             </div>
@@ -542,25 +619,48 @@ export function JobProgressView({
             onClick={() => void control("cancel")}
           >{gt`Cancel`}</Button>
         )}
-        {permitted && !historical && !running && job.phase !== "done" && (
+        {rejected && (
+          <span role="alert">{gt`Action declined. Check job status and model availability.`}</span>
+        )}
+        {job.phase === "partial" && (
           <>
             <Button
               size="sm"
-              disabled={pending}
-              onClick={() => void control(job.phase === "interrupted" ? "resume" : "from-failed")}
-            >
-              {job.phase === "failed" ? gt`Retry this stage` : gt`Resume`}
-            </Button>
-            {job.phase !== "interrupted" && (
+              variant="outline"
+              onClick={() => open({ kind: "review" })}
+            >{gt`Review Wiki drafts`}</Button>
+            {permitted && !historical && job.ai && !job.recheck && !!job.review?.keys.length && (
               <Button
                 size="sm"
-                variant="outline"
                 disabled={pending}
-                onClick={() => void control("from-start")}
-              >{gt`Restart from beginning`}</Button>
+                onClick={() => void control("recheck")}
+              >{gt`Recheck with Codex (uses quota)`}</Button>
             )}
           </>
         )}
+        {permitted &&
+          !historical &&
+          !running &&
+          job.phase !== "done" &&
+          job.phase !== "partial" && (
+            <>
+              <Button
+                size="sm"
+                disabled={pending}
+                onClick={() => void control(job.phase === "interrupted" ? "resume" : "from-failed")}
+              >
+                {job.phase === "failed" ? gt`Retry this stage` : gt`Resume`}
+              </Button>
+              {job.phase !== "interrupted" && canRestart && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => void control("from-start")}
+                >{gt`Restart from beginning`}</Button>
+              )}
+            </>
+          )}
         {job.phase === "done" && historical && (
           <Button
             size="sm"

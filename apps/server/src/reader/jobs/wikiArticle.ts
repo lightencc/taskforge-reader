@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import type { AnchorRevision, CodeAnchor, WikiPageDraft } from "@taskforge-reader/core";
 import { safeWikiText } from "./wikiEvidence.ts";
 import type { Article, Topic, WikiPlan } from "./wikiWriting.ts";
@@ -8,6 +9,18 @@ const loopbackInlineUrl =
 function hasForbiddenInlineUrl(part: string) {
   if (!/https?:\/\//i.test(part)) return false;
   return !loopbackInlineUrl.test(part);
+}
+
+export class ArticleRenderError extends Schema.TaggedError<ArticleRenderError>()(
+  "ArticleRenderError",
+  {
+    issue: Schema.Literals(["table", "source", "text", "diagram", "code", "body", "related"]),
+    message: Schema.String,
+  },
+) {}
+
+function renderError(issue: ArticleRenderError["issue"], message: string) {
+  return new ArticleRenderError({ issue, message });
 }
 
 function plain(value: string) {
@@ -24,7 +37,7 @@ function plain(value: string) {
         : hasForbiddenInlineUrl(part),
     )
   )
-    throw new Error("使用非空纯文本，避免链接或控制字符");
+    throw renderError("text", "使用非空纯文本，避免链接或控制字符");
   return s;
 }
 
@@ -127,11 +140,11 @@ export function renderArticle(
 ) {
   const anchors: CodeAnchor[] = [];
   function cite(ids: readonly number[]) {
-    if (!ids.length) throw new Error("每条事实需要证据");
+    if (!ids.length) throw renderError("source", "每条事实需要证据");
     return [...new Set(ids)]
       .map((id) => {
         const anchor = evidence[id - 1];
-        if (!anchor) throw new Error("无效的来源编号 " + id);
+        if (!anchor) throw renderError("source", "无效的来源编号 " + id);
         const i = anchors.indexOf(anchor);
         return "[^" + (i < 0 ? anchors.push(anchor) : i + 1) + "]";
       })
@@ -140,7 +153,8 @@ export function renderArticle(
   const blocks: string[] = [];
   const claim = (fact: { text: string; sources: readonly number[] }) => {
     const text = plain(fact.text);
-    if (/可从.{1,100}核对|^.{1,90}文件定义了/.test(text)) throw new Error("请直接解释机制与结果");
+    if (/可从.{1,100}核对|^.{1,90}文件定义了/.test(text))
+      throw renderError("body", "请直接解释机制与结果");
     const refs = cite(fact.sources);
     const parts = text.split(/(`[^`]*`)/);
     let hasTrailing = false;
@@ -155,9 +169,9 @@ export function renderArticle(
   };
   const cell = (s: string) => plain(s).replaceAll("|", "\\|");
   if (!article.sections.length || !article.sections.some((s) => s.paragraphs.some((p) => p.length)))
-    throw new Error("缺少正文");
+    throw renderError("body", "缺少正文");
   if (topic.kind === "overview" && !article.sections.some((s) => s.diagram))
-    throw new Error("总览需要系统架构图");
+    throw renderError("diagram", "总览需要系统架构图");
   for (const section of article.sections) {
     blocks.push("## " + plain(section.heading));
     for (const paragraph of section.paragraphs)
@@ -171,7 +185,7 @@ export function renderArticle(
         !t.rows.length ||
         t.rows.some((r) => r.cells.length !== t.headers.length)
       )
-        throw new Error("表格的列数应一致");
+        throw renderError("table", "表格的列数应一致");
       const row = (cells: readonly string[], refs = "") =>
         "| " + cells.map(cell).join(" | ") + refs + " |";
       blocks.push(
@@ -194,7 +208,7 @@ export function renderArticle(
           codeText,
         )
       )
-        throw new Error("代码片段需简短（不超过 28 行）、不含围栏或敏感凭据");
+        throw renderError("code", "代码片段需简短（不超过 28 行）、不含围栏或敏感凭据");
       const lang = c.lang
         .trim()
         .replace(/[^a-z0-9_+-]/gi, "")
@@ -208,7 +222,8 @@ export function renderArticle(
     }
     const d = section.diagram;
     if (!d) continue;
-    if (d.nodes.length > 30 || !d.edges.length) throw new Error("图需要连线，节点不超过 30 个");
+    if (d.nodes.length > 30 || !d.edges.length)
+      throw renderError("diagram", "图需要连线，节点不超过 30 个");
     const label = (s: string) =>
       plain(s)
         .replace(/[^\p{L}\p{N} ._()，、／/:=-]/gu, " ")
@@ -237,7 +252,7 @@ export function renderArticle(
     ];
     const nodeNames = d.nodes.map((n) => {
       const name = label(n);
-      if (!name) throw new Error("图中节点缺少名称");
+      if (!name) throw renderError("diagram", "图中节点缺少名称");
       return name;
     });
     const nodes = nodeNames.map((_, i) => "n" + (i + 1));
@@ -255,10 +270,10 @@ export function renderArticle(
     if ((d.type === "flowchart" || d.type === "er") && d.groups.length) {
       d.groups.forEach((group, gi) => {
         const gTitle = label(group.title);
-        if (!gTitle) throw new Error("图分组缺少标题");
+        if (!gTitle) throw renderError("diagram", "图分组缺少标题");
         const members = [...new Set(group.nodes)].filter((idx) => {
           if (idx < 1 || idx > d.nodes.length || grouped.has(idx))
-            throw new Error("图分组节点序号无效或重复");
+            throw renderError("diagram", "图分组节点序号无效或重复");
           grouped.add(idx);
           return true;
         });
@@ -274,7 +289,8 @@ export function renderArticle(
     for (const e of d.edges) {
       const a = nodes[e.from - 1],
         b = nodes[e.to - 1];
-      if (!a || !b || !e.sources.length) throw new Error("连线必须有依据且使用 1 开始的节点序号");
+      if (!a || !b || !e.sources.length)
+        throw renderError("diagram", "连线必须有依据且使用 1 开始的节点序号");
       const action = label(e.label);
       const dashed = e.style === "dashed";
       // Entity references do not imply a particular cardinality.
@@ -296,7 +312,8 @@ export function renderArticle(
   }
   const related = new Map<string, string>();
   for (const r of article.related) {
-    if (!plan.pages.some((p) => p.key === r.key)) throw new Error("无效的关联页面 " + r.key);
+    if (!plan.pages.some((p) => p.key === r.key))
+      throw renderError("related", "无效的关联页面 " + r.key);
     if (r.key !== topic.key) related.set(r.key, plain(r.reason));
   }
   for (const p of plan.pages) {

@@ -2510,6 +2510,82 @@ describe("Reader Wiki jobs", () => {
     }),
   );
 
+  it.live.each(["valid", "missing", "incompatible"] as const)(
+    "resumes a rejected revision with %s prerequisites",
+    (variant) =>
+      Effect.gen(function* () {
+        using f = fixture();
+        yield* Effect.gen(function* () {
+          const jobs = yield* ReaderService.ReaderService;
+          const watch = jobs[READER_WS_METHODS.subscribeJobs](f.input);
+          yield* jobs[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full", ai: false });
+          assert.strictEqual((yield* waitFor(watch, "done")).phase, "done");
+          const prior = f.db.listDrafts(f.root);
+          assert.isNotEmpty(prior);
+          const respond = f.wiki.write;
+          let invalid = true,
+            books = 0,
+            revisionCalls = 0;
+          f.wiki.write = async (model, request, signal) => {
+            const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
+            const answer = await respond(model, request, signal);
+            if (data.book && ++books === 1) return { issues: [{ key: "api", reason: "补充边界" }] };
+            if (data.current?.key === "api" && data.previous) {
+              revisionCalls++;
+              if (invalid) return { ...(answer as object), summary: "禁止换行\nPRIVATE_FIXTURE" };
+            }
+            return answer;
+          };
+          const job = yield* jobs[READER_WS_METHODS.startJob]({
+            ...f.input,
+            kind: "wiki-full",
+            ai: true,
+          });
+          const failure = yield* waitFor(watch, "failed");
+          assert.strictEqual(failure.phase, "failed");
+          assert.match(failure.currentStep, /^validation:api:render/);
+          assert.strictEqual(revisionCalls, 2);
+          assert.deepStrictEqual(f.db.listDrafts(f.root), prior);
+          const cached = (k: string) => f.db.getStage(job.jobId, "data:" + k)?.result_json;
+          const cost = Number(cached("cost"));
+          const diagnostic = cached("wiki-diagnostic:revision:0:api");
+          assert.strictEqual(JSON.parse(String(diagnostic)).attempt, 3);
+          assert.notInclude(String(diagnostic), "PRIVATE_FIXTURE");
+          const page = cached("page:api"),
+            book = cached("audit:book:0");
+          if (variant === "missing") f.db.cacheStage(job.jobId, "data:audit:book:0", null);
+          if (variant === "incompatible")
+            f.db.cacheStage(job.jobId, "data:page:api", {
+              ...JSON.parse(String(page)),
+              version: 99,
+            });
+          const before = f.calls.length;
+          invalid = false;
+          const target = { ...f.input, jobId: job.jobId, mode: "from-failed" as const };
+          yield* jobs[READER_WS_METHODS.retryJob](target);
+          yield* jobs[READER_WS_METHODS.retryJob](target).pipe(Effect.flip);
+          const result = yield* waitFor(watch, "done");
+          if (variant === "valid") {
+            assert.strictEqual(result.phase, "done", JSON.stringify(result));
+            assert.strictEqual(revisionCalls, 3);
+            assert.strictEqual(cached("page:api"), page);
+            assert.strictEqual(cached("audit:book:0"), book);
+            assert.strictEqual(cached("wiki-diagnostic:revision:0:api"), diagnostic);
+            assert.deepStrictEqual(
+              f.calls.slice(before).filter((c) => c !== "audit"),
+              ["api"],
+            );
+            assert.strictEqual(Number(cached("cost")) - cost, f.calls.length - before);
+          } else {
+            assert.match(result.currentStep, /^checkpoint/);
+            assert.strictEqual(f.calls.length, before);
+            assert.strictEqual(Number(cached("cost")), cost);
+            assert.deepStrictEqual(f.db.listDrafts(f.root), prior);
+          }
+        }).pipe(Effect.scoped, Effect.provide(f.deps));
+      }),
+  );
+
   it.live("keeps the last book when a page fails its initial draft and two repairs", () =>
     Effect.gen(function* () {
       using f = fixture();
@@ -2533,7 +2609,7 @@ describe("Reader Wiki jobs", () => {
         const failure = yield* waitFor(watch, "failed");
         assert.strictEqual(
           failure.stages.find((s) => s.id === "behavior")?.error,
-          "validation:start:render",
+          "validation:start:render:body",
         );
         assert.strictEqual(attempts, 3);
         assert.deepStrictEqual(f.db.listDrafts(f.root), prior);
