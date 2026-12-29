@@ -1,8 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The LSP adapter owns a native stdio process and a private source staging directory.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeURL from "node:url";
 import ts from "typescript";
 import { familyOf, isolationTool, type Family } from "./languages.ts";
@@ -40,13 +42,80 @@ interface Message {
     diagnostics?: { severity?: number }[];
   };
   result?: unknown;
-  error?: unknown;
+  error?: { code?: number; message?: string } | unknown;
 }
 
 const maxFrameBytes = 16 * 1024 * 1024;
 const requestTimeoutMs = 12_000;
+const initializeTimeoutMs = 20_000;
+const warmupRetryDelayMs = 300;
+const maxWarmupRetries = 25;
 // Keep headroom for the TypeScript graph inside the existing 512 MiB heap.
 const maxTsRootBytes = 16 * 1024 * 1024;
+
+export interface StageManifest {
+  path: string;
+  text: string;
+}
+
+export function isFamilyManifest(file: string, family: Family): boolean {
+  const base = NodePath.posix.basename(file);
+  switch (family) {
+    case "rust":
+      return base === "Cargo.toml";
+    case "go":
+      return base === "go.mod" || base === "go.sum";
+    case "python":
+      return base === "pyrightconfig.json" || base === "pyproject.toml";
+    case "java":
+      return base === "pom.xml" || base === "build.gradle" || base === "build.gradle.kts";
+    case "csharp":
+      return base.endsWith(".csproj") || base.endsWith(".sln") || base === "Directory.Build.props";
+    case "cpp":
+      return base === "compile_commands.json" || base === "compile_flags.txt";
+    case "typescript":
+      // TypeScript uses a synthetic tsconfig.json and must never stage package.json.
+      return false;
+  }
+}
+
+function safeStagePath(file: string): boolean {
+  return (
+    file.length > 0 &&
+    file.length <= 1024 &&
+    !NodePath.posix.isAbsolute(file) &&
+    !/[\\:\u0000-\u001f\ufffd]/.test(file) &&
+    file.split("/").every((part) => part !== "" && part !== "." && part !== "..")
+  );
+}
+
+function inferJavaSourceRoot(file: string, text: string): string {
+  const dir = NodePath.posix.dirname(file);
+  const pkgMatch = /^\s*package\s+([A-Za-z_][\w.]*)\s*;/m.exec(text);
+  if (!pkgMatch) return dir === "." ? "" : dir;
+  const pkgSuffix = pkgMatch[1]!.replaceAll(".", "/");
+  if (dir === pkgSuffix) return "";
+  if (dir.endsWith("/" + pkgSuffix)) return dir.slice(0, -(pkgSuffix.length + 1));
+  return dir === "." ? "" : dir;
+}
+
+function minimalJavaSourceRoots(roots: Iterable<string>): string[] {
+  const unique = [...new Set(roots)].sort((a, b) => a.length - b.length || a.localeCompare(b));
+  const kept: string[] = [];
+  for (const candidate of unique) {
+    if (kept.some((existing) => existing === "" || candidate.startsWith(existing + "/"))) continue;
+    kept.push(candidate);
+  }
+  return kept.length ? kept : [""];
+}
+
+function escapeXmlAttr(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
 
 function lspText(source: Source & { text: string }) {
   // Keep UTF-16 positions while excluding type directives and host/dependency paths.
@@ -99,20 +168,31 @@ export async function stageSources(
   signal: AbortSignal,
   family?: Family,
   entry?: string,
+  manifests?: Iterable<StageManifest>,
 ) {
-  const root = await NodeFSP.mkdtemp(
+  const base = await NodeFSP.mkdtemp(
     NodePath.join(await NodeFSP.realpath(NodeOS.tmpdir()), "reader-code-"),
   );
-  const close = () => NodeFSP.rm(root, { recursive: true, force: true });
+  const root = NodePath.join(base, "workspace");
+  const scratch = NodePath.join(base, "runtime");
+  const close = () => NodeFSP.rm(base, { recursive: true, force: true });
   try {
+    await Promise.all([
+      NodeFSP.mkdir(root, { mode: 0o700 }),
+      NodeFSP.mkdir(scratch, { mode: 0o700 }),
+    ]);
     const folder = family === "typescript" && entry ? NodePath.posix.dirname(entry) : undefined;
     const siblings: string[] = [];
+    const stagedManifests = new Set<string>();
+    const javaSourceRoots = new Set<string>();
     let total = 0;
     let local = 0;
     for (const source of sources) {
       signal.throwIfAborted();
-      if (family && familyOf(source.language) !== family) continue;
-      if (folder) {
+      const manifestMatch = Boolean(family && isFamilyManifest(source.path, family));
+      if (family && familyOf(source.language) !== family && !manifestMatch) continue;
+      if (!safeStagePath(source.path)) continue;
+      if (folder && !manifestMatch) {
         total += source.bytes;
         if (NodePath.posix.dirname(source.path) === folder) {
           local += source.bytes;
@@ -121,9 +201,24 @@ export async function stageSources(
       }
       const file = NodePath.join(root, source.path);
       await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
-      await NodeFSP.writeFile(file, family === "typescript" ? lspText(source) : source.text, {
-        mode: 0o600,
-      });
+      await NodeFSP.writeFile(
+        file,
+        family === "typescript" && !manifestMatch ? lspText(source) : source.text,
+        { mode: 0o600 },
+      );
+      if (manifestMatch) stagedManifests.add(source.path);
+      else if (family === "java" && source.path.endsWith(".java"))
+        javaSourceRoots.add(inferJavaSourceRoot(source.path, source.text));
+    }
+    if (family && manifests) {
+      for (const manifest of manifests) {
+        signal.throwIfAborted();
+        if (!safeStagePath(manifest.path) || !isFamilyManifest(manifest.path, family)) continue;
+        const file = NodePath.join(root, manifest.path);
+        await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
+        await NodeFSP.writeFile(file, manifest.text, { mode: 0o600 });
+        stagedManifests.add(manifest.path);
+      }
     }
     // All indexed sources remain available for imports. Limit only the initial
     // program roots, and expose that boundary on every affected result.
@@ -133,37 +228,313 @@ export async function stageSources(
           ? { scope: entry, files: [entry] }
           : { scope: folder + "/*", files: siblings }
         : undefined;
-    return { root, close, project };
+    return {
+      root,
+      scratch,
+      close,
+      project,
+      manifests: [...stagedManifests],
+      ...(family === "java" ? { javaSourceRoots: minimalJavaSourceRoots(javaSourceRoots) } : {}),
+    };
   } catch (error) {
     await close();
     throw error;
   }
 }
 
-// Never expose the real project, host home, network, plugins or build manifests to native servers.
-function isolatedLaunch(command: string, args: string[], root: string) {
+function isSafeReadRoot(dir: string): boolean {
+  const normalized = NodePath.resolve(dir);
+  const home = NodePath.resolve(NodeOS.homedir());
+  const forbidden = new Set([
+    "/",
+    "/Users",
+    "/home",
+    "/tmp",
+    "/private/tmp",
+    "/var",
+    "/private/var",
+    "/opt",
+    "/Library",
+    "/etc",
+    "/private/etc",
+    home,
+    NodePath.join(home, ".local"),
+    NodePath.join(home, ".homebrew"),
+    NodePath.join(home, ".cargo"),
+    NodePath.join(home, ".rustup"),
+    "/opt/homebrew",
+    "/usr/local",
+  ]);
+  if (forbidden.has(normalized)) return false;
+  const relToHome = NodePath.relative(normalized, home);
+  if (!relToHome || (!relToHome.startsWith("..") && !NodePath.isAbsolute(relToHome))) return false;
+  return true;
+}
+
+function realpathIfExists(target: string): string | undefined {
+  if (!NodePath.isAbsolute(target)) return undefined;
+  try {
+    return NodeFS.realpathSync(target);
+  } catch {
+    return undefined;
+  }
+}
+
+function isExecutableFile(target: string): boolean {
+  try {
+    if (!NodeFS.statSync(target).isFile()) return false;
+    NodeFS.accessSync(target, NodeFS.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findExecutableEntryInHostPath(
+  name: string,
+  hostEnv: NodeJS.ProcessEnv,
+  extraDirs: readonly string[] = [],
+): { path: string; real: string } | undefined {
+  const dirs = [
+    ...extraDirs,
+    ...(hostEnv.PATH?.split(NodePath.delimiter).filter(
+      (dir) => NodePath.isAbsolute(dir) && !dir.includes("node_modules"),
+    ) ?? []),
+  ];
+  for (const dir of dirs) {
+    const candidate = NodePath.join(dir, name);
+    if (isExecutableFile(candidate)) {
+      const real = realpathIfExists(candidate);
+      if (real) return { path: candidate, real };
+    }
+  }
+  return undefined;
+}
+
+function findExecutableInHostPath(
+  name: string,
+  hostEnv: NodeJS.ProcessEnv,
+  extraDirs: readonly string[] = [],
+): string | undefined {
+  return findExecutableEntryInHostPath(name, hostEnv, extraDirs)?.real;
+}
+
+function toolchainRootForExecutable(realExe: string): string | undefined {
+  const binDir = NodePath.dirname(realExe);
+  if (NodePath.basename(binDir) === "bin") {
+    const parent = NodePath.dirname(binDir);
+    if (isSafeReadRoot(parent)) return parent;
+  }
+  return isSafeReadRoot(binDir) ? binDir : undefined;
+}
+
+function resolveRustSysroot(hostEnv: NodeJS.ProcessEnv): string | undefined {
+  const rustc = findExecutableEntryInHostPath("rustc", hostEnv);
+  if (!rustc) return undefined;
+  if (NodePath.basename(rustc.real) !== "rustup") return toolchainRootForExecutable(rustc.real);
+  try {
+    // Invoke the `rustc` shim path (not its `rustup` realpath) so rustup dispatches to rustc.
+    const sysroot = NodeChildProcess.execFileSync(rustc.path, ["--print", "sysroot"], {
+      encoding: "utf8",
+      timeout: 3_000,
+      stdio: ["ignore", "pipe", "ignore"],
+      env: hostEnv,
+    }).trim();
+    const real = realpathIfExists(sysroot);
+    return real && isSafeReadRoot(real) ? real : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export interface LspLaunchSpec {
+  flags: string[];
+  readDirs: string[];
+  env: NodeJS.ProcessEnv;
+}
+
+export function resolveLspLaunchSpec(
+  command: string,
+  root: string,
+  scratch: string,
+  family: Family,
+  hostEnv: NodeJS.ProcessEnv = process.env,
+): LspLaunchSpec {
+  const flags =
+    family === "python"
+      ? ["--stdio"]
+      : family === "cpp"
+        ? ["--enable-config=0", "--background-index=0", "--clang-tidy=0", "--fallback-style=none"]
+        : family === "java"
+          ? ["-data", NodePath.join(scratch, "jdt")]
+          : [];
+
+  const readDirSet = new Set<string>();
+  const pathDirs: string[] = [];
+  const addReadDir = (dir: string | undefined) => {
+    if (!dir) return;
+    const real = realpathIfExists(dir);
+    if (real && isSafeReadRoot(real)) readDirSet.add(real);
+  };
+  const addPathDir = (dir: string | undefined) => {
+    if (!dir || pathDirs.includes(dir)) return;
+    pathDirs.push(dir);
+  };
+
+  // Allow the server's own installation directory (e.g. pyright dist/, csharp-ls .store/, jdtls bin/ + parent).
+  const cmdDir = NodePath.dirname(command);
+  addReadDir(cmdDir);
+  if (family === "java" && NodePath.basename(cmdDir) === "bin") {
+    addReadDir(NodePath.dirname(cmdDir));
+  }
+
+  const extraEnv: NodeJS.ProcessEnv = {};
+
+  if (family === "python") {
+    const configuredNode = hostEnv.T3_READER_NODE;
+    const rawNode =
+      configuredNode && NodePath.isAbsolute(configuredNode)
+        ? realpathIfExists(configuredNode)
+        : /^node(?:\.exe)?$/i.test(NodePath.basename(process.execPath))
+          ? realpathIfExists(process.execPath)
+          : findExecutableInHostPath("node", hostEnv);
+    if (rawNode) {
+      addReadDir(toolchainRootForExecutable(rawNode));
+      addPathDir(NodePath.dirname(rawNode));
+    }
+  } else if (family === "go") {
+    const goRootCandidate = hostEnv.GOROOT ? NodePath.join(hostEnv.GOROOT, "bin") : undefined;
+    const realGo = findExecutableInHostPath(
+      "go",
+      hostEnv,
+      goRootCandidate ? [goRootCandidate] : [],
+    );
+    if (realGo) {
+      const goRoot = toolchainRootForExecutable(realGo);
+      addReadDir(goRoot);
+      addPathDir(NodePath.dirname(realGo));
+      if (goRoot) extraEnv.GOROOT = goRoot;
+    }
+    extraEnv.GOCACHE = NodePath.join(scratch, "gocache");
+    extraEnv.GOPATH = NodePath.join(scratch, "gopath");
+    extraEnv.GOMODCACHE = NodePath.join(scratch, "gomodcache");
+  } else if (family === "java") {
+    const javaHomeFromEnv = hostEnv.JAVA_HOME ? realpathIfExists(hostEnv.JAVA_HOME) : undefined;
+    const javaFromEnv =
+      javaHomeFromEnv && isExecutableFile(NodePath.join(javaHomeFromEnv, "bin", "java"))
+        ? javaHomeFromEnv
+        : undefined;
+    const realJava = javaFromEnv
+      ? NodePath.join(javaFromEnv, "bin", "java")
+      : findExecutableInHostPath("java", hostEnv);
+    const javaHome = javaFromEnv ?? (realJava ? toolchainRootForExecutable(realJava) : undefined);
+    if (javaHome) {
+      addReadDir(javaHome);
+      extraEnv.JAVA_HOME = javaHome;
+      addPathDir(NodePath.join(javaHome, "bin"));
+    }
+    // Prefer system /usr/bin/python3 on macOS for jdtls launcher so it does not pull non-system dylibs.
+    if (isExecutableFile("/usr/bin/python3")) {
+      addPathDir("/usr/bin");
+      addPathDir("/bin");
+    } else {
+      const realPython = findExecutableInHostPath("python3", hostEnv);
+      if (realPython) {
+        addReadDir(toolchainRootForExecutable(realPython));
+        addPathDir(NodePath.dirname(realPython));
+      }
+    }
+  } else if (family === "csharp") {
+    const dotnetFromEnv = hostEnv.DOTNET_ROOT ? realpathIfExists(hostEnv.DOTNET_ROOT) : undefined;
+    let dotnetRoot =
+      dotnetFromEnv &&
+      (isExecutableFile(NodePath.join(dotnetFromEnv, "dotnet")) ||
+        NodeFS.existsSync(NodePath.join(dotnetFromEnv, "host", "fxr")))
+        ? dotnetFromEnv
+        : undefined;
+    if (!dotnetRoot) {
+      const realDotnet = findExecutableInHostPath("dotnet", hostEnv);
+      if (realDotnet) {
+        const dir = NodePath.dirname(realDotnet);
+        dotnetRoot =
+          NodePath.basename(dir) === "bin" &&
+          NodeFS.existsSync(NodePath.join(NodePath.dirname(dir), "host", "fxr"))
+            ? NodePath.dirname(dir)
+            : dir;
+      }
+    }
+    if (dotnetRoot && isSafeReadRoot(dotnetRoot)) {
+      addReadDir(dotnetRoot);
+      extraEnv.DOTNET_ROOT = dotnetRoot;
+      addPathDir(dotnetRoot);
+    }
+    extraEnv.DOTNET_CLI_HOME = scratch;
+    extraEnv.DOTNET_EnableDiagnostics = "0";
+    extraEnv.NUGET_PACKAGES = NodePath.join(scratch, "nuget");
+  } else if (family === "rust") {
+    const sysroot = resolveRustSysroot(hostEnv);
+    if (sysroot) {
+      addReadDir(sysroot);
+      const binDir = NodePath.join(sysroot, "bin");
+      addPathDir(binDir);
+      const rustcBin = NodePath.join(binDir, "rustc");
+      const cargoBin = NodePath.join(binDir, "cargo");
+      if (isExecutableFile(rustcBin)) extraEnv.RUSTC = rustcBin;
+      if (isExecutableFile(cargoBin)) extraEnv.CARGO = cargoBin;
+    }
+    extraEnv.CARGO_HOME = NodePath.join(scratch, "cargo");
+  }
+
+  addPathDir(cmdDir);
+  addPathDir("/usr/bin");
+  addPathDir("/bin");
+
+  const env: NodeJS.ProcessEnv = {
+    ...toolEnvironment(scratch),
+    ELECTRON_RUN_AS_NODE: "1",
+    PATH: pathDirs.join(NodePath.delimiter),
+    TMPDIR: scratch,
+    GOTOOLCHAIN: "local",
+    GOPROXY: "off",
+    GOSUMDB: "off",
+    CGO_ENABLED: "0",
+    GOENV: "off",
+    CARGO_NET_OFFLINE: "true",
+    DOTNET_CLI_TELEMETRY_OPTOUT: "1",
+    DOTNET_NOLOGO: "1",
+    ...extraEnv,
+  };
+
+  return { flags, readDirs: [...readDirSet], env };
+}
+
+// Never expose the real project, host home, network, or write access outside the private stage.
+export function isolatedLaunch(
+  command: string,
+  args: string[],
+  root: string,
+  scratch: string = root,
+  readDirs: readonly string[] = [],
+) {
   const tool = isolationTool();
   if (!tool) throw new Error("lsp-no-isolation");
 
   if (tool.endsWith("bwrap")) {
-    const mounts = ["/usr", "/bin", "/lib", "/lib64", command].flatMap((dir) => [
-      "--ro-bind-try",
-      dir,
-      dir,
-    ]);
+    const roMounts = [...new Set(["/usr", "/bin", "/lib", "/lib64", ...readDirs, command])].flatMap(
+      (dir) => ["--ro-bind-try", dir, dir],
+    );
+    const rwMounts = [...new Set([root, scratch])].flatMap((dir) => ["--bind", dir, dir]);
     return [
       tool,
       [
         "--unshare-all",
         "--die-with-parent",
-        ...mounts,
+        ...roMounts,
         "--proc",
         "/proc",
         "--dev",
         "/dev",
-        "--bind",
-        root,
-        root,
+        ...rwMounts,
         "--chdir",
         root,
         command,
@@ -171,12 +542,26 @@ function isolatedLaunch(command: string, args: string[], root: string) {
       ],
     ] as const;
   }
-  const paths = ["/System", "/usr", "/Library/Developer", "/dev", root]
+  const readable = [
+    ...new Set([
+      "/System",
+      "/usr",
+      "/Library/Developer",
+      "/dev",
+      "/private/etc/ssl",
+      root,
+      scratch,
+      ...readDirs,
+    ]),
+  ]
+    .map((dir) => "(subpath " + JSON.stringify(dir) + ")")
+    .join(" ");
+  const writable = [...new Set([root, scratch])]
     .map((dir) => "(subpath " + JSON.stringify(dir) + ")")
     .join(" ");
   const profile = `(version 1)(deny default)(import "dyld-support.sb")(allow process-exec process-fork sysctl-read)
-    (allow file-read-metadata)(allow file-read-data file-map-executable ${paths} (literal ${JSON.stringify(command)}))
-    (allow file-write* (subpath ${JSON.stringify(root)}) (literal "/dev/null"))`;
+    (allow file-read-metadata)(allow file-read-data file-map-executable ${readable} (literal ${JSON.stringify(command)}))
+    (allow file-write* ${writable} (literal "/dev/null"))`;
   return [tool, ["-p", profile, command, ...args]] as const;
 }
 
@@ -184,6 +569,8 @@ class Connection {
   private child: NodeChildProcess.ChildProcessWithoutNullStreams;
   private buffer: Buffer<ArrayBufferLike> = Buffer.alloc(0);
   private nextId = 0;
+  private readonly rootUri: string;
+  private readonly detachedGroup: boolean;
   document: { uri: string; version: number; incomplete: boolean } | undefined;
   readonly disconnected = new AbortController();
   private pending = new Map<
@@ -194,7 +581,8 @@ class Connection {
     }
   >();
 
-  constructor(command: string, root: string, family: Family) {
+  constructor(command: string, root: string, scratch: string, family: Family) {
+    this.rootUri = NodeURL.pathToFileURL(root).href;
     // Invoke a Node entry point so Windows does not need shell or .cmd execution.
     const configuredNode = process.env.T3_READER_NODE;
     const executable =
@@ -203,41 +591,28 @@ class Connection {
         : /^node(?:\.exe)?$/i.test(NodePath.basename(process.execPath))
           ? process.execPath
           : "node";
-    const flags =
-      family === "python"
-        ? ["--stdio"]
-        : family === "cpp"
-          ? ["--enable-config=0", "--background-index=0", "--clang-tidy=0", "--fallback-style=none"]
-          : family === "java"
-            ? ["-data", NodePath.join(root, ".jdt")]
-            : family === "csharp"
-              ? ["server", "--stdio"]
-              : [];
+    const launch =
+      family === "typescript"
+        ? undefined
+        : resolveLspLaunchSpec(command, root, scratch, family, process.env);
     const [program, args] =
       family === "typescript"
         ? ([executable, [command, "--stdio"]] as const)
-        : isolatedLaunch(command, flags, root);
+        : isolatedLaunch(command, launch!.flags, root, scratch, launch!.readDirs);
+    // Native servers only launch via POSIX isolation tools (sandbox-exec / bwrap).
+    this.detachedGroup = family !== "typescript";
     this.child = NodeChildProcess.spawn(program, args, {
       cwd: root,
-      env: {
-        ...toolEnvironment(root),
-        ELECTRON_RUN_AS_NODE: "1",
-        // A surviving tsserver can otherwise recreate the removed stage as it flushes its cache.
-        ...(family === "typescript"
-          ? { NODE_DISABLE_COMPILE_CACHE: "1" }
-          : {
-              PATH: [NodePath.dirname(command), "/usr/bin", "/bin"].join(NodePath.delimiter),
-              TMPDIR: root,
-              GOTOOLCHAIN: "local",
-              GOPROXY: "off",
-              GOSUMDB: "off",
-              CGO_ENABLED: "0",
-              GOENV: "off",
-              CARGO_NET_OFFLINE: "true",
-              DOTNET_CLI_TELEMETRY_OPTOUT: "1",
-              DOTNET_NOLOGO: "1",
-            }),
-      },
+      detached: this.detachedGroup,
+      env:
+        family === "typescript"
+          ? {
+              ...toolEnvironment(root),
+              ELECTRON_RUN_AS_NODE: "1",
+              // A surviving tsserver can otherwise recreate the removed stage as it flushes its cache.
+              NODE_DISABLE_COMPILE_CACHE: "1",
+            }
+          : launch!.env,
       windowsHide: true,
     });
     this.child.on("error", this.close);
@@ -308,6 +683,16 @@ class Connection {
               ? message.params.items.map(() => null)
               : [],
           });
+        } else if (message.method === "workspace/workspaceFolders") {
+          this.send({
+            id: message.id,
+            result: [{ uri: this.rootUri, name: "snapshot" }],
+          });
+        } else if (
+          message.method === "client/registerCapability" ||
+          message.method === "window/workDoneProgress/create"
+        ) {
+          this.send({ id: message.id, result: null });
         } else {
           this.send({
             id: message.id,
@@ -317,14 +702,25 @@ class Connection {
       } else if (typeof message.id === "number") {
         const request = this.pending.get(message.id);
         if (message.error === undefined) request?.resolve(message.result);
-        else request?.reject(new Error("lsp-request"));
+        else {
+          const code =
+            typeof message.error === "object" && message.error !== null && "code" in message.error
+              ? (message.error as { code?: unknown }).code
+              : undefined;
+          request?.reject(new Error(code === -32801 ? "lsp-content-modified" : "lsp-request"));
+        }
       }
     }
   }
 
-  async request(method: string, params: object | undefined, signal: AbortSignal) {
+  async request(
+    method: string,
+    params: object | undefined,
+    signal: AbortSignal,
+    timeoutMs = requestTimeoutMs,
+  ) {
     const id = ++this.nextId;
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]);
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
     const abort = () => {
       try {
         this.notify("$/cancelRequest", { id });
@@ -351,6 +747,13 @@ class Connection {
     this.disconnected.abort();
     for (const pending of this.pending.values()) pending.reject(new Error("lsp-unavailable"));
     this.pending.clear();
+    if (this.detachedGroup && this.child.pid) {
+      try {
+        process.kill(-this.child.pid, "SIGKILL");
+      } catch {
+        /* already exited */
+      }
+    }
     this.child.kill("SIGKILL");
   };
 }
@@ -362,13 +765,36 @@ export async function startLanguageServer(
   family: Family,
 ) {
   let connection: Connection;
+  const scratch = stage.scratch ?? stage.root;
   try {
-    if (family === "go")
+    if (family === "go") {
       await NodeFSP.writeFile(
         NodePath.join(stage.root, "go.mod"),
         "module reader.invalid/snapshot\n",
-        { mode: 0o600 },
-      );
+        { mode: 0o600, flag: "wx" },
+      ).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      });
+    }
+    if (family === "java") {
+      const sourceEntries = (stage.javaSourceRoots ?? [""])
+        .map((dir) => `  <classpathentry kind="src" path="${escapeXmlAttr(dir)}"/>`)
+        .join("\n");
+      await NodeFSP.writeFile(
+        NodePath.join(stage.root, ".project"),
+        `<?xml version="1.0" encoding="UTF-8"?>\n<projectDescription>\n  <name>snapshot</name>\n  <buildSpec>\n    <buildCommand><name>org.eclipse.jdt.core.javabuilder</name></buildCommand>\n  </buildSpec>\n  <natures>\n    <nature>org.eclipse.jdt.core.javanature</nature>\n  </natures>\n</projectDescription>\n`,
+        { mode: 0o600, flag: "wx" },
+      ).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      });
+      await NodeFSP.writeFile(
+        NodePath.join(stage.root, ".classpath"),
+        `<?xml version="1.0" encoding="UTF-8"?>\n<classpath>\n${sourceEntries}\n  <classpathentry kind="con" path="org.eclipse.jdt.launching.JRE_CONTAINER"/>\n  <classpathentry kind="output" path=".jdt-bin"/>\n</classpath>\n`,
+        { mode: 0o600, flag: "wx" },
+      ).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      });
+    }
     if (family === "typescript")
       await NodeFSP.writeFile(
         NodePath.join(stage.root, "tsconfig.json"),
@@ -405,6 +831,7 @@ export async function startLanguageServer(
     connection = new Connection(
       family === "typescript" ? command : await NodeFSP.realpath(command),
       stage.root,
+      scratch,
       family,
     );
   } catch (error) {
@@ -449,6 +876,7 @@ export async function startLanguageServer(
                 : {},
       },
       signal,
+      initializeTimeoutMs,
     )) as {
       capabilities?: Record<string, unknown>;
       serverInfo?: { name: string; version?: string };
@@ -466,6 +894,7 @@ export async function startLanguageServer(
     );
     if (!supported.length) throw new Error("lsp-capabilities");
     let version = 0;
+    let warmed = family === "typescript";
     const navigate = async (
       method: Method,
       source: Source & { text: string },
@@ -500,8 +929,8 @@ export async function startLanguageServer(
           text: family === "typescript" ? lspText(source) : source.text,
         },
       });
-      let values: Location[] = [];
-      try {
+      const queryOnce = async () => {
+        const hits: Location[] = [];
         if (method === "incomingCalls" || method === "outgoingCalls") {
           const hierarchy = await connection.request(
             "textDocument/prepareCallHierarchy",
@@ -526,7 +955,7 @@ export async function startLanguageServer(
                 const target = call.to.selectionRange
                   ? { ...call.to, range: call.to.selectionRange }
                   : call.to;
-                const before = values.length;
+                const before = hits.length;
                 for (const range of call.fromRanges ?? []) {
                   const { line, character } = range.start;
                   if (
@@ -537,25 +966,67 @@ export async function startLanguageServer(
                     character >= 0 &&
                     character < lines[line]!.length
                   )
-                    values.push({ ...target, callStart: range.start });
+                    hits.push({ ...target, callStart: range.start });
                 }
-                if (values.length === before) values.push(target);
+                if (hits.length === before) hits.push(target);
               }
               if (method === "incomingCalls" && call.from) {
-                for (const range of call.fromRanges ?? []) values.push({ ...call.from, range });
+                for (const range of call.fromRanges ?? []) hits.push({ ...call.from, range });
               }
             }
           }
-        } else {
-          const result = await connection.request(
-            "textDocument/" + method,
-            {
-              ...position,
-              ...(method === "references" ? { context: { includeDeclaration: false } } : {}),
-            },
-            signal,
-          );
-          values = (Array.isArray(result) ? result : result ? [result] : []) as Location[];
+          return hits;
+        }
+        const result = await connection.request(
+          "textDocument/" + method,
+          {
+            ...position,
+            ...(method === "references" ? { context: { includeDeclaration: false } } : {}),
+          },
+          signal,
+        );
+        return (Array.isArray(result) ? result : result ? [result] : []) as Location[];
+      };
+      let values: Location[] = [];
+      const tryQueryOnce = async () => {
+        for (let retries = 0; ; retries++) {
+          try {
+            return await queryOnce();
+          } catch (error) {
+            if (
+              !(error instanceof Error) ||
+              error.message !== "lsp-content-modified" ||
+              retries >= 5 ||
+              signal.aborted ||
+              connection.disconnected.signal.aborted
+            )
+              throw error;
+            await NodeTimersPromises.setTimeout(warmupRetryDelayMs, undefined, {
+              signal: AbortSignal.any([signal, connection.disconnected.signal]),
+            }).catch(() => {});
+          }
+        }
+      };
+      try {
+        values = await tryQueryOnce();
+        // Native servers (rust-analyzer, jdtls, csharp-ls, etc.) load project metadata asynchronously
+        // after `initialized`. Poll briefly on the first cold query until workspace indexing completes.
+        if (!warmed) {
+          for (
+            let attempt = 0;
+            values.length === 0 &&
+            attempt < maxWarmupRetries &&
+            !signal.aborted &&
+            !connection.disconnected.signal.aborted;
+            attempt++
+          ) {
+            await NodeTimersPromises.setTimeout(warmupRetryDelayMs, undefined, {
+              signal: AbortSignal.any([signal, connection.disconnected.signal]),
+            }).catch(() => {});
+            if (signal.aborted || connection.disconnected.signal.aborted) break;
+            values = await tryQueryOnce();
+          }
+          warmed = true;
         }
       } finally {
         connection.document = undefined;

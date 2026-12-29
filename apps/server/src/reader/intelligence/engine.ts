@@ -20,6 +20,7 @@ import {
   inspectSource,
   inventory,
   manifestRevision,
+  readManifestText,
   revisionLookup,
   symbolMembership,
   unchangedSources,
@@ -648,7 +649,18 @@ export class CodeIntelligence {
           (scope && scope !== entry && scope !== NodePath.posix.dirname(entry) + "/*")
         ) {
           await this.stopLanguageServer();
-          const stage = await stageSources(store.sources(), signal, family, entry);
+          const manifests =
+            family === "typescript"
+              ? undefined
+              : (
+                  await Promise.all(
+                    workspace.status.configs.map(async (path) => {
+                      const text = await readManifestText(workspace.root, path);
+                      return text !== null ? { path, text } : null;
+                    }),
+                  )
+                ).filter((item): item is { path: string; text: string } => item !== null);
+          const stage = await stageSources(store.sources(), signal, family, entry, manifests);
           const server = await startLanguageServer(stage, signal, command, family);
           if (workspace.status.snapshot?.id !== snapshot) {
             await server.close();
