@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import type { AnchorRevision, ReaderNode, WikiPageDraft } from "@taskforge-reader/core";
 import { checkWikiQuality } from "@taskforge-reader/core";
 import * as Schema from "effect/Schema";
-import { renderArticle, validatePlan } from "./wikiArticle.ts";
+import { formatArticleValidationError, renderArticle, validatePlan } from "./wikiArticle.ts";
 import { gatherEvidence, safeWikiText, type evidenceCatalog } from "./wikiEvidence.ts";
 import {
   wikiRequest,
@@ -596,7 +596,8 @@ export async function enrichWiki(input: WikiInput) {
           attempt,
           reason,
         });
-        correction = error instanceof Error ? error.message.slice(0, 360) : "请修正结构";
+        const formatted = formatArticleValidationError(result, error);
+        correction = formatted;
       }
     }
     throw new WikiFailure("validation:" + key + (reason ? ":" + reason : ""));

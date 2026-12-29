@@ -1,5 +1,14 @@
 import type { AnchorRevision, CodeAnchor, WikiPageDraft } from "@taskforge-reader/core";
+import { safeWikiText } from "./wikiEvidence.ts";
 import type { Article, Topic, WikiPlan } from "./wikiWriting.ts";
+
+const loopbackInlineUrl =
+  /^`https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::(?:\d+|\$\{[\w.]+\}|<[\w.-]+>)?)?(?:\/(?:(?!:\/\/)[^`\s@])*)?`$/i;
+
+function hasForbiddenInlineUrl(part: string) {
+  if (!/https?:\/\//i.test(part)) return false;
+  return !loopbackInlineUrl.test(part);
+}
 
 function plain(value: string) {
   const parts = value.trim().split(/(`[^`]*`)/);
@@ -8,13 +17,78 @@ function plain(value: string) {
     .join("");
   if (
     !s ||
-    /[\r\n]|https?:\/\/|```/i.test(s) ||
-    parts.some(
-      (part, i) => i % 2 === 0 && /\[\[|\[\^|\]\s*[([]|!\[|^#{1,6}\s|^\[.*?\]:/i.test(part),
+    /[\r\n]|``/i.test(s) ||
+    parts.some((part, i) =>
+      i % 2 === 0
+        ? /https?:\/\/|\[\[|\[\^|\]\s*[([]|!\[|^#{1,6}\s|^\[.*?\]:/i.test(part)
+        : hasForbiddenInlineUrl(part),
     )
   )
     throw new Error("使用非空纯文本，避免链接或控制字符");
   return s;
+}
+
+function findPlainViolation(
+  value: unknown,
+  path = "",
+  seen = new WeakSet<object>(),
+): string | null {
+  if (typeof value === "string") {
+    try {
+      plain(value);
+      return null;
+    } catch {
+      const preview = safeWikiText(value)
+        ? value.trim().slice(0, 72).replace(/\r?\n/g, "\\n")
+        : "[redacted]";
+      return `${path || "value"}="${preview}"`;
+    }
+  }
+  if (!value || typeof value !== "object") return null;
+  if (seen.has(value)) return null;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const hit = findPlainViolation(value[i], `${path}[${i}]`, seen);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  const obj = value as Record<string, unknown>;
+  const isSequenceOrStateDiagram =
+    path.endsWith(".diagram") && (obj.type === "sequence" || obj.type === "state");
+  for (const [k, v] of Object.entries(obj)) {
+    if ((k === "content" || k === "lang") && path.endsWith(".code")) continue;
+    if (k === "groups" && isSequenceOrStateDiagram) continue;
+    const hit = findPlainViolation(v, path ? `${path}.${k}` : k, seen);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+export function formatArticleValidationError(raw: unknown, error: unknown): string {
+  const message = error instanceof Error ? error.message : "请修正结构";
+  const base = message.slice(0, 220);
+  if (base.includes("使用非空纯文本")) {
+    const hit = findPlainViolation(raw);
+    return `${base}${hit ? `（出错字段：${hit}）` : ""}。正文与表格单元格须单行非空纯文本，禁止换行、Markdown 链接/标题/脚注及外部网址；本地回环地址仅允许单独置于反引号内。`.slice(
+      0,
+      360,
+    );
+  }
+  if (base.includes("Expected primarily Chinese prose")) {
+    return `${base}。请把所有英文标识符、命令、文件名、路径与协议名用反引号包裹，并用自然流畅的中文句子解释机制与边界，确保非反引号正文汉字占比至少 50%。`.slice(
+      0,
+      360,
+    );
+  }
+  if (base.includes("图分组") || base.includes("连线")) {
+    return `${base}。diagram.nodes 从 1 开始编号（1..nodes.length），groups 中节点号不可越界或跨组重复，每条 edge 的 from/to 必须在有效范围且 sources 非空。`.slice(
+      0,
+      360,
+    );
+  }
+  return message.slice(0, 360);
 }
 
 export function validatePlan(plan: WikiPlan, paths: readonly string[]) {
