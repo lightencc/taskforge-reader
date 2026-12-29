@@ -453,3 +453,335 @@ describe("逐页审校恢复", () => {
     expect(f.calls()).toBe(calls);
   });
 });
+
+describe("DAG parallel wiki drafting and auditing", () => {
+  const dagPlan: WikiPlan = {
+    system: "Demo engine",
+    glossary: ["Engine: Core entry function"],
+    pages: [
+      {
+        key: "overview",
+        title: "系统总览",
+        parent: "",
+        kind: "overview",
+        goal: "总览",
+        files: ["src/engine.ts"],
+        keywords: ["runEngine"],
+      },
+      {
+        key: "getting-started",
+        title: "快速上手",
+        parent: "overview",
+        kind: "tour",
+        goal: "上手",
+        files: ["src/engine.ts"],
+        keywords: ["runEngine"],
+      },
+      {
+        key: "runtime",
+        title: "运行时",
+        parent: "",
+        kind: "architecture",
+        goal: "运行时架构",
+        files: ["src/engine.ts"],
+        keywords: ["runEngine"],
+      },
+      {
+        key: "sqlite",
+        title: "持久化",
+        parent: "runtime",
+        kind: "module",
+        goal: "持久化",
+        files: ["src/engine.ts"],
+        keywords: ["runEngine"],
+      },
+      {
+        key: "http",
+        title: "网络服务",
+        parent: "runtime",
+        kind: "module",
+        goal: "网络",
+        files: ["src/engine.ts"],
+        keywords: ["runEngine"],
+      },
+      {
+        key: "tools",
+        title: "工具层",
+        parent: "",
+        kind: "architecture",
+        goal: "工具架构",
+        files: ["src/engine.ts"],
+        keywords: ["runEngine"],
+      },
+      {
+        key: "shell",
+        title: "命令行工具",
+        parent: "tools",
+        kind: "module",
+        goal: "命令行",
+        files: ["src/engine.ts"],
+        keywords: ["runEngine"],
+      },
+      {
+        key: "mcp",
+        title: "协议适配",
+        parent: "tools",
+        kind: "module",
+        goal: "协议",
+        files: ["src/engine.ts"],
+        keywords: ["runEngine"],
+      },
+    ],
+  };
+
+  it("runs independent pages and group audits concurrently without barrier stalls while staying bit-for-bit equivalent to serial", async () => {
+    const runWith = async (concurrency: number) => {
+      const store = new Map<string, VersionedCheckpoint<unknown>>();
+      let activeArticles = 0;
+      let peakArticles = 0;
+      let activeGroups = 0;
+      let peakGroups = 0;
+      const startedAt = new Map<string, number>();
+      const finishedAt = new Map<string, number>();
+      let tick = 0;
+
+      // Deterministic barriers (zero real-time sleeps):
+      // 1) Release `sqlite` only AFTER `tools` has started, proving dynamic DAG (zero wave barrier).
+      // 2) Release group-audit #0 only AFTER group-audit #1 has started, proving parallel group-audit.
+      const sqliteGate = Promise.withResolvers<void>();
+      const leavesGate = Promise.withResolvers<void>();
+      const groupGate = Promise.withResolvers<void>();
+
+      const pages = await enrichWiki({
+        jobId: "dag-parity",
+        plan: dagPlan,
+        catalog,
+        rev,
+        dirty: {},
+        model: "test-model",
+        previous: [],
+        targets: new Set(dagPlan.pages.map((p) => p.key)),
+        concurrency,
+        write: async (request) => {
+          const data = JSON.parse(request.prompt.split("输入材料\n").at(-1)!) as {
+            current?: { key: string };
+            book?: unknown;
+            group?: { key: string }[];
+          };
+          if (request.task === "article" && data.current) {
+            const key = data.current.key;
+            activeArticles++;
+            peakArticles = Math.max(peakArticles, activeArticles);
+            startedAt.set(key, ++tick);
+            if (concurrency > 1) {
+              if (activeArticles >= 4) leavesGate.resolve();
+              if (key === "tools") sqliteGate.resolve();
+              if (key === "sqlite") await sqliteGate.promise;
+              else if (["getting-started", "http", "shell", "mcp"].includes(key)) {
+                await leavesGate.promise;
+              }
+            }
+            finishedAt.set(key, ++tick);
+            activeArticles--;
+            return validArticle(`${key} 的摘要说明`);
+          }
+          if (data.group) {
+            activeGroups++;
+            peakGroups = Math.max(peakGroups, activeGroups);
+            if (concurrency > 1) {
+              if (activeGroups >= 2) groupGate.resolve();
+              await groupGate.promise;
+            }
+            activeGroups--;
+            return { issues: [] };
+          }
+          return { issues: [] };
+        },
+        readCheckpoint: <T>(key: string) => store.get(key) as VersionedCheckpoint<T> | undefined,
+        writeCheckpoint: (key, value) => {
+          store.set(key, value);
+        },
+        progress: () => {},
+      });
+
+      return { pages, store, peakArticles, peakGroups, startedAt, finishedAt };
+    };
+
+    const serial = await runWith(1);
+    const parallel = await runWith(6);
+
+    // Concurrency actually happened for both page drafting and group auditing
+    expect(serial.peakArticles).toBe(1);
+    expect(parallel.peakArticles).toBeGreaterThanOrEqual(4);
+    expect(parallel.peakGroups).toBe(2);
+
+    // Dynamic DAG: `tools` started as soon as `shell` & `mcp` finished, BEFORE slow `sqlite` finished!
+    expect(parallel.startedAt.get("tools")!).toBeGreaterThan(parallel.finishedAt.get("shell")!);
+    expect(parallel.startedAt.get("tools")!).toBeGreaterThan(parallel.finishedAt.get("mcp")!);
+    expect(parallel.startedAt.get("tools")!).toBeLessThan(parallel.finishedAt.get("sqlite")!);
+
+    // Strict parent->child dependency respected everywhere
+    expect(parallel.startedAt.get("runtime")!).toBeGreaterThan(parallel.finishedAt.get("sqlite")!);
+    expect(parallel.startedAt.get("runtime")!).toBeGreaterThan(parallel.finishedAt.get("http")!);
+    expect(parallel.startedAt.get("overview")!).toBeGreaterThan(
+      parallel.finishedAt.get("runtime")!,
+    );
+    expect(parallel.startedAt.get("overview")!).toBeGreaterThan(parallel.finishedAt.get("tools")!);
+    expect(parallel.startedAt.get("overview")!).toBeGreaterThan(
+      parallel.finishedAt.get("getting-started")!,
+    );
+
+    // Output and EVERY checkpoint fingerprint are 100% bit-for-bit identical between serial & parallel!
+    expect(parallel.pages).toEqual(serial.pages);
+    expect([...parallel.store.keys()].sort()).toEqual([...serial.store.keys()].sort());
+    for (const [key, entry] of serial.store) {
+      expect(parallel.store.get(key)).toEqual(entry);
+    }
+
+    // Cross-concurrency resume (parallel checkpoints replayed at concurrency=1) makes 0 LLM calls!
+    let replayCalls = 0;
+    const replayed = await enrichWiki({
+      jobId: "dag-parity",
+      plan: dagPlan,
+      catalog,
+      rev,
+      dirty: {},
+      model: "test-model",
+      previous: [],
+      targets: new Set(dagPlan.pages.map((p) => p.key)),
+      concurrency: 1,
+      write: async () => {
+        replayCalls++;
+        return { issues: [] };
+      },
+      readCheckpoint: <T>(key: string) =>
+        parallel.store.get(key) as VersionedCheckpoint<T> | undefined,
+      writeCheckpoint: () => {},
+      progress: () => {},
+    });
+    expect(replayCalls).toBe(0);
+    expect(replayed).toEqual(serial.pages);
+  });
+
+  it("propagates concurrent drafting errors cleanly after settling in-flight branches", async () => {
+    const store = new Map<string, VersionedCheckpoint<unknown>>();
+    let settledAfterReject = false;
+    const siblingGate = Promise.withResolvers<void>();
+
+    await expect(
+      enrichWiki({
+        jobId: "dag-error",
+        plan: dagPlan,
+        catalog,
+        rev,
+        dirty: {},
+        model: "test-model",
+        previous: [],
+        targets: new Set(dagPlan.pages.map((p) => p.key)),
+        concurrency: 6,
+        write: async (request) => {
+          const data = JSON.parse(request.prompt.split("输入材料\n").at(-1)!) as {
+            current?: { key: string };
+          };
+          if (data.current?.key === "http") {
+            siblingGate.resolve();
+            throw new WikiFailure("quota");
+          }
+          await siblingGate.promise;
+          await Promise.resolve();
+          settledAfterReject = true;
+          return validArticle(`${data.current?.key ?? "x"} 摘要`);
+        },
+        readCheckpoint: <T>(key: string) => store.get(key) as VersionedCheckpoint<T> | undefined,
+        writeCheckpoint: (key, value) => {
+          store.set(key, value);
+        },
+        progress: () => {},
+      }),
+    ).rejects.toMatchObject({ message: "quota" });
+
+    // In-flight branches were cleanly awaited before reject returned
+    expect(settledAfterReject).toBe(true);
+
+    // Lower-index sibling hitting retry abort (`shouldStop`) must NEVER overwrite a higher-index real error
+    const lowerRetryGate = Promise.withResolvers<void>();
+    await expect(
+      enrichWiki({
+        jobId: "dag-error-no-mask",
+        plan: dagPlan,
+        catalog,
+        rev,
+        dirty: {},
+        model: "test-model",
+        previous: [],
+        targets: new Set(dagPlan.pages.map((p) => p.key)),
+        concurrency: 6,
+        write: async (request) => {
+          const data = JSON.parse(request.prompt.split("输入材料\n").at(-1)!) as {
+            current?: { key: string };
+          };
+          // `mcp` is index 0 in `topics` (reversed `dagPlan.pages`), `http` has a higher index
+          if (data.current?.key === "http") {
+            lowerRetryGate.resolve();
+            throw new WikiFailure("quota");
+          }
+          if (data.current?.key === "mcp") {
+            await lowerRetryGate.promise;
+            return { invalid: true }; // forces loop to check shouldStop() on attempt 2
+          }
+          return validArticle(`${data.current?.key ?? "x"} 摘要`);
+        },
+        readCheckpoint: () => undefined,
+        writeCheckpoint: () => {},
+        progress: () => {},
+      }),
+    ).rejects.toMatchObject({ message: "quota" });
+  });
+
+  it("handles NaN concurrency safely and rejects cyclic page hierarchies instead of hanging", async () => {
+    const store = new Map<string, VersionedCheckpoint<unknown>>();
+    const pages = await enrichWiki({
+      jobId: "nan-concurrency",
+      plan: dagPlan,
+      catalog,
+      rev,
+      dirty: {},
+      model: "test-model",
+      previous: [],
+      targets: new Set(dagPlan.pages.map((p) => p.key)),
+      concurrency: Number.NaN,
+      write: async (request) => (request.task === "article" ? validArticle() : { issues: [] }),
+      readCheckpoint: <T>(key: string) => store.get(key) as VersionedCheckpoint<T> | undefined,
+      writeCheckpoint: (key, value) => {
+        store.set(key, value);
+      },
+      progress: () => {},
+    });
+    expect(pages).toHaveLength(dagPlan.pages.length);
+
+    const cyclicPlan: WikiPlan = {
+      ...dagPlan,
+      pages: [
+        { ...dagPlan.pages[0]!, key: "a", parent: "b" },
+        { ...dagPlan.pages[0]!, key: "b", parent: "a" },
+      ],
+    };
+    await expect(
+      enrichWiki({
+        jobId: "cyclic-dag",
+        plan: cyclicPlan,
+        catalog,
+        rev,
+        dirty: {},
+        model: "test-model",
+        previous: [],
+        targets: new Set(["a", "b"]),
+        concurrency: 4,
+        write: async () => validArticle(),
+        readCheckpoint: () => undefined,
+        writeCheckpoint: () => {},
+        progress: () => {},
+      }),
+    ).rejects.toMatchObject({ message: "validation:plan" });
+  });
+});

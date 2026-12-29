@@ -21,7 +21,12 @@ import {
   type WikiPageDraft,
 } from "@taskforge-reader/core";
 import { git, readSource, revision } from "./git.ts";
-import { currentRevision, keepConfirmedCommitRef, resolveGitAnchor } from "./gitAnchors.ts";
+import {
+  createGitAnchorResolver,
+  currentRevision,
+  keepConfirmedCommitRef,
+  type GitAnchorResolution,
+} from "./gitAnchors.ts";
 import { analyzeDependencies, importSpecifiers, supportsDependencies } from "./dependencies.ts";
 import { importDocument, isIntentDocument } from "./docImporter.ts";
 import { analyzeHotspots } from "./hotspots.ts";
@@ -39,8 +44,12 @@ import {
   type ReaderOptions,
 } from "./store.ts";
 
-function resolveAnchor(root: string, anchor: Anchor) {
-  if (anchor.type === "code") return resolveGitAnchor(root, anchor);
+function resolveAnchor(
+  root: string,
+  anchor: Anchor,
+  resolveCode: (anchor: Extract<Anchor, { type: "code" }>) => GitAnchorResolution,
+) {
+  if (anchor.type === "code") return resolveCode(anchor);
   let valid = false;
   if (anchor.type === "doc") {
     try {
@@ -64,8 +73,9 @@ function resolveAnchor(root: string, anchor: Anchor) {
   return { status: valid ? ("exact" as const) : ("lost" as const) };
 }
 function assess(root: string, nodes: ReaderNode[]) {
+  const resolveCode = createGitAnchorResolver(root);
   const resolutions = Object.fromEntries(
-    nodes.map((n) => [n.id, n.anchors.map((a) => resolveAnchor(root, a))]),
+    nodes.map((n) => [n.id, n.anchors.map((a) => resolveAnchor(root, a, resolveCode))]),
   );
   const statuses: Record<string, AnchorStatus[]> = Object.fromEntries(
     Object.entries(resolutions).map(([id, rr]) => [id, rr.map((r) => r.status)]),
@@ -99,11 +109,13 @@ export function validateRepository(options: ReaderOptions) {
     )
   )
     result.errors.push("Invalid architecture modules or dependency rules");
-  if (result.ok)
+  if (result.ok) {
+    const resolveCode = createGitAnchorResolver(options.repoRoot);
     for (const n of model.nodes)
       for (const a of n.anchors)
-        if (resolveAnchor(options.repoRoot, a).status === "lost")
+        if (resolveAnchor(options.repoRoot, a, resolveCode).status === "lost")
           result.errors.push(n.id + ": unresolved " + a.type + " anchor");
+  }
   return { ok: result.errors.length === 0, errors: result.errors };
 }
 function renderMap(
@@ -318,7 +330,8 @@ function decide(options: Decision, action: "confirm" | "refresh" | "edit" | "dis
       }
     }
     if (!node || !group) throw new Error("Unknown node: " + options.nodeId);
-    const states = node.anchors.map((a) => resolveAnchor(root, a).status),
+    const resolveCode = createGitAnchorResolver(root);
+    const states = node.anchors.map((a) => resolveAnchor(root, a, resolveCode).status),
       status = deriveNodeStatus(node.status, states);
     if (action === "confirm" ? status !== "draft" : status !== "needs-review")
       throw new Error("Node is not eligible for " + action);
@@ -343,7 +356,7 @@ function decide(options: Decision, action: "confirm" | "refresh" | "edit" | "dis
     const rev = currentRevision(root);
     const anchors = node.anchors.map((a) => {
       if (a.type !== "code" || action === "dispute") return a;
-      const result = resolveGitAnchor(root, a);
+      const result = resolveCode(a);
       if (!result.resolvedPath || !result.resolvedRange) throw new Error("Unresolved code anchor");
       const path = result.resolvedPath,
         range = result.resolvedRange,

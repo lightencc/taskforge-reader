@@ -55,6 +55,8 @@ type Catalog = ReturnType<typeof evidenceCatalog>;
 type AuditResult = typeof wikiSchemas.audit.Type;
 
 export const WIKI_CHECKPOINT_VERSION = 2 as const;
+export const DEFAULT_WIKI_CONCURRENCY = 6 as const;
+export const MAX_WIKI_CONCURRENCY = 16 as const;
 
 export type WikiProgressPhase = "writing" | "book-audit" | "group-audit" | "revising";
 
@@ -80,6 +82,7 @@ export class WikiFailure {
 }
 
 export const wikiDecodeFailure = Symbol("invalid-structured-output");
+const siblingAborted = Symbol("sibling-aborted");
 
 function replyIssue(value: unknown) {
   if (value === wikiDecodeFailure) return "invalid-structured-output";
@@ -202,6 +205,7 @@ interface WikiInput {
   legacy?: boolean;
   cacheOnly?: boolean;
   recheck?: readonly string[];
+  concurrency?: number;
   startRecheck?: (keys: string[]) => void;
   write: WriteWiki;
   readCheckpoint: <T>(key: string) => VersionedCheckpoint<T> | undefined;
@@ -377,10 +381,113 @@ export async function enrichWiki(input: WikiInput) {
   const articles = new Map<string, Article>();
   const attempts = new Map<string, number>();
 
-  const { version, planHash, evidence, topicInputs, validate, pageFingerprint } = preparePages(
-    input,
-    completed,
-  );
+  const { version, planHash, evidence, topicInputs, validate, pageFingerprint, children } =
+    preparePages(input, completed);
+  const requestedConcurrency =
+    typeof input.concurrency === "number" && Number.isFinite(input.concurrency)
+      ? input.concurrency
+      : DEFAULT_WIKI_CONCURRENCY;
+  const maxConcurrency =
+    input.cacheOnly || input.recheck || input.reuse
+      ? 1
+      : Math.max(1, Math.min(MAX_WIKI_CONCURRENCY, Math.floor(requestedConcurrency)));
+
+  async function runBounded<T, R>(
+    items: readonly T[],
+    concurrency: number,
+    fn: (item: T, index: number) => Promise<R>,
+  ): Promise<R[]> {
+    if (concurrency <= 1 || items.length <= 1) {
+      const out: R[] = [];
+      for (let i = 0; i < items.length; i++) out.push(await fn(items[i]!, i));
+      return out;
+    }
+    const results = new Array<R>(items.length);
+    let nextIndex = 0;
+    let firstError: unknown;
+    let firstErrorIndex = -1;
+    const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+      while (firstErrorIndex === -1) {
+        const index = nextIndex++;
+        if (index >= items.length) break;
+        try {
+          results[index] = await fn(items[index]!, index);
+        } catch (error) {
+          if (error !== siblingAborted && (firstErrorIndex === -1 || index < firstErrorIndex)) {
+            firstErrorIndex = index;
+            firstError = error;
+          }
+          break;
+        }
+      }
+    });
+    await Promise.all(workers);
+    if (firstErrorIndex !== -1) throw firstError;
+    return results;
+  }
+
+  async function runDynamicDag(
+    topicList: readonly Topic[],
+    concurrency: number,
+    fn: (topic: Topic) => Promise<void>,
+  ): Promise<void> {
+    if (concurrency <= 1 || topicList.length <= 1) {
+      for (const topic of topicList) await fn(topic);
+      return;
+    }
+    const order = new Map(topicList.map((t, i) => [t.key, i]));
+    const targetSet = new Set(topicList.map((t) => t.key));
+    const remaining = new Set(topicList.map((t) => t.key));
+    const done = new Set<string>();
+    const inFlight = new Set<string>();
+    let firstError: unknown;
+    let firstErrorOrder = -1;
+
+    await new Promise<void>((resolve, reject) => {
+      const pump = () => {
+        if (firstErrorOrder !== -1) {
+          if (inFlight.size === 0) reject(firstError);
+          return;
+        }
+        if (remaining.size === 0 && inFlight.size === 0) {
+          resolve();
+          return;
+        }
+        for (const topic of topicList) {
+          if (inFlight.size >= concurrency || firstErrorOrder !== -1) break;
+          if (!remaining.has(topic.key)) continue;
+          const waitingOnChild = children(topic.key).some(
+            (child) => targetSet.has(child.key) && !done.has(child.key),
+          );
+          if (waitingOnChild) continue;
+          remaining.delete(topic.key);
+          inFlight.add(topic.key);
+          Promise.resolve()
+            .then(() => fn(topic))
+            .then(
+              () => {
+                inFlight.delete(topic.key);
+                done.add(topic.key);
+                pump();
+              },
+              (error) => {
+                inFlight.delete(topic.key);
+                const idx = order.get(topic.key) ?? Number.MAX_SAFE_INTEGER;
+                if (error !== siblingAborted && (firstErrorOrder === -1 || idx < firstErrorOrder)) {
+                  firstErrorOrder = idx;
+                  firstError = error;
+                }
+                pump();
+              },
+            );
+        }
+        if (inFlight.size === 0 && remaining.size > 0) {
+          reject(new WikiFailure("validation:plan"));
+        }
+      };
+      pump();
+    });
+  }
   function checkpointDiagnostic(
     checkpoint: string,
     inputFingerprint: string,
@@ -449,12 +556,14 @@ export async function enrichWiki(input: WikiInput) {
     inputFingerprint: string,
     correction = "",
     extra = false,
+    shouldStop?: () => boolean,
   ): Promise<Checkpoint> {
     const { key } = current;
     const { anchors, sources, summaries } = prepared;
     const limit = extra || input.reuse ? (attempts.get(key) ?? 0) + 1 : 3;
     let reason: string | undefined;
     while ((attempts.get(key) ?? 0) < limit) {
+      if (shouldStop?.()) throw siblingAborted;
       const attempt = (attempts.get(key) ?? 0) + 1;
       attempts.set(key, attempt);
       const request = wikiRequest(
@@ -506,6 +615,7 @@ export async function enrichWiki(input: WikiInput) {
     data: unknown,
     allowed: ReadonlySet<string>,
     extra: boolean,
+    shouldStop?: () => boolean,
   ): Promise<AuditResult> {
     const saved = input.readCheckpoint<AuditResult>(key);
     const validateAudit = (value: unknown) => {
@@ -529,6 +639,7 @@ export async function enrichWiki(input: WikiInput) {
     const request = wikiRequest("audit", data);
     const limit = extra || input.reuse ? 1 : 3;
     for (let attempt = 1; attempt <= limit; attempt++) {
+      if (shouldStop?.()) throw siblingAborted;
       const answer = await write(request);
       let audit: AuditResult;
       try {
@@ -560,38 +671,60 @@ export async function enrichWiki(input: WikiInput) {
     return [];
   }
 
-  for (const topic of topics) {
+  let writingFailed = false;
+  await runDynamicDag(topics, maxConcurrency, async (topic) => {
     const prepared = topicInputs(topic);
     const fingerprint = pageFingerprint(topic, prepared);
     const reused = input.reuse?.(topic.key, prepared);
     const checkpointKey = "page:" + topic.key;
     const saved = input.readCheckpoint<Checkpoint>(checkpointKey);
     let value: Checkpoint;
-    if (reused) {
-      unknownAttempts.add(topic.key);
-      value = reused;
-    } else if (shouldRestore(saved, fingerprint, topic)) {
-      value = restore(saved, checkpointKey, topic, prepared);
-    } else {
-      if (input.cacheOnly || input.recheck) {
-        checkpointDiagnostic(checkpointKey, fingerprint, saved);
-        throw new WikiFailure("checkpoint-input:" + topic.key);
+    try {
+      if (reused) {
+        unknownAttempts.add(topic.key);
+        value = reused;
+      } else if (shouldRestore(saved, fingerprint, topic)) {
+        value = restore(saved, checkpointKey, topic, prepared);
+      } else {
+        if (input.cacheOnly || input.recheck) {
+          checkpointDiagnostic(checkpointKey, fingerprint, saved);
+          throw new WikiFailure("checkpoint-input:" + topic.key);
+        }
+        value = await draft(
+          topic,
+          prepared,
+          checkpointKey,
+          fingerprint,
+          "",
+          false,
+          () => writingFailed,
+        );
+        input.writeCheckpoint<Checkpoint>(checkpointKey, {
+          version,
+          fingerprint,
+          value,
+        });
       }
-      value = await draft(topic, prepared, checkpointKey, fingerprint);
-      input.writeCheckpoint<Checkpoint>(checkpointKey, {
-        version,
-        fingerprint,
-        value,
-      });
+      applyCheckpoint(value);
+      if (!writingFailed) {
+        input.progress({
+          phase: "writing",
+          done: generated.size,
+          total: targets.size,
+          percent: Math.floor((60 * generated.size) / targets.size),
+        });
+      }
+    } catch (error) {
+      if (error !== siblingAborted) writingFailed = true;
+      throw error;
     }
-    applyCheckpoint(value);
-    input.progress({
-      phase: "writing",
-      done: generated.size,
-      total: targets.size,
-      percent: Math.floor((60 * generated.size) / targets.size),
-    });
-  }
+  });
+
+  // Preserve deterministic `topics` insertion order in `generated` so bookFingerprint
+  // and returned page ordering remain bit-for-bit identical regardless of concurrency.
+  const orderedGenerated = topics.map((topic) => [topic.key, generated.get(topic.key)!] as const);
+  generated.clear();
+  for (const [key, page] of orderedGenerated) generated.set(key, page);
 
   const book = () =>
     toc.map((page) => {
@@ -652,8 +785,8 @@ export async function enrichWiki(input: WikiInput) {
       (item) => ({ ...item, scope: "book" }),
     );
     const totalGroups = Math.ceil(revised.length / 4);
-    for (let i = 0, groupIndex = 0; i < revised.length; i += 4, groupIndex++) {
-      const groupTopics = revised.slice(i, i + 4);
+    const groupSpecs = Array.from({ length: totalGroups }, (_, groupIndex) => {
+      const groupTopics = revised.slice(groupIndex * 4, groupIndex * 4 + 4);
       const group = groupTopics.map((topic) => {
         const { sources } = evidence.get(topic.key)!;
         const checks = sample(articles.get(topic.key)!).map((f) => ({
@@ -673,28 +806,61 @@ export async function enrichWiki(input: WikiInput) {
         group,
         ...((version === 2 || extra) && { pages: groupTopics.map((t) => generated.get(t.key)) }),
       });
-      const groupKey = `audit:group:${round}:${groupIndex}`;
-      input.progress({
-        phase: "group-audit",
-        done: groupIndex,
-        total: totalGroups,
-        round: roundNumber,
-        percent: auditPercent("group-audit", round, groupIndex, totalGroups),
-      });
-      const review = await auditWiki(
-        groupKey,
+      return {
+        groupIndex,
+        groupKey: `audit:group:${round}:${groupIndex}`,
         groupFingerprint,
-        { group },
-        new Set(group.filter((item) => item.checks.length).map((item) => item.key)),
-        extra,
-      );
+        group,
+        allowed: new Set(group.filter((item) => item.checks.length).map((item) => item.key)),
+      };
+    });
+    if (totalGroups > 0 && maxConcurrency > 1) {
       input.progress({
         phase: "group-audit",
-        done: groupIndex + 1,
+        done: 0,
         total: totalGroups,
         round: roundNumber,
-        percent: auditPercent("group-audit", round, groupIndex + 1, totalGroups),
+        percent: auditPercent("group-audit", round, 0, totalGroups),
       });
+    }
+    let completedGroups = 0;
+    let groupFailed = false;
+    const groupReviews = await runBounded(groupSpecs, maxConcurrency, async (spec) => {
+      if (maxConcurrency === 1) {
+        input.progress({
+          phase: "group-audit",
+          done: spec.groupIndex,
+          total: totalGroups,
+          round: roundNumber,
+          percent: auditPercent("group-audit", round, spec.groupIndex, totalGroups),
+        });
+      }
+      try {
+        const review = await auditWiki(
+          spec.groupKey,
+          spec.groupFingerprint,
+          { group: spec.group },
+          spec.allowed,
+          extra,
+          () => groupFailed,
+        );
+        completedGroups++;
+        if (!groupFailed) {
+          input.progress({
+            phase: "group-audit",
+            done: completedGroups,
+            total: totalGroups,
+            round: roundNumber,
+            percent: auditPercent("group-audit", round, completedGroups, totalGroups),
+          });
+        }
+        return review;
+      } catch (error) {
+        if (error !== siblingAborted) groupFailed = true;
+        throw error;
+      }
+    });
+    for (const review of groupReviews) {
       for (const issue of review.issues) issues.push({ ...issue, scope: "group" });
     }
 
@@ -734,70 +900,91 @@ export async function enrichWiki(input: WikiInput) {
       }));
     }
 
-    for (let index = 0; index < revised.length; index++) {
-      const topic = revised[index]!;
-      if (input.protectedIds?.has(topic.key) && (extra || round === finalRound))
-        throw new WikiFailure("validation:audit");
-      const correction = fixes
-        .get(topic.key)!
-        .map((item) => item.reason)
-        .join("\n");
-      const prepared = topicInputs(topic);
-      const revisionFingerprint = fingerprintOf({
-        version,
-        kind: "revision",
-        round,
-        planHash,
-        model: input.model,
-        rev: rev.commit,
-        topic,
-        anchors: prepared.anchors,
-        sources: prepared.sources,
-        summaries: prepared.summaries,
-        previousArticle: articles.get(topic.key),
-        correction,
-      });
-      const revisionKey = `revision:${round}:${topic.key}`;
+    if (revised.length > 0 && maxConcurrency > 1) {
       input.progress({
         phase: "revising",
-        done: index,
+        done: 0,
         total: revised.length,
         round: roundNumber,
-        percent: auditPercent("revising", round, index, revised.length),
-      });
-      const savedRevision = input.readCheckpoint<Checkpoint>(revisionKey);
-      let updated: Checkpoint;
-      if (shouldRestore(savedRevision, revisionFingerprint, topic)) {
-        updated = restore(savedRevision, revisionKey, topic, prepared, round === finalRound);
-      } else {
-        if ((input.cacheOnly || input.recheck) && (round !== finalRound || !input.recheck)) {
-          checkpointDiagnostic(revisionKey, revisionFingerprint, savedRevision);
-          throw new WikiFailure("checkpoint-input:" + topic.key);
-        }
-        updated = await draft(
-          topic,
-          prepared,
-          revisionKey,
-          revisionFingerprint,
-          correction,
-          round === finalRound,
-        );
-        input.writeCheckpoint<Checkpoint>(revisionKey, {
-          version,
-          fingerprint: revisionFingerprint,
-          value: updated,
-        });
-      }
-      revisions.set(topic.key, (revisions.get(topic.key) ?? 0) + 1);
-      applyCheckpoint(updated);
-      input.progress({
-        phase: "revising",
-        done: index + 1,
-        total: revised.length,
-        round: roundNumber,
-        percent: auditPercent("revising", round, index + 1, revised.length),
+        percent: auditPercent("revising", round, 0, revised.length),
       });
     }
+    let revisedDone = 0;
+    let revisingFailed = false;
+    await runDynamicDag(revised, maxConcurrency, async (topic) => {
+      try {
+        if (input.protectedIds?.has(topic.key) && (extra || round === finalRound))
+          throw new WikiFailure("validation:audit");
+        const correction = fixes
+          .get(topic.key)!
+          .map((item) => item.reason)
+          .join("\n");
+        const prepared = topicInputs(topic);
+        const revisionFingerprint = fingerprintOf({
+          version,
+          kind: "revision",
+          round,
+          planHash,
+          model: input.model,
+          rev: rev.commit,
+          topic,
+          anchors: prepared.anchors,
+          sources: prepared.sources,
+          summaries: prepared.summaries,
+          previousArticle: articles.get(topic.key),
+          correction,
+        });
+        const revisionKey = `revision:${round}:${topic.key}`;
+        if (maxConcurrency === 1) {
+          input.progress({
+            phase: "revising",
+            done: revisedDone,
+            total: revised.length,
+            round: roundNumber,
+            percent: auditPercent("revising", round, revisedDone, revised.length),
+          });
+        }
+        const savedRevision = input.readCheckpoint<Checkpoint>(revisionKey);
+        let updated: Checkpoint;
+        if (shouldRestore(savedRevision, revisionFingerprint, topic)) {
+          updated = restore(savedRevision, revisionKey, topic, prepared, round === finalRound);
+        } else {
+          if ((input.cacheOnly || input.recheck) && (round !== finalRound || !input.recheck)) {
+            checkpointDiagnostic(revisionKey, revisionFingerprint, savedRevision);
+            throw new WikiFailure("checkpoint-input:" + topic.key);
+          }
+          updated = await draft(
+            topic,
+            prepared,
+            revisionKey,
+            revisionFingerprint,
+            correction,
+            round === finalRound,
+            () => revisingFailed,
+          );
+          input.writeCheckpoint<Checkpoint>(revisionKey, {
+            version,
+            fingerprint: revisionFingerprint,
+            value: updated,
+          });
+        }
+        revisions.set(topic.key, (revisions.get(topic.key) ?? 0) + 1);
+        applyCheckpoint(updated);
+        revisedDone++;
+        if (!revisingFailed) {
+          input.progress({
+            phase: "revising",
+            done: revisedDone,
+            total: revised.length,
+            round: roundNumber,
+            percent: auditPercent("revising", round, revisedDone, revised.length),
+          });
+        }
+      } catch (error) {
+        if (error !== siblingAborted) revisingFailed = true;
+        throw error;
+      }
+    });
   }
   throw new WikiFailure("validation:audit");
 }

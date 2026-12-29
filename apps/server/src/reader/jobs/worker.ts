@@ -7,6 +7,7 @@ import * as NodeCrypto from "node:crypto";
 import {
   analyzeDependencies,
   analyzeHotspots,
+  createGitAnchorResolver,
   currentRevision,
   git,
   importSpecifiers,
@@ -17,7 +18,6 @@ import {
   sourceIdentity,
   sourceTooLarge,
   readProjectionInput,
-  resolveGitAnchor,
   scanRepository,
   supportsDependencies,
   wikiArchitecture,
@@ -43,6 +43,8 @@ import { wikiRequest, type WikiPlan, type WikiRequest, type WriteWiki } from "./
 import {
   type VersionedCheckpoint,
   type WikiProgressEvent,
+  DEFAULT_WIKI_CONCURRENCY,
+  MAX_WIKI_CONCURRENCY,
   decodePlan,
   enrichWiki,
   planWiki,
@@ -51,7 +53,16 @@ import {
   WikiFailure,
 } from "./enrichWiki.ts";
 
-export type WorkerRequest = WikiRequest & { recheck?: [string, string | null][] };
+export type WorkerRequest = WikiRequest & {
+  requestId?: number;
+  recheck?: [string, string | null][];
+};
+
+function parseWikiConcurrency(raw: string | undefined): number {
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 1) return DEFAULT_WIKI_CONCURRENCY;
+  return Math.max(1, Math.min(MAX_WIKI_CONCURRENCY, Math.floor(parsed)));
+}
 
 export interface StageSummary {
   review?: NonNullable<ReaderJobSnapshot["review"]>;
@@ -94,7 +105,7 @@ export interface Publication {
 function send(
   message:
     | StageSummary
-    | WikiRequest
+    | WorkerRequest
     | { processed: number; total: number }
     | WikiProgressEvent
     | { phase: "anchors"; done: number; total: number; percent: number },
@@ -690,6 +701,7 @@ async function analyze(
       legacy: scan.wikiVersion === 4 && !!snapshot.cacheOnly,
       cacheOnly: !!snapshot.cacheOnly,
       ...(snapshot.recheck && snapshot.review && { recheck: snapshot.review.keys }),
+      concurrency: parseWikiConcurrency(process.env.READER_WIKI_CONCURRENCY),
       plan,
       catalog,
       previous: readOnly,
@@ -753,6 +765,7 @@ async function analyze(
   if (candidates.some((p) => !allowed(p) && !unchangedConfirmation(p))) return { error: "changed" };
   const pages = candidates.filter(allowed);
   const check = (items: ReaderNode[]): Checks => {
+    const resolveCode = createGitAnchorResolver(root);
     const verified = new Map<string, AnchorStatus>();
     const resolutions: Checks["resolutions"] = Object.create(null);
     const anchors: Checks["anchors"] = [],
@@ -771,7 +784,7 @@ async function analyze(
             : "lost";
         }
         const key = JSON.stringify(a);
-        const status = verified.get(key) ?? resolveGitAnchor(root, a).status;
+        const status = verified.get(key) ?? resolveCode(a).status;
         verified.set(key, status);
         anchors.push({ ...a, nodeId: n.id, status });
         return status;
@@ -937,16 +950,45 @@ export async function runStage(args: string[]) {
   }
   const store = new ReaderSqliteStore({ homeDir: args[0]! });
   const input = NodeReadline.createInterface({ input: process.stdin });
-  const responses = input[Symbol.asyncIterator]();
-  const write = async (request: WorkerRequest) => {
-    send(request);
-    const line = await responses.next();
-    if (line.done) throw new WikiFailure("model");
-    const reply: { error?: string; value?: unknown } = JSON.parse(line.value);
-    if (reply.error === "invalid-structured-output") return wikiDecodeFailure;
-    if (reply.error) throw new WikiFailure(reply.error);
-    return reply.value;
+  let nextRequestId = 1;
+  let closed = false;
+  const pending = new Map<
+    number,
+    { resolve: (value: unknown) => void; reject: (error: unknown) => void }
+  >();
+  const failAllPending = () => {
+    closed = true;
+    for (const entry of pending.values()) entry.reject(new WikiFailure("model"));
+    pending.clear();
   };
+  input.on("line", (line) => {
+    let reply: { requestId?: number; error?: string; value?: unknown };
+    try {
+      reply = JSON.parse(line) as { requestId?: number; error?: string; value?: unknown };
+    } catch {
+      failAllPending();
+      return;
+    }
+    const id = reply.requestId ?? pending.keys().next().value;
+    if (id === undefined) return;
+    const entry = pending.get(id);
+    if (!entry) return;
+    pending.delete(id);
+    if (reply.error === "invalid-structured-output") entry.resolve(wikiDecodeFailure);
+    else if (reply.error) entry.reject(new WikiFailure(reply.error));
+    else entry.resolve(reply.value);
+  });
+  input.on("close", failAllPending);
+  const write = (request: WorkerRequest) =>
+    new Promise<unknown>((resolve, reject) => {
+      if (closed) {
+        reject(new WikiFailure("model"));
+        return;
+      }
+      const requestId = nextRequestId++;
+      pending.set(requestId, { resolve, reject });
+      send({ ...request, requestId });
+    });
   try {
     send(await analyze(store, args[1]!, Number(args[2]), write));
   } catch (error) {

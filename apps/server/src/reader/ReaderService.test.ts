@@ -1836,6 +1836,44 @@ describe("Reader Wiki jobs", () => {
         const prompts: string[] = [];
         f.wiki.write = async (model, request, signal) => {
           prompts.push(request.prompt);
+          if (request.task === "plan") {
+            f.calls.push("plan");
+            // Chain overview -> permissions -> start so only `start` is runnable before `permissions`
+            // even under default DAG concurrency, eliminating cross-process race on `invariants.md`.
+            return {
+              system: "Chain fixture",
+              glossary: [],
+              pages: [
+                {
+                  key: "overview",
+                  kind: "overview",
+                  title: "总览",
+                  goal: "系统总览",
+                  parent: "",
+                  files: ["api/index.ts"],
+                  keywords: [],
+                },
+                {
+                  key: "permissions",
+                  kind: "intent",
+                  title: "权限边界",
+                  goal: "权限与不变性约束",
+                  parent: "overview",
+                  files: ["invariants.md"],
+                  keywords: [],
+                },
+                {
+                  key: "start",
+                  kind: "tour",
+                  title: "快速开始",
+                  goal: "入口引导",
+                  parent: "permissions",
+                  files: ["api/index.ts"],
+                  keywords: [],
+                },
+              ],
+            };
+          }
           if (request.task === "article" && f.calls.length === 1) {
             entered.resolve();
             await release.promise;
@@ -1883,6 +1921,34 @@ describe("Reader Wiki jobs", () => {
       const respond = f.wiki.write;
       let attempts = 0;
       f.wiki.write = async (model, request, signal) => {
+        if (request.task === "plan") {
+          f.calls.push("plan");
+          // Single leaf under overview guarantees only `start` (citing dirty `api/index.ts`) runs first.
+          return {
+            system: "Dirty file fixture",
+            glossary: [],
+            pages: [
+              {
+                key: "overview",
+                kind: "overview",
+                title: "总览",
+                goal: "系统总览",
+                parent: "",
+                files: ["api/index.ts"],
+                keywords: [],
+              },
+              {
+                key: "start",
+                kind: "tour",
+                title: "快速开始",
+                goal: "入口引导",
+                parent: "overview",
+                files: ["api/index.ts"],
+                keywords: [],
+              },
+            ],
+          };
+        }
         if (request.task === "article") {
           attempts++;
           assert.include(request.prompt, "approvedDirty");
@@ -2523,7 +2589,7 @@ describe("Reader Wiki jobs", () => {
           const failed = yield* waitFor(watch, "failed");
           const behavior = failed.stages.find((s) => s.id === "behavior")!;
           assert.strictEqual(behavior.error, "interrupted");
-          assert.strictEqual(behavior.detail, "group-audit:1:1/2");
+          assert.match(behavior.detail ?? "", /^group-audit:1:[01]\/2$/);
           assert.strictEqual(transientCount, 2);
           // "turn interrupted" must NOT be silently retried
           assert.strictEqual(groupAuditCalls, 2);
@@ -2721,15 +2787,16 @@ describe("Reader Wiki jobs", () => {
           const behavior = failed.stages.find((s) => s.id === "behavior")!;
           assert.strictEqual(failed.phase, "failed");
           assert.strictEqual(behavior.error, "interrupted");
-          // Stopped at group 3/9 done (4th group interrupted), NOT falsely "36/36" at 94%!
-          assert.strictEqual(behavior.detail, "group-audit:1:3/9");
+          // Stopped mid group-audit (NOT falsely "36/36" at 94% or "9/9" completed).
+          assert.match(behavior.detail ?? "", /^group-audit:1:[3-8]\/9$/);
           assert.isBelow(failed.percent, 94);
           assert.strictEqual(articleDrafts, 36);
           assert.strictEqual(bookAudits, 1);
-          assert.strictEqual(groupAudits, 4);
+          assert.isAtLeast(groupAudits, 4);
+          assert.isBelow(groupAudits, 10);
           assert.isEmpty(f.db.listDrafts(f.root));
 
-          // Explicit resume: 0 pages re-drafted, 0 book audits re-run, only remaining 6 groups run!
+          // Explicit resume: 0 pages re-drafted, 0 book audits re-run, only interrupted/unrun groups run!
           failAtFourthGroup = false;
           yield* jobs[READER_WS_METHODS.retryJob]({
             ...f.input,
@@ -2740,8 +2807,91 @@ describe("Reader Wiki jobs", () => {
           assert.strictEqual(done.phase, "done", JSON.stringify(done));
           assert.strictEqual(articleDrafts, 36);
           assert.strictEqual(bookAudits, 1);
-          assert.strictEqual(groupAudits, 10); // 4 (3 passed + 1 failed) + 6 remaining groups = 10 total calls
+          assert.strictEqual(groupAudits, 10); // 9 unique groups + 1 interrupted attempt = 10 total calls (0 duplicate work)
           assert.lengthOf(f.db.listDrafts(f.root), 36);
+        }).pipe(Effect.scoped, Effect.provide(f.deps));
+      }),
+  );
+
+  it.live(
+    "multiplexes out-of-order concurrent worker IPC responses across multiple pages without misrouting",
+    () =>
+      Effect.gen(function* () {
+        using f = fixture();
+        const leafKeys = ["alpha", "beta", "gamma", "delta"];
+        for (const key of leafKeys) {
+          f.write(`src/${key}.ts`, `export function run_${key}() { return "${key}"; }\n`);
+        }
+        f.commit();
+        const planPages = [
+          {
+            key: "overview",
+            kind: "overview",
+            title: "Overview",
+            goal: "Understand system",
+            parent: "",
+            files: ["api/index.ts"],
+            keywords: [],
+          },
+          ...leafKeys.map((key) => ({
+            key,
+            kind: "module",
+            title: key,
+            goal: `Understand ${key}`,
+            parent: "overview",
+            files: [`src/${key}.ts`],
+            keywords: [],
+          })),
+        ];
+        // Hold all 4 leaf requests until all 4 are simultaneously in-flight, then release out-of-order!
+        const releaseOrder = ["delta", "beta", "gamma", "alpha"];
+        const gates = new Map(leafKeys.map((k) => [k, Promise.withResolvers<void>()]));
+        let inFlight = 0;
+        let peakInFlight = 0;
+        const respond = f.wiki.write;
+        f.wiki.write = async (model, request, signal) => {
+          const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
+          if (request.task === "plan") {
+            return { system: "Out-of-order IPC fixture", glossary: [], pages: planPages };
+          }
+          if (request.task === "article" && data.current) {
+            const key = String(data.current.key);
+            inFlight++;
+            peakInFlight = Math.max(peakInFlight, inFlight);
+            const gate = gates.get(key);
+            if (gate) {
+              if (inFlight === leafKeys.length) {
+                // Release leaf responses strictly in reverse/staggered order, one step at a time
+                gates.get(releaseOrder[0]!)!.resolve();
+              }
+              await gate.promise;
+            }
+            const article = (await respond(model, request, signal)) as { summary: string };
+            inFlight--;
+            const nextIdx = releaseOrder.indexOf(key) + 1;
+            if (nextIdx > 0 && nextIdx < releaseOrder.length) {
+              gates.get(releaseOrder[nextIdx]!)!.resolve();
+            }
+            return { ...article, summary: `页面标识_${key}_摘要说明` };
+          }
+          if (request.task === "audit") return { issues: [] };
+          return respond(model, request, signal);
+        };
+
+        yield* Effect.gen(function* () {
+          const jobs = yield* ReaderService.ReaderService;
+          const watch = jobs[READER_WS_METHODS.subscribeJobs](f.input);
+          yield* jobs[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+          const done = yield* waitFor(watch, "done");
+          assert.strictEqual(done.phase, "done", JSON.stringify(done));
+          assert.strictEqual(peakInFlight, 4);
+          const drafts = f.db.listDrafts(f.root);
+          assert.lengthOf(drafts, 5);
+          for (const key of ["overview", "alpha", "beta", "gamma", "delta"]) {
+            const page = drafts.find((d) => d.id === key);
+            assert.isDefined(page);
+            assert.strictEqual(page!.summary, `页面标识_${key}_摘要说明`);
+          }
         }).pipe(Effect.scoped, Effect.provide(f.deps));
       }),
   );
