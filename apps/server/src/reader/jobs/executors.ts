@@ -234,13 +234,24 @@ export function makeExecutors(
           },
         },
       );
+      const workerAbort = new AbortController();
+      const onOuterAbort = () => workerAbort.abort();
+      if (signal.aborted) workerAbort.abort();
+      else signal.addEventListener("abort", onOuterAbort, { once: true });
+      const cleanupSignals = () => {
+        signal.removeEventListener("abort", onOuterAbort);
+        workerAbort.abort();
+      };
       let lastProviderError: string | undefined;
-      const failed = () => reject(new Error(lastProviderError ?? "analysis"));
+      const failed = () => {
+        cleanupSignals();
+        reject(new Error(lastProviderError ?? "analysis"));
+      };
       worker.stdin.on("error", () => {
         if (!signal.aborted) failed();
       });
       const reply = (message: unknown) => {
-        if (!signal.aborted && worker.stdin.writable)
+        if (!workerAbort.signal.aborted && worker.stdin.writable)
           worker.stdin.write(JSON.stringify(message) + "\n");
       };
       let result: StageSummary | undefined;
@@ -248,17 +259,19 @@ export function makeExecutors(
         try {
           const message: StageSummary | WorkerRequest | WorkerProgressMessage = JSON.parse(line);
           if ("task" in message) {
-            if (signal.aborted) return;
+            if (workerAbort.signal.aborted) return;
+            const { recheck, requestId, ...request } = message;
             if (snapshot.cacheOnly && !snapshot.recheck) {
-              reply({ error: "checkpoint" });
+              reply({ error: "checkpoint", ...(requestId !== undefined && { requestId }) });
               return;
             }
-            const { recheck, ...request } = message;
-            void invokeWrite(request, signal, () => reserve(recheck)).then((outcome) => {
-              if (outcome.error && outcome.error !== "invalid-structured-output")
-                lastProviderError = outcome.error;
-              reply(outcome);
-            });
+            void invokeWrite(request, workerAbort.signal, () => reserve(recheck)).then(
+              (outcome) => {
+                if (outcome.error && outcome.error !== "invalid-structured-output")
+                  lastProviderError = outcome.error;
+                reply({ ...outcome, ...(requestId !== undefined && { requestId }) });
+              },
+            );
           } else if ("phase" in message) {
             progress(message.percent, formatProgressDetail(message));
           } else if ("processed" in message) {
@@ -274,6 +287,7 @@ export function makeExecutors(
       });
       worker.once("error", failed);
       worker.once("close", (code) => {
+        cleanupSignals();
         if (code || !result || signal.aborted) return failed();
         if (result.error) return reject(new Error(result.error));
         if (stage !== "pending-confirm" && stage !== "review") return resolve(result);

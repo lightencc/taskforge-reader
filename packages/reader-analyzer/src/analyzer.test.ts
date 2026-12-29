@@ -20,6 +20,7 @@ import {
   analyzeHotspots,
   compileMap,
   confirmNode,
+  createGitAnchorResolver,
   currentRevision,
   detectLanguage,
   extractSymbols,
@@ -642,4 +643,54 @@ it("disambiguates duplicate package names across Rust and JS manifests", () => {
     to: "app-core",
     confidence: "authoritative",
   });
+});
+
+it("createGitAnchorResolver matches resolveGitAnchor across exact, moved, changed, and lost anchors", () => {
+  using f = fixture({
+    "src/a.ts":
+      "export function alpha() {\n  return 1;\n}\nexport function beta() {\n  return 2;\n}\n",
+    "src/b.ts": "export function gamma() {\n  return 3;\n}\n",
+    "src/c.ts": "export function delta() {\n  return 4;\n}\n",
+  });
+  const rev = currentRevision(f.root);
+  const makeAnchor = (
+    path: string,
+    range: [number, number],
+    sym: string,
+    snippet: string,
+  ): CodeAnchor => ({
+    type: "code",
+    path,
+    range,
+    sym,
+    rev,
+    snippet,
+    snippetHash: hashNormalizedSnippet(snippet, "ts"),
+  });
+
+  const a1 = makeAnchor("src/a.ts", [1, 3], "alpha", "export function alpha() {\n  return 1;\n}");
+  const a2 = makeAnchor("src/a.ts", [4, 6], "beta", "export function beta() {\n  return 2;\n}");
+  const b1 = makeAnchor("src/b.ts", [1, 3], "gamma", "export function gamma() {\n  return 3;\n}");
+  const c1 = makeAnchor("src/c.ts", [1, 3], "delta", "export function delta() {\n  return 4;\n}");
+  const unreachable: CodeAnchor = { ...a1, rev: { ...rev, commit: "1".repeat(40) } };
+
+  // Rename src/b.ts with shifted lines, delete src/c.ts, keep src/a.ts exact
+  git(f.root, ["mv", "src/b.ts", "src/b-renamed.ts"]);
+  f.write("src/b-renamed.ts", "\nexport function gamma() {\n  return 3;\n}\n");
+  NodeFS.rmSync(NodePath.join(f.root, "src/c.ts"));
+  f.commit();
+
+  const resolveBatch = createGitAnchorResolver(f.root);
+  for (const anchor of [a1, a2, b1, c1, unreachable, a1, b1]) {
+    expect(resolveBatch(anchor)).toEqual(resolveGitAnchor(f.root, anchor));
+  }
+  expect(resolveBatch(a1).status).toBe("exact");
+  expect(resolveBatch(a2).status).toBe("exact");
+  expect(resolveBatch(b1)).toMatchObject({
+    status: "moved",
+    resolvedPath: "src/b-renamed.ts",
+    resolvedRange: [2, 4],
+  });
+  expect(resolveBatch(c1).status).toBe("lost");
+  expect(resolveBatch(unreachable)).toMatchObject({ status: "lost", revisionReachable: false });
 });
