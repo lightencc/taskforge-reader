@@ -2,12 +2,11 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { hasUnsavedFiles } from "~/components/files/projectFilesQueryState";
 import { Button } from "~/components/ui/button";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { openSymbolMap, querySymbol, SymbolButtons, symbolFileHash } from "./SymbolSelection";
+import { openSymbolMap, SymbolButtons, symbolFileHash } from "./SymbolSelection";
 import { useReaderWorkspace } from "./useReaderWorkspace";
 
 type Point = { line: number; character: number };
@@ -98,12 +97,7 @@ function FilePreviewSymbolBar({
   const workspace =
     path && contents !== undefined && current?.workspaceRoot === workspaceRoot ? current : null;
   const [selected, setSelected] = useState<ReturnType<typeof identify>>();
-  const [navigation, setNavigation] = useState<AbortController>();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel pending map navigation when its source panel closes.
-  useEffect(() => () => navigation?.abort(), [navigation]);
   const dismiss = useEffectEvent(() => {
-    navigation?.abort();
-    setNavigation(undefined);
     setSelected(undefined);
   });
   const readSelection = useEffectEvent((container: HTMLElement) => {
@@ -114,40 +108,29 @@ function FilePreviewSymbolBar({
       (root && selectionOf(root)) ?? (selections?.length === 1 ? selections[0] : undefined);
     setSelected(range ? identify(contents, range, false) : undefined);
   });
-  const open = useEffectEvent(
-    async (token: NonNullable<typeof selected>, action: "wiki" | "map") => {
-      if (!workspace || !path || contents === undefined) return;
-      dismiss();
-      const symbolTarget = {
-        ...token,
-        path,
-        workspaceRoot: workspace.workspaceRoot,
-        fileHash: symbolFileHash(contents),
-      };
-      if (action === "map" && !hasUnsavedFiles(threadRef.environmentId, workspace.workspaceRoot)) {
-        const controller = new AbortController();
-        setNavigation(controller);
-        const result = await querySymbol(workspace, symbolTarget, "details", {
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        setNavigation(undefined);
-        if (result?.wiki && !hasUnsavedFiles(threadRef.environmentId, workspace.workspaceRoot)) {
-          openSymbolMap(workspace, result.wiki, gt);
-          return;
-        }
-      }
-      useRightPanelStore.getState().openReaderSurface(threadRef, {
-        kind: "reader",
-        id: "reader:symbol:" + JSON.stringify(symbolTarget),
-        subkind: "symbol-wiki",
-        title: token.line + ":" + token.column + " · " + token.name,
-        path,
-        startLine: token.line,
-        symbolTarget,
-      });
-    },
-  );
+  const open = useEffectEvent((token: NonNullable<typeof selected>, action: "wiki" | "map") => {
+    if (!workspace || !path || contents === undefined) return;
+    dismiss();
+    const symbolTarget = {
+      ...token,
+      path,
+      workspaceRoot: workspace.workspaceRoot,
+      fileHash: symbolFileHash(contents),
+    };
+    if (action === "map") {
+      openSymbolMap(workspace, symbolTarget, gt);
+      return;
+    }
+    useRightPanelStore.getState().openReaderSurface(threadRef, {
+      kind: "reader",
+      id: "reader:symbol:" + JSON.stringify(symbolTarget),
+      subkind: "symbol-wiki",
+      title: token.line + ":" + token.column + " · " + token.name,
+      path,
+      startLine: token.line,
+      symbolTarget,
+    });
+  });
   const onContextMenu = useEffectEvent((event: MouseEvent) => {
     const api = readLocalApi();
     const container = anchorRef.current?.parentElement;
@@ -172,7 +155,7 @@ function FilePreviewSymbolBar({
         contextMenuSourceOf(event),
       )
       .then((id) => {
-        if (id === "wiki" || id === "map") void open(token, id);
+        if (id === "wiki" || id === "map") open(token, id);
       });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Attach capture listeners to the parent preview container while mounted.
@@ -201,16 +184,10 @@ function FilePreviewSymbolBar({
   return (
     <>
       <span ref={anchorRef} className="hidden" />
-      {navigation && (
-        <div className="flex items-center justify-between border-t bg-popover p-1.5 text-xs">
-          <span role="status">{gt`Checking…`}</span>
-          <Button size="xs" variant="ghost" onClick={dismiss}>{gt`Cancel`}</Button>
-        </div>
-      )}
       {workspace && selected && (
         <div className="flex flex-wrap items-center gap-1 border-t bg-popover p-1.5 text-xs">
           <code className="max-w-36 truncate px-1">{selected.name}</code>
-          <SymbolButtons open={(action) => void open(selected, action)} />
+          <SymbolButtons open={(action) => open(selected, action)} />
           <Button size="xs" variant="ghost" onClick={dismiss}>{gt`Close`}</Button>
         </div>
       )}

@@ -2351,6 +2351,92 @@ describe("Reader Wiki jobs", () => {
     }),
   );
 
+  it.live(
+    "rechecks saved Swift and Kotlin Wiki citations and keeps unrelated quality warnings",
+    () =>
+      Effect.gen(function* () {
+        using f = fixture();
+        const files = ["main.swift", "Test.kt"];
+        const snippets = ["struct Main { // entry", "class Test { // entry"];
+        files.forEach((path, i) =>
+          f.write(path, "// don't parse this as a quote\n" + snippets[i] + "\n}\n"),
+        );
+        const rev = { commit: f.commit(), dirtyHash: null };
+        const anchors = files.map((path, i) => ({
+          type: "code" as const,
+          path,
+          range: [2, 2] as const,
+          rev,
+          snippet: snippets[i]!,
+          snippetHash: hashNormalizedSnippet(snippets[i]!),
+        }));
+        f.db.saveDraft(
+          f.root,
+          {
+            schemaVersion: 1,
+            id: "architecture",
+            aliases: [],
+            kind: "architecture",
+            layer: "L2",
+            title: "Architecture",
+            summary: "Fixture",
+            status: "draft",
+            provenance: { author: "analyzer", atRevision: rev },
+            anchors,
+            refs: {},
+            body: "Fixture。[^1][^2]",
+          },
+          {
+            passed: false,
+            rules: [],
+            violations: [
+              { rule: "Q3", pageId: "architecture", message: "Unresolved citation 1" },
+              {
+                rule: "Q8",
+                pageId: "architecture",
+                message: "Length outside the recommended range",
+              },
+            ],
+          },
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* ReaderService.ReaderService;
+          const read = () =>
+            Effect.gen(function* () {
+              const model = yield* service.getModel({ projectId });
+              return yield* service.getModelNode({
+                projectId,
+                snapshot: model.snapshot,
+                nodeId: "architecture",
+              });
+            });
+          const page = yield* read();
+          assert.deepStrictEqual(
+            page.evidence.map((e) => e.status),
+            ["exact", "exact"],
+          );
+          assert.deepStrictEqual(page.qualityIssues, ["正文篇幅未达到建议范围"]);
+          for (const anchor of anchors) {
+            const ref = yield* service.resolveCodeRef({
+              cwd: f.root,
+              path: anchor.path,
+              startLine: 2,
+              endLine: 2,
+              rev,
+              snippetHash: anchor.snippetHash,
+              snippet: anchor.snippet,
+            });
+            assert.strictEqual(ref.codeRef.status, "exact");
+            assert.deepStrictEqual(ref.codeRef.resolvedRange, [2, 2]);
+          }
+          f.write("main.swift", "// changed\nstruct Different {\n}\n");
+          const changed = yield* read();
+          assert.strictEqual(changed.evidence[0]?.status, "lost");
+          assert.include(changed.qualityIssues ?? [], "部分引用无法核实");
+        }).pipe(Effect.scoped, Effect.provide(f.deps));
+      }),
+  );
+
   it.live("publishes a local outline without selecting or invoking a model", () =>
     Effect.gen(function* () {
       using f = fixture();

@@ -221,9 +221,18 @@ export const makeReaderModel = Effect.fn("ReaderService.makeModel")(function* (
       node.status === "draft" && drafts
         ? yield* Effect.try({ try: () => drafts.draftViolations(root, node.id), catch: mapFailure })
         : [];
+    const currentIssues = issues.filter((issue) => {
+      if (issue.rule !== "Q3" || issue.pageId !== node.id) return true;
+      const match = /^Unresolved citation (\d+)$/.exec(issue.message);
+      if (!match) return true;
+      const item = evidence[Number(match[1]) - 1];
+      return (
+        !item || item.step !== undefined || (item.status !== "exact" && item.status !== "moved")
+      );
+    });
     const qualityIssues = Array.from(
       new Set(
-        issues.map(
+        currentIssues.map(
           (v) =>
             (
               {

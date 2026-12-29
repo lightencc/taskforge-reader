@@ -1,3 +1,4 @@
+import { maskLiterals } from "@taskforge-reader/analyzer";
 import type {
   ReaderCodeEvidence,
   ReaderCodeQuery,
@@ -150,19 +151,48 @@ export async function symbolWiki(
         evidence.push(item);
     }
   }
-  if (!parsed && !resolved) {
-    if (details) {
-      const rank = (hit: Candidate) =>
-        Number(hit.path === at.path) + Number(languageOf(hit.path) === origin.language);
-      const matches = [
-        ...store.query("definition", name, 0, 60).filter((hit) => hit.name === name),
-        ...store.query("references", name, 0, 60),
-      ].filter((hit) => hit.path !== at.path || hit.line !== at.line || hit.column !== at.column);
-      collect(
-        matches.toSorted((a, b) => rank(b) - rank(a)),
-        "candidate",
-      );
+  function candidates() {
+    const matches = new Map<string, { hit: Candidate; rank: number }>();
+    const masked = new Map<string, string[]>();
+    for (const operation of ["definition", "incomingCalls", "references"] as const) {
+      for (const hit of store.query(operation, name, 0, 60)) {
+        if (
+          hit.name !== name ||
+          (hit.path === position.path &&
+            hit.line === position.line &&
+            hit.column === position.column)
+        )
+          continue;
+        const key = JSON.stringify([hit.path, hit.line, hit.column]);
+        if (matches.has(key)) continue;
+        const language = languageOf(hit.path);
+        let kind = operation === "definition" ? 3 : operation === "incomingCalls" ? 2 : 1;
+        if (operation === "references") {
+          let lines = masked.get(hit.path);
+          if (!lines) {
+            lines = maskLiterals(store.source(hit.path)?.text ?? "").split(/\r?\n/);
+            masked.set(hit.path, lines);
+          }
+          const line = lines[hit.line - 1] ?? "";
+          const offset = hit.column - 1;
+          if (!line.startsWith(name, offset)) kind = 0;
+          else if (language === "go" && /^\s*func\s+(?:\([^)]*\)\s*)?$/.test(line.slice(0, offset)))
+            kind = 3;
+          else if (/^\s*\(/.test(line.slice(offset + name.length))) kind = 2;
+        }
+        const rank =
+          (kind > 0 && language === source.language ? 8 : 0) +
+          2 * kind +
+          Number(hit.path === position.path);
+        matches.set(key, { hit, rank });
+      }
     }
+    return Array.from(matches.values())
+      .sort((a, b) => b.rank - a.rank)
+      .map(({ hit }) => hit);
+  }
+  if (!parsed && !resolved) {
+    if (details) collect(candidates(), "candidate");
     return { ...unavailable, symbolIssue: "unresolved", semantic, evidence };
   }
   const lines = source.text.split(/\r\n?|\n/);
@@ -222,26 +252,11 @@ export async function symbolWiki(
       const result = await navigate(operation, position);
       if (semantic !== "used") semantic = result.state;
       if (result.state === "used") collect(result.candidates, operation);
-      else if (operation === "references") {
-        collect(
-          store
-            .query("references", name, 0, 60)
-            .map((hit) => {
-              const line = checkedEvidence(store, hit)?.preview ?? "";
-              const call = line.includes(name + "(") && !line.startsWith("//");
-              return { hit, rank: Number(call) * 2 + Number(hit.path === position.path) };
-            })
-            .toSorted((a, b) => b.rank - a.rank)
-            .map(({ hit }) => hit)
-            .filter(
-              (hit) =>
-                hit.path !== position.path ||
-                hit.line !== position.line ||
-                hit.column !== position.column,
-            ),
-          "candidate",
-        );
-      } else if (operation === "incomingCalls") {
+      else if (operation === "references") collect(candidates(), "candidate");
+      else if (
+        operation === "incomingCalls" &&
+        !evidence.some((item) => item.relation === "candidate")
+      ) {
         collect(
           store.query(operation, name, 0, 12).filter((hit) => hit.name === name),
           "candidate",
