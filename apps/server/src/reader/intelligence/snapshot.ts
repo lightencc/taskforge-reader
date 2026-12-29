@@ -57,7 +57,7 @@ function allowedSourcePath(file: string) {
 }
 
 const buildFiles =
-  /^(?:package\.json|(?:ts|js)config(?:\.[\w-]+)?\.json|Cargo\.toml|go\.mod|pyproject\.toml|pom\.xml|build\.gradle(?:\.kts)?|Makefile|compile_commands\.json|compile_flags\.txt|CMakeLists\.txt|[^/]+\.csproj|Package\.swift)$/;
+  /^(?:package\.json|(?:ts|js)config(?:\.[\w-]+)?\.json|Cargo\.toml|go\.mod|pyrightconfig\.json|pyproject\.toml|pom\.xml|build\.gradle(?:\.kts)?|Makefile|compile_commands\.json|compile_flags\.txt|CMakeLists\.txt|[^/]+\.csproj|Package\.swift)$/;
 
 const languageOf = (file: string) => languages.get(NodePath.extname(file).slice(1).toLowerCase());
 export const isTypeScriptFamily = (language: string) =>
@@ -333,6 +333,12 @@ export const fingerprintOf = ({
 export async function inspectSource(root: string, file: string, previous?: Source) {
   const language = languageOf(file);
   return language ? inspectFile(root, file, language, previous) : null;
+}
+
+export async function readManifestText(root: string, file: string) {
+  if (!buildFiles.test(NodePath.basename(file))) return null;
+  const inspected = await inspectFile(root, file, "manifest").catch(() => null);
+  return inspected?.text ?? null;
 }
 
 async function inspectFile(root: string, file: string, language: string, previous?: Source) {
