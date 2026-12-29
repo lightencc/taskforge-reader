@@ -77,6 +77,8 @@ class MainActivity : NitroActivity() {
       if (
         url.startsWith("t3nitro://") ||
         url.startsWith("t3nitro-dev://") ||
+        url.startsWith("taskforge-reader://") ||
+        url.startsWith("taskforge-reader-dev://") ||
         url.startsWith("t3code://") ||
         url.startsWith("t3code-dev://") ||
         url.startsWith("t3code-preview://") ||

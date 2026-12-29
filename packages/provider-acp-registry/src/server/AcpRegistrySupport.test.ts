@@ -428,64 +428,67 @@ describe("AcpRegistrySupport", () => {
     });
   });
 
-  it.effect("installs into T3 home a package and launches its exposed command", () => {
-    const agent = makeAgent({
-      npx: { package: "@example/acp@V1.2.3", args: ["--stdio"] },
-    });
-    return Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-acp-registry-global-package-",
+  it.effect(
+    "installs into TaskForge Reader home a package and launches its exposed command",
+    () => {
+      const agent = makeAgent({
+        npx: { package: "@example/acp@V1.2.3", args: ["--stdio"] },
       });
-      const toolchain = yield* makeFakeNpmToolchain(cacheDir);
-      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
-        cacheDir,
-        toolsDir: `${cacheDir}/tools`,
-        registryUrl,
-      }).pipe(Effect.provideService(HostProcess.Environment, toolchain.environment));
+      return Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-acp-registry-global-package-",
+        });
+        const toolchain = yield* makeFakeNpmToolchain(cacheDir);
+        const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+          cacheDir,
+          toolsDir: `${cacheDir}/tools`,
+          registryUrl,
+        }).pipe(Effect.provideService(HostProcess.Environment, toolchain.environment));
 
-      const first = yield* resolver.resolve(settings(), "/workspace", toolchain.environment);
-      const second = yield* resolver.resolve(settings(), "/workspace", toolchain.environment);
+        const first = yield* resolver.resolve(settings(), "/workspace", toolchain.environment);
+        const second = yield* resolver.resolve(settings(), "/workspace", toolchain.environment);
 
-      expect(first.spawn).toMatchObject({
-        command: toolchain.executablePath,
-        args: ["--stdio"],
-        env: { PATH: expect.stringMatching(new RegExp(`^${toolchain.globalBin}:`, "u")) },
-      });
-      expect(second.spawn.command).toBe(toolchain.executablePath);
-      const npmCommands = yield* fileSystem.readFileString(toolchain.logPath);
-      expect(npmCommands.match(/^install --global /gmu)).toHaveLength(1);
-      expect(npmCommands).toContain("install --global @example/acp@V1.2.3");
+        expect(first.spawn).toMatchObject({
+          command: toolchain.executablePath,
+          args: ["--stdio"],
+          env: { PATH: expect.stringMatching(new RegExp(`^${toolchain.globalBin}:`, "u")) },
+        });
+        expect(second.spawn.command).toBe(toolchain.executablePath);
+        const npmCommands = yield* fileSystem.readFileString(toolchain.logPath);
+        expect(npmCommands.match(/^install --global /gmu)).toHaveLength(1);
+        expect(npmCommands).toContain("install --global @example/acp@V1.2.3");
 
-      // A missing npm bin link must not select an unrelated command from the user's PATH.
-      const userBin = `${cacheDir}/user-bin`;
-      yield* fileSystem.makeDirectory(userBin);
-      yield* fileSystem.writeFileString(`${userBin}/example-agent`, "#!/bin/sh\n");
-      yield* fileSystem.chmod(`${userBin}/example-agent`, 0o755);
-      yield* fileSystem.remove(toolchain.executablePath);
-      const userEnvironment = {
-        ...toolchain.environment,
-        PATH: `${userBin}:${toolchain.environment.PATH}`,
-      };
-      const repaired = yield* resolver.resolve(settings(), "/workspace", userEnvironment);
-      expect(repaired.spawn.command).toBe(toolchain.executablePath);
-      const repairCommands = yield* fileSystem.readFileString(toolchain.logPath);
-      expect(repairCommands.match(/^install --global /gmu)).toHaveLength(2);
+        // A missing npm bin link must not select an unrelated command from the user's PATH.
+        const userBin = `${cacheDir}/user-bin`;
+        yield* fileSystem.makeDirectory(userBin);
+        yield* fileSystem.writeFileString(`${userBin}/example-agent`, "#!/bin/sh\n");
+        yield* fileSystem.chmod(`${userBin}/example-agent`, 0o755);
+        yield* fileSystem.remove(toolchain.executablePath);
+        const userEnvironment = {
+          ...toolchain.environment,
+          PATH: `${userBin}:${toolchain.environment.PATH}`,
+        };
+        const repaired = yield* resolver.resolve(settings(), "/workspace", userEnvironment);
+        expect(repaired.spawn.command).toBe(toolchain.executablePath);
+        const repairCommands = yield* fileSystem.readFileString(toolchain.logPath);
+        expect(repairCommands.match(/^install --global /gmu)).toHaveLength(2);
 
-      yield* fileSystem.remove(toolchain.executablePath);
-      const failedRepair = yield* resolver
-        .resolve(settings(), "/workspace", { ...userEnvironment, npm_config_bin_links: "false" })
-        .pipe(Effect.flip);
-      expect(failedRepair.reason).toBe("install_failed");
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        layerResolver((request) =>
-          Effect.succeed(HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent)))),
+        yield* fileSystem.remove(toolchain.executablePath);
+        const failedRepair = yield* resolver
+          .resolve(settings(), "/workspace", { ...userEnvironment, npm_config_bin_links: "false" })
+          .pipe(Effect.flip);
+        expect(failedRepair.reason).toBe("install_failed");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerResolver((request) =>
+            Effect.succeed(HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent)))),
+          ),
         ),
-      ),
-    );
-  });
+      );
+    },
+  );
 
   it.effect("launches the managed uv command over a PATH command named after the agent", () => {
     const agent = makeAgent({

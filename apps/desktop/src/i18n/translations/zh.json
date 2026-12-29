@@ -1,6 +1,6 @@
 {
-  "8ef010f33ff874d2": "TaskForge Reader failed to start",
-  "2fe8d83a3a82f6c5": "This TaskForge Reader home is unavailable",
+  "8ef010f33ff874d2": "TaskForge Reader 启动失败",
+  "2fe8d83a3a82f6c5": "此 TaskForge Reader 主目录不可用",
   "dc7694ee14598270": "请输入正在此设备、局域网或 Tailscale 网络上运行的 TaskForge Reader 开发服务器的根 URL。",
   "be9c862bf6362cf6": "请输入包含 index.html 的构建目录的完整路径。",
   "2fcf62b16083c240": "无法保存前端偏好设置",
@@ -27,42 +27,41 @@
   "8ac85f6f6b935f15": "服务器没有输出任何内容。",
   "b61d8bbe6256f88c": ["版本 ", ["version"], "。TaskForge Reader 会在后台重试。日志：", ["logDir"]],
   "4f12f349194f1c68": "WSL 后端仍不可用",
-  "1f0546c43b56fda7": "本次启动 T3 Code 将使用 Windows 后端，并在下次启动应用时重试 WSL。",
+  "7827ccaf06d10d97": "本次启动 TaskForge Reader 将使用 Windows 后端，并在下次启动应用时重试 WSL。",
   "1d2cdba7f33a334f": "WSL 后端无法启动",
-  "c3833e8fb4e7d79b": "正在回退到 Windows 后端，以便打开 T3 Code。修复 WSL 发行版后，请在“设置 > 共享与访问”中重新启用 WSL 后端。",
-  "eb7a98801da6a8d7": "此 T3 主目录不可用",
-  "f2fcf18e12c0e62e": "另一个 T3 Code 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `t3 update`。如果旧版启动器无法更新，请运行 `t3 service uninstall`，并可使用当前 CLI 运行 `t3 service install` 重新安装。如果 `t3` 缺失或过旧，请使用 `npx t3@latest`，并在每条命令中通过 `--base-dir` 指定该服务的 T3 主目录。然后重新打开 T3 Code。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。",
-  "f8a451b31416092a": [
-    "T3 Code 后台服务正在使用此 T3 主目录（PID ",
+  "808fe25e15de479c": "正在回退到 Windows 后端，以便打开 TaskForge Reader。修复 WSL 发行版后，请在“设置 > 共享与访问”中重新启用 WSL 后端。",
+  "8f6aa6dab3e07d15": "另一个 TaskForge Reader 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `t3 update`。如果旧版启动器无法更新，请运行 `t3 service uninstall`，并可使用当前 CLI 运行 `t3 service install` 重新安装。如果 `t3` 缺失或过旧，请使用 `npx t3@latest`，并在每条命令中通过 `--base-dir` 指定该服务的 TaskForge Reader 主目录。然后重新打开 TaskForge Reader。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。",
+  "a8be3cab75a6f6d3": [
+    "TaskForge Reader 后台服务正在使用此 TaskForge Reader 主目录（PID ",
     ["pid"],
     "，端口 ",
     ["port"],
     "，版本 ",
     ["version"],
-    "）。请使用 `t3 service uninstall` 停止它，并通过 `--base-dir` 传入此 T3 主目录，然后重新打开 T3 Code。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
+    "）。请使用 `t3 service uninstall` 停止它，并通过 `--base-dir` 传入此 TaskForge Reader 主目录，然后重新打开 TaskForge Reader。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
   ],
-  "d330689bf4d09b3c": [
-    "T3 Code 后台服务正在使用此 T3 主目录（PID ",
+  "088cfb0903850c22": [
+    "TaskForge Reader 后台服务正在使用此 TaskForge Reader 主目录（PID ",
     ["pid"],
     "，端口 ",
     ["port"],
-    "）。请使用 `t3 service uninstall` 停止它，并通过 `--base-dir` 传入此 T3 主目录，然后重新打开 T3 Code。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
+    "）。请使用 `t3 service uninstall` 停止它，并通过 `--base-dir` 传入此 TaskForge Reader 主目录，然后重新打开 TaskForge Reader。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
   ],
-  "57a607f86f2e172e": [
-    "另一个 T3 Code 服务器（例如 `t3 serve`，或通过 SSH 启动的服务器）正在使用此 T3 主目录（PID ",
+  "65937408deaa533c": [
+    "另一个 TaskForge Reader 服务器（例如 `t3 serve`，或通过 SSH 启动的服务器）正在使用此 TaskForge Reader 主目录（PID ",
     ["pid"],
     "，端口 ",
     ["port"],
     "，版本 ",
     ["version"],
-    "）。如果是另一台机器上的 T3 Code 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 T3 Code。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
+    "）。如果是另一台机器上的 TaskForge Reader 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 TaskForge Reader。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
   ],
-  "ced465c680b76749": [
-    "另一个 T3 Code 服务器（例如 `t3 serve`，或通过 SSH 启动的服务器）正在使用此 T3 主目录（PID ",
+  "b0bc3e26628dd8c5": [
+    "另一个 TaskForge Reader 服务器（例如 `t3 serve`，或通过 SSH 启动的服务器）正在使用此 TaskForge Reader 主目录（PID ",
     ["pid"],
     "，端口 ",
     ["port"],
-    "）。如果是另一台机器上的 T3 Code 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 T3 Code。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
+    "）。如果是另一台机器上的 TaskForge Reader 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 TaskForge Reader。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
   ],
   "90ccaf218f2b1927": "设置屏幕录制",
   "bec9cd92b8557fb9": "设置辅助功能",

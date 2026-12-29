@@ -604,29 +604,29 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
         msg`${select(
           { status },
           {
-            inProgress: "Creating T3 threads",
-            completed: "Created T3 threads",
-            failed: "Failed to create T3 threads",
-            declined: "Declined to create T3 threads",
-            stopped: "Stopped creating T3 threads",
-            other: "Creating T3 threads",
+            inProgress: "Creating TaskForge Reader threads",
+            completed: "Created TaskForge Reader threads",
+            failed: "Failed to create TaskForge Reader threads",
+            declined: "Declined to create TaskForge Reader threads",
+            stopped: "Stopped creating TaskForge Reader threads",
+            other: "Creating TaskForge Reader threads",
           },
         )}`,
     },
   ],
   [
-    "Start\nStarting\nStarted\na T3 thread",
+    "Start\nStarting\nStarted\na TaskForge Reader thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Starting a T3 thread",
-            completed: "Started a T3 thread",
-            failed: "Failed to start a T3 thread",
-            declined: "Declined to start a T3 thread",
-            stopped: "Stopped starting a T3 thread",
-            other: "Starting a T3 thread",
+            inProgress: "Starting a TaskForge Reader thread",
+            completed: "Started a TaskForge Reader thread",
+            failed: "Failed to start a TaskForge Reader thread",
+            declined: "Declined to start a TaskForge Reader thread",
+            stopped: "Stopped starting a TaskForge Reader thread",
+            other: "Starting a TaskForge Reader thread",
           },
         )}`,
     },
@@ -638,63 +638,63 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
         msg`${select(
           { status },
           {
-            inProgress: "Listing T3 threads",
-            completed: "Listed T3 threads",
-            failed: "Failed to list T3 threads",
-            declined: "Declined to list T3 threads",
-            stopped: "Stopped listing T3 threads",
-            other: "Listing T3 threads",
+            inProgress: "Listing TaskForge Reader threads",
+            completed: "Listed TaskForge Reader threads",
+            failed: "Failed to list TaskForge Reader threads",
+            declined: "Declined to list TaskForge Reader threads",
+            stopped: "Stopped listing TaskForge Reader threads",
+            other: "Listing TaskForge Reader threads",
           },
         )}`,
     },
   ],
   [
-    "Read\nReading\nRead\na T3 thread",
+    "Read\nReading\nRead\na TaskForge Reader thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Reading a T3 thread",
-            completed: "Read a T3 thread",
-            failed: "Failed to read a T3 thread",
-            declined: "Declined to read a T3 thread",
-            stopped: "Stopped reading a T3 thread",
-            other: "Reading a T3 thread",
+            inProgress: "Reading a TaskForge Reader thread",
+            completed: "Read a TaskForge Reader thread",
+            failed: "Failed to read a TaskForge Reader thread",
+            declined: "Declined to read a TaskForge Reader thread",
+            stopped: "Stopped reading a TaskForge Reader thread",
+            other: "Reading a TaskForge Reader thread",
           },
         )}`,
     },
   ],
   [
-    "Send\nSending\nSent\nto a T3 thread",
+    "Send\nSending\nSent\nto a TaskForge Reader thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Sending to a T3 thread",
-            completed: "Sent to a T3 thread",
-            failed: "Failed to send to a T3 thread",
-            declined: "Declined to send to a T3 thread",
-            stopped: "Stopped sending to a T3 thread",
-            other: "Sending to a T3 thread",
+            inProgress: "Sending to a TaskForge Reader thread",
+            completed: "Sent to a TaskForge Reader thread",
+            failed: "Failed to send to a TaskForge Reader thread",
+            declined: "Declined to send to a TaskForge Reader thread",
+            stopped: "Stopped sending to a TaskForge Reader thread",
+            other: "Sending to a TaskForge Reader thread",
           },
         )}`,
     },
   ],
   [
-    "Wait\nWaiting\nWaited\nfor a T3 thread",
+    "Wait\nWaiting\nWaited\nfor a TaskForge Reader thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Waiting for a T3 thread",
-            completed: "Waited for a T3 thread",
-            failed: "Failed to wait for a T3 thread",
-            declined: "Declined to wait for a T3 thread",
-            stopped: "Stopped waiting for a T3 thread",
-            other: "Waiting for a T3 thread",
+            inProgress: "Waiting for a TaskForge Reader thread",
+            completed: "Waited for a TaskForge Reader thread",
+            failed: "Failed to wait for a TaskForge Reader thread",
+            declined: "Declined to wait for a TaskForge Reader thread",
+            stopped: "Stopped waiting for a TaskForge Reader thread",
+            other: "Waiting for a TaskForge Reader thread",
           },
         )}`,
     },
@@ -734,18 +734,18 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Interrupt\nInterrupting\nRequested an interrupt of\na T3 thread",
+    "Interrupt\nInterrupting\nRequested an interrupt of\na TaskForge Reader thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Interrupting a T3 thread",
-            completed: "Requested an interrupt of a T3 thread",
-            failed: "Failed to interrupt a T3 thread",
-            declined: "Declined to interrupt a T3 thread",
-            stopped: "Stopped interrupting a T3 thread",
-            other: "Interrupting a T3 thread",
+            inProgress: "Interrupting a TaskForge Reader thread",
+            completed: "Requested an interrupt of a TaskForge Reader thread",
+            failed: "Failed to interrupt a TaskForge Reader thread",
+            declined: "Declined to interrupt a TaskForge Reader thread",
+            stopped: "Stopped interrupting a TaskForge Reader thread",
+            other: "Interrupting a TaskForge Reader thread",
           },
         )}`,
     },
@@ -1539,12 +1539,12 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
         msg`${select(
           { status },
           {
-            inProgress: "Updating T3 thread metadata",
-            completed: "Updated T3 thread metadata",
-            failed: "Failed to update T3 thread metadata",
-            declined: "Declined to update T3 thread metadata",
-            stopped: "Stopped updating T3 thread metadata",
-            other: "Updating T3 thread metadata",
+            inProgress: "Updating TaskForge Reader thread metadata",
+            completed: "Updated TaskForge Reader thread metadata",
+            failed: "Failed to update TaskForge Reader thread metadata",
+            declined: "Declined to update TaskForge Reader thread metadata",
+            stopped: "Stopped updating TaskForge Reader thread metadata",
+            other: "Updating TaskForge Reader thread metadata",
           },
         )}`,
     },
