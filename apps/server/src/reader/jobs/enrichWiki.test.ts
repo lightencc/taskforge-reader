@@ -7,6 +7,7 @@ import {
   type Checkpoint,
   type VersionedCheckpoint,
 } from "./enrichWiki.ts";
+import { formatArticleValidationError, renderArticle } from "./wikiArticle.ts";
 import type { Article, WikiPlan } from "./wikiWriting.ts";
 
 const rev = { commit: "a".repeat(40), dirtyHash: null };
@@ -783,5 +784,83 @@ describe("DAG parallel wiki drafting and auditing", () => {
         progress: () => {},
       }),
     ).rejects.toMatchObject({ message: "validation:plan" });
+  });
+
+  it("allows loopback dev URLs only inside inline code backticks and formats actionable validation hints", () => {
+    const anchor = {
+      type: "code" as const,
+      path: "src/engine.ts",
+      range: [1, 4] as [number, number],
+      rev,
+      snippet: sourceContent,
+      snippetHash: "h",
+    };
+    const withInlineLoopback: Article = {
+      ...validArticle("入口服务默认监听本地回环地址"),
+      sections: [
+        {
+          ...validArticle().sections[0]!,
+          paragraphs: [
+            [
+              {
+                text: "服务启动后默认监听 `http://127.0.0.1:23001`、`http://127.0.0.1:${port}`、`http://localhost:` 与 `http://localhost:23001/api/health`，并支持 `http://[::1]:23001`。",
+                sources: [1],
+              },
+            ],
+          ],
+        },
+      ],
+    };
+    const rendered = renderArticle(
+      plan,
+      plan.pages[0]!,
+      withInlineLoopback,
+      [anchor],
+      rev,
+      "test-model",
+    );
+    expect(rendered.body).toContain("`http://127.0.0.1:23001`");
+
+    for (const forbidden of [
+      "服务监听 http://127.0.0.1:23001 端口",
+      "禁止外部地址 `https://example.com/api`",
+      "禁止混入外部地址 `http://localhost:23001 https://evil.com`",
+      "禁止凭据 `http://user:pass@localhost:23001`",
+      "禁止伪装主机 `http://localhost@evil.com`",
+      "禁止子域伪装 `http://localhost.evil.com`",
+      "禁止路径夹带外部链接 `http://127.0.0.1:23001/?next=https://evil.com`",
+      "禁止路径夹带凭据 `http://127.0.0.1:23001/http://u:p@evil.com`",
+      "`` ` ``http://127.0.0.1:23001`",
+      "`` ` ``[click](javascript:alert(1))`",
+    ]) {
+      const bad: Article = {
+        ...validArticle(),
+        sections: [
+          {
+            ...validArticle().sections[0]!,
+            code: { sources: [1], lang: "", title: "原始片段", content: "const x = 1;" },
+            paragraphs: [[{ text: forbidden, sources: [1] }]],
+          },
+        ],
+      };
+      expect(() => renderArticle(plan, plan.pages[0]!, bad, [anchor], rev, "test-model")).toThrow(
+        "使用非空纯文本",
+      );
+      const hint = formatArticleValidationError(
+        bad,
+        new Error("使用非空纯文本，避免链接或控制字符"),
+      );
+      // Valid empty `code.lang` must NOT mask the real paragraph violation
+      expect(hint).toContain("sections[0].paragraphs[0][0].text");
+    }
+
+    const proseHint = formatArticleValidationError(
+      {},
+      new Error("Expected primarily Chinese prose"),
+    );
+    expect(proseHint).toContain("反引号");
+
+    const diagramHint = formatArticleValidationError({}, new Error("图分组节点序号无效或重复"));
+    expect(diagramHint).toContain("diagram.nodes");
   });
 });

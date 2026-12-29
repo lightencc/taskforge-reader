@@ -25,6 +25,7 @@ import { CodeRefChip, openCodeRefInRightPanel } from "../CodeRefChip";
 import { attachReaderCodeRefToComposer } from "../readerCodeRefContext";
 import { displayName, evidenceKey, pageText } from "../cards/readerText";
 import { Architecture, Hotspots, isObject, Sequence } from "./Diagrams";
+import { formatWikiMarkdown } from "./wikiMarkdown";
 import {
   findNode,
   type ModelProps,
@@ -342,44 +343,53 @@ function Page({
   }
   const evidence = new Map<string, ReaderModelEvidence>();
   const files = new Set(node.relevantFiles);
+  const sourceFiles = new Set<string>(node.relevantFiles);
   for (const item of node.evidence) {
     evidence.set(evidenceKey(item), item);
-    if (item.anchor.type !== "external") files.delete(item.anchor.path);
-    if (item.resolvedPath) files.delete(item.resolvedPath);
+    if (item.anchor.type !== "external") {
+      files.delete(item.anchor.path);
+      if (item.resolvedPath && item.resolvedPath !== item.anchor.path) {
+        sourceFiles.delete(item.anchor.path);
+      }
+      sourceFiles.add(item.resolvedPath ?? item.anchor.path);
+    }
+    if (item.resolvedPath) {
+      files.delete(item.resolvedPath);
+    }
   }
+  const allSourceFiles = Array.from(sourceFiles).toSorted();
   const links = new Set<string>();
   const markdown =
     typeof node.body === "string"
-      ? pageText(node.body, node.title, node.summary).replace(
-          /^```[^\n]*\n[\s\S]*?^```[ \t]*$|`[^`\n]*`|\[\[([^\]\n]+)\]\]|\[\^(\d+)\](?!:)/gm,
-          (match, id: string | undefined, citation: string | undefined) => {
-            if (id) {
-              links.add(id);
-              const linked = findNode(model, id);
-              if (!linked) return gt`Missing page`;
-              const label = displayName(linked.title, m(pageKinds[linked.kind])).replace(
-                /[\\[\]]/g,
-                "\\$&",
-              );
-              return "[" + label + "](#reader-page-" + encodeURIComponent(id) + ")";
-            }
-            if (!citation) return match;
+      ? formatWikiMarkdown(pageText(node.body, node.title, node.summary), {
+          resolvePageLink: (id) => {
+            links.add(id);
+            const linked = findNode(model, id);
+            if (!linked) return gt`Missing page`;
+            const label = displayName(linked.title, m(pageKinds[linked.kind])).replace(
+              /[\\[\]]/g,
+              "\\$&",
+            );
+            return "[" + label + "](#reader-page-" + encodeURIComponent(id) + ")";
+          },
+          resolveCitation: (citation, compact) => {
             const item = node.evidence[Number(citation) - 1];
-            if (!item) return match;
+            if (!item) return null;
             const { anchor } = item;
             if (anchor.type === "external")
               return /^https?:\/\//i.test(anchor.url)
                 ? "[" + citation + "](<" + encodeURI(anchor.url) + ">)"
-                : match;
-            const label =
-              anchor.path.split("/").at(-1) +
-              (anchor.type === "code"
-                ? ":" +
-                  (anchor.range[0] === anchor.range[1] ? anchor.range[0] : anchor.range.join("–"))
-                : "");
+                : null;
+            const label = compact
+              ? "[" + citation + "]"
+              : anchor.path.split("/").at(-1) +
+                (anchor.type === "code"
+                  ? ":" +
+                    (anchor.range[0] === anchor.range[1] ? anchor.range[0] : anchor.range.join("–"))
+                  : "");
             return "[" + label.replace(/[\\[\]]/g, "\\$&") + "](#reader-evidence-" + citation + ")";
           },
-        )
+        })
       : "";
   const related = new Set([
     ...(node.parentId ? [node.parentId] : []),
@@ -419,6 +429,28 @@ function Page({
               parseRawHtml={false}
             />
           </div>
+        ) : null}
+        {!editing && allSourceFiles.length > 0 ? (
+          <details className="rounded-md border border-border/60 bg-muted/20 px-3 py-1.5 text-xs">
+            <summary className="cursor-pointer select-none font-medium text-muted-foreground hover:text-foreground">
+              {gt`Related files`} ({allSourceFiles.length})
+            </summary>
+            <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+              {allSourceFiles.map((file) => (
+                <li key={file}>
+                  <InlineButton
+                    onClick={() =>
+                      useRightPanelStore.getState().openFile(workspace.threadRef, file)
+                    }
+                  >
+                    <span className="font-mono text-2xs whitespace-normal wrap-anywhere">
+                      {file}
+                    </span>
+                  </InlineButton>
+                </li>
+              ))}
+            </ul>
+          </details>
         ) : null}
       </header>
       {!review && !editing && !draft && !changed ? (
