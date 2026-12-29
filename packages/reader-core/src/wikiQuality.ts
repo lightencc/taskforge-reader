@@ -87,8 +87,16 @@ export function checkWikiQuality(
             )
               issue("Q6_auto", p.id, "Missing diagram metadata: " + tag);
           }
+          const local = new Set(
+            Array.from(
+              source.matchAll(
+                /^\s*(?:participant )?(n\d+)(?=[[({]| as )|^\s*state "[^"]+" as (n\d+)|^\s*subgraph (g\d+)(?=\[)/gm,
+              ),
+              (m) => m[1] ?? m[2] ?? m[3],
+            ),
+          );
           for (const name of diagramNames(source))
-            if (!vocabulary.has(name))
+            if (!vocabulary.has(name) && !local.has(name))
               issue("Q6_auto", p.id, "Unknown diagram identifier: " + name);
           return "\n";
         },
@@ -100,6 +108,8 @@ export function checkWikiQuality(
       else if (dest.id !== p.id) incoming.add(dest.id);
     }
     const prose = markdown
+      .replace(/^- \[\[[^\]\n]+\]\] · .*$/gm, "")
+      .replace(/^\|.*\|\n(?=\|[ :|-]+\|$)/gm, "")
       .replace(/\[\[[^\]\n]+\]\]/g, "")
       .replace(/\x60[^\x60\n]*\x60/g, "")
       .replace(/^#{1,6}\s+.*$/gm, "");
@@ -122,6 +132,9 @@ export function checkWikiQuality(
     });
     // Attach citations written after terminal punctuation to the preceding sentence.
     const sentences = prose
+      // The model supplies one set of sources per table row, including multi-sentence cells.
+      .replace(/^\|.*\|$/gm, (row) => row.replace(/[。！？.!?]/g, " "))
+      .replace(/([。！？.!?])([”’」』])(?:[。！？.!?])?(?=[ \t]*\[\^\d+\])/g, "$2$1")
       .replace(/([。！？.!?])([ \t]*(?:\[\^\d+\][ \t]*)+)/g, "$2$1")
       .split(/[。！？!?]|\.(?=\s|$)|\n+/);
     for (const sentence of sentences) {
@@ -163,9 +176,9 @@ export function checkWikiQuality(
     }
     const limits =
       p.kind === "overview"
-        ? ([600, 1200] as const)
+        ? ([600, 3600] as const)
         : p.kind === "module" || p.kind === "flow"
-          ? ([500, 1500] as const)
+          ? ([500, 3600] as const)
           : null;
     if (
       limits &&

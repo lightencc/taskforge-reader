@@ -53,10 +53,26 @@ export function closeAllExceptPinnedTabs(current: ThreadRightPanelState): Thread
   };
 }
 
+export interface SymbolTarget {
+  readonly workspaceRoot: string;
+  readonly path: string;
+  readonly line: number;
+  readonly column: number;
+  readonly name: string;
+  readonly fileHash: string;
+}
+
 export interface ReaderSurface {
   readonly kind: "reader";
   readonly id: string;
-  readonly subkind: "coderef" | "page" | "note" | "projection-diff";
+  readonly symbolTarget?: SymbolTarget;
+  readonly fileHash?: string;
+  readonly focus?: {
+    readonly line: number;
+    readonly column: number;
+    readonly provenance?: "full-text";
+  };
+  readonly subkind: "symbol-wiki" | "coderef" | "page" | "note" | "projection-diff";
   readonly projectionDiff?: ReaderProjectionDiffInput;
   readonly tabMode?: FileTabMode;
   readonly path?: string;
@@ -92,6 +108,8 @@ function readerCodeRefSurface({ keepTab, ...target }: ReaderCodeRefTarget): Read
     target.rev?.commit,
     target.rev?.dirtyHash,
     target.nodeId,
+    ...(target.fileHash ? [target.fileHash] : []),
+    ...(target.focus ? [target.focus.line, target.focus.column] : []),
   ]);
   return {
     ...target,
@@ -147,8 +165,8 @@ export function keepReaderTab(surface: ReaderSurface): ReaderSurface {
 }
 
 export interface PanelActions {
-  openReaderCodeRef: (ref: ScopedThreadRef, target: ReaderCodeRefTarget) => void;
-  openReaderSurface: (ref: ScopedThreadRef, surface: ReaderSurface) => void;
+  openReaderCodeRef: (ref: ScopedThreadRef, target: ReaderCodeRefTarget) => true;
+  openReaderSurface: (ref: ScopedThreadRef, surface: ReaderSurface) => true;
   keepSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
 }
 
@@ -164,10 +182,12 @@ export function panelActions(
   automaticUpdate: Update,
   host: (ref: ScopedThreadRef) => ScopedThreadRef,
 ): PanelActions {
-  const open = (ref: ScopedThreadRef, surface: ReaderSurface) =>
+  const open = (ref: ScopedThreadRef, surface: ReaderSurface): true => {
     set((state) =>
       userAction(state, scopedThreadKey(ref), (current) => openReaderSurface(current, surface)),
     );
+    return true;
+  };
   return {
     openReaderCodeRef: (ref, target) => open(ref, readerCodeRefSurface(target)),
     openReaderSurface: open,

@@ -10,6 +10,17 @@ export { readerPanelAction } from "./uiVisibility";
 
 export function readerPanelMeta(surface: ReaderSurface) {
   const { subkind, path, startLine, endLine } = surface;
+  if (subkind === "symbol-wiki") {
+    const label = m(msg("Symbol Wiki"));
+    const target = surface.symbolTarget;
+    return {
+      title: surface.title ?? label,
+      Icon: BookOpen,
+      tooltip: target
+        ? `${label} · ${target.name} · ${target.path}:${target.line}:${target.column}`
+        : (surface.title ?? label),
+    };
+  }
   if (subkind === "projection-diff") {
     return {
       title: surface.title ?? m(msg("Diff")),
@@ -23,8 +34,9 @@ export function readerPanelMeta(surface: ReaderSurface) {
       : subkind === "note"
         ? m(msg("Note"))
         : m(msg("Code reference"));
-  const range =
-    startLine === undefined
+  const range = surface.focus
+    ? `:${surface.focus.line}:${surface.focus.column}`
+    : startLine === undefined
       ? ""
       : `:${startLine}${endLine !== undefined && endLine !== startLine ? `-${endLine}` : ""}`;
   return {

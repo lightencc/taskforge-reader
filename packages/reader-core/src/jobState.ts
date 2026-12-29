@@ -29,7 +29,10 @@ const pending = (id: string): ReaderJobStage => ({
   error: null,
 });
 export function createReaderJob(
-  input: Pick<ReaderJobSnapshot, "jobId" | "projectId" | "kind" | "startedAt" | "scope" | "ai">,
+  input: Pick<
+    ReaderJobSnapshot,
+    "jobId" | "projectId" | "kind" | "startedAt" | "scope" | "ai" | "wikiModel" | "recovery"
+  >,
 ): ReaderJobSnapshot {
   const stages = Object.keys(weights[input.kind]).map(pending);
   return {
@@ -50,13 +53,14 @@ export type ReaderJobEvent =
   | {
       type: "finish";
       stage: string;
+      review?: NonNullable<ReaderJobSnapshot["review"]>;
       scope?: NonNullable<ReaderJobSnapshot["scope"]>;
       status?: "done" | "warning" | "skipped";
       detail?: string;
     }
   | { type: "fail"; error: string }
   | { type: "cancel" | "interrupt" | "resume" }
-  | { type: "retry"; mode: "from-failed" | "from-start" };
+  | { type: "retry"; mode: "from-failed" | "from-start" | "recover" | "recheck" };
 export function advanceReaderJob(
   job: ReaderJobSnapshot,
   event: ReaderJobEvent,
@@ -104,7 +108,7 @@ export function advanceReaderJob(
       const next = stages[i + 1];
       detail = "";
       if (next) stageId = next.id;
-      else phase = "done";
+      else phase = event.review?.blocked ? "partial" : "done";
       break;
     }
     case "cancel":
@@ -124,9 +128,16 @@ export function advanceReaderJob(
       requireState(
         event.type === "resume"
           ? phase === "interrupted"
-          : phase === "failed" || phase === "cancelled",
+          : event.type === "retry" && event.mode === "recheck"
+            ? phase === "partial" && !job.recheck && !!job.review?.keys.length
+            : phase === "failed" || phase === "cancelled",
       );
-      if (event.type === "retry" && event.mode === "from-start") {
+      if (event.type === "retry" && event.mode === "recheck") {
+        const start = stages.findIndex((s) => s.id === "behavior" || s.id === "redraft");
+        requireState(start >= 0);
+        stageId = stages[start]!.id;
+        for (let j = start; j < stages.length; j++) stages[j] = pending(stages[j]!.id);
+      } else if (event.type === "retry" && event.mode === "from-start") {
         stages.splice(0, stages.length, ...stages.map((s) => pending(s.id)));
         stageId = stages[0]!.id;
       } else stages[i] = pending(current.id);
@@ -155,15 +166,31 @@ export function advanceReaderJob(
     elapsed > 0
       ? Math.ceil((elapsed * (100 - progress)) / progress)
       : null;
+  const { review, cacheOnly, recheck, ...base } = job;
+  const restart = event.type === "retry" && event.mode === "from-start";
   return {
-    ...job,
+    ...base,
+    ...(!restart &&
+      (cacheOnly || (event.type === "retry" && event.mode === "recover")) && { cacheOnly: true }),
+    ...(!restart &&
+      (recheck || (event.type === "retry" && event.mode === "recheck")) && { recheck: true }),
+    ...(!restart && review && { review }),
+    ...(event.type === "finish" && event.review && { review: event.review }),
     ...(event.type === "finish" && event.scope && { scope: event.scope }),
     sequence: job.sequence + 1,
     phase,
     currentStage: stageId,
     currentStep: detail,
     stages,
-    percent: Math.max(job.percent, Math.floor(progress)),
+    percent:
+      phase === "done"
+        ? 100
+        : phase === "partial" && event.type === "finish" && event.review
+          ? Math.floor((100 * event.review.ready) / (event.review.ready + event.review.blocked))
+          : Math.min(
+              99,
+              Math.max(restart || job.phase === "partial" ? 0 : job.percent, Math.floor(progress)),
+            ),
     etaSeconds,
     endedAt: phase === "running" || phase === "queued" ? null : at,
   };

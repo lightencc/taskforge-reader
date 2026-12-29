@@ -11,7 +11,7 @@ it("separates seven weighted generation stages from human confirmation", () => {
     const before = job;
     job = advanceReaderJob(job, { type: "start", stage: s.id }, at);
     expect(job.sequence).toBe(before.sequence + 1);
-    if (s.id === "pending-confirm") expect(job.percent).toBe(100);
+    if (s.id === "pending-confirm") expect(job.percent).toBe(99);
     job = advanceReaderJob(
       job,
       { type: "progress", stage: s.id, percent: 55, detail: "step" },
@@ -39,7 +39,7 @@ it("preserves completed incremental stages on failure and resumes interrupted wo
   expect(job.stages[1]?.error).toBe("parser failed");
   const restart = advanceReaderJob(job, { type: "retry", mode: "from-start" }, at);
   expect(restart.currentStage).toBe("changes");
-  expect(restart.percent).toBe(job.percent);
+  expect(restart.percent).toBe(0);
   job = advanceReaderJob(job, { type: "retry", mode: "from-failed" }, at);
   expect(job.stages[0]?.status).toBe("done");
   expect(job.currentStage).toBe("dependencies");

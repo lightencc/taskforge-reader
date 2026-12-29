@@ -57,6 +57,36 @@ it("validates paths and revisions before committing any part of a batch", () => 
   expect(f.store.listProposals(f.ctx.workspace.repoRoot)).toEqual([]);
   expect(f.store.listDrafts(f.ctx.workspace.repoRoot)).toEqual([]);
 });
+it("批量提交不能借别名覆盖待复核草稿，也不能伪造审校结果", () => {
+  using f = fixture();
+  const root = f.ctx.workspace.repoRoot;
+  callReaderTool(f.ctx, "reader_submit_wiki_draft", { pages: [page] });
+  const blocked = {
+    ...f.store.listDrafts(root)[0]!,
+    audit: {
+      rounds: 3,
+      revisions: 2,
+      attempts: 3,
+      issues: [{ key: page.id, reason: "遗漏前置条件", scope: "group" as const }],
+    },
+  };
+  expect(
+    f.store.saveDraft(root, blocked, { passed: false, violations: [], rules: [] })
+      .needsManualAttention,
+  ).toBe(true);
+  for (const replacement of [
+    page,
+    { ...page, id: "alias", aliases: [page.id] },
+    { ...page, id: "forged", audit: { issues: [] } },
+  ]) {
+    expect(() =>
+      callReaderTool(f.ctx, "reader_submit_wiki_draft", {
+        pages: [{ ...page, id: "other" }, replacement],
+      }),
+    ).toThrow("待复核");
+    expect(f.store.listDrafts(root)).toEqual([blocked]);
+  }
+});
 it("stages proposals and failed revisions without changing a confirmed file", () => {
   using f = fixture();
   const before = NodeFS.readFileSync(f.modelFile);

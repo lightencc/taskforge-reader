@@ -1,7 +1,11 @@
+import type { Notes } from "../ReaderNotes.ts";
+import { ReaderWikiModel } from "./ReaderWikiModel.ts";
 import { ReaderJobRunner, ReaderSqliteStore } from "@taskforge-reader/mcp";
 import {
+  ModelSelection,
   READER_JOB_METHODS,
   ReaderJobError,
+  ReaderWikiPreflight,
   type ReaderJobSnapshot,
   type ReaderJobTarget,
   type ReaderJobWorkspace,
@@ -9,19 +13,27 @@ import {
   type ReaderStartJobInput,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Equal from "effect/Equal";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
-import { makeExecutors } from "./executors.ts";
+import { makeExecutors, runPreflight } from "./executors.ts";
 
+const invalidStorage = new ReaderJobError({ code: "storage" });
+const invalidModel = new ReaderJobError({ code: "model" });
+const decodePreflight = Schema.decodeUnknownEffect(ReaderWikiPreflight);
+const decodeModel = Schema.decodeEffect(ModelSelection);
 export const makeReaderJobs = Effect.fn("ReaderService.makeJobs")(function* (
   stateDir: string | undefined,
+  listNotes: Notes["listNotes"],
 ) {
+  const wiki = Option.getOrUndefined(yield* Effect.serviceOption(ReaderWikiModel));
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const projects = yield* ProjectService.ProjectService;
@@ -85,19 +97,35 @@ export const makeReaderJobs = Effect.fn("ReaderService.makeJobs")(function* (
     return { jobs, root, snapshot: saved.snapshot };
   });
 
+  const protectedPages = Effect.fn("ReaderService.protectedPages")(function* (
+    input: ReaderJobWorkspace,
+  ) {
+    const entries = yield* listNotes(input).pipe(Effect.mapError(() => invalidStorage));
+    return entries.flatMap((n) => (n.anchor.nodeId ? [n.anchor.nodeId] : []));
+  });
   const startJob = Effect.fn("ReaderService.startJob")(function* (input: ReaderStartJobInput) {
     const { jobs, root } = yield* workspace(input);
+    if (!wiki || !input.ai) return yield* new ReaderJobError({ code: "model" });
+    const wikiModel = yield* wiki.select(input.projectId);
+    if (input.wikiModel && !Equal.equals(input.wikiModel, wikiModel))
+      return yield* new ReaderJobError({ code: "model" });
+    const linked = yield* protectedPages(input);
     const latest = jobs.store.listJobs(input.projectId, root, 1)[0];
     if (latest?.phase === "running" || latest?.phase === "queued") {
       return yield* new ReaderJobError({ code: "active" });
     }
-    return jobs.startJob({
+    const started = jobs.startJob({
       projectId: input.projectId,
       repoRoot: root,
       kind: input.kind,
-      ...(input.ai ? { ai: true } : {}),
-      executors: makeExecutors(host, jobs.store),
+      ai: true,
+      wikiModel,
+      executors: makeExecutors(host, jobs.store, (request, signal) =>
+        wiki.write(wikiModel, request, signal),
+      ),
     });
+    jobs.store.cacheStage(started.jobId, "data:notes", linked);
+    return started;
   });
   const getJob = Effect.fn("ReaderService.getJob")(function* (input: ReaderJobTarget) {
     return (yield* target(input)).snapshot;
@@ -111,18 +139,110 @@ export const makeReaderJobs = Effect.fn("ReaderService.makeJobs")(function* (
   });
   const retryJob = Effect.fn("ReaderService.retryJob")(function* (input: ReaderRetryJobInput) {
     const { jobs, root, snapshot } = yield* target(input);
+    if (!wiki || !snapshot.wikiModel) return yield* new ReaderJobError({ code: "model" });
+    const linked = yield* protectedPages(input);
+    const saved = yield* decodeModel(snapshot.wikiModel).pipe(Effect.mapError(() => invalidModel));
+    const wikiModel = yield* wiki.select(input.projectId, saved);
+    if (!Equal.equals(saved, wikiModel)) return yield* new ReaderJobError({ code: "model" });
+    if (input.mode === "preflight" || input.mode === "hybrid") {
+      const latest = () => jobs.store.listJobs(input.projectId, root, 1)[0];
+      const unavailable = new ReaderJobError({ code: "unavailable" });
+      if (
+        snapshot.kind !== "wiki-full" ||
+        snapshot.phase !== "failed" ||
+        snapshot.recovery ||
+        snapshot.recheck ||
+        snapshot.currentStage !== "behavior" ||
+        latest()?.jobId !== input.jobId ||
+        saved.instanceId !== "codex" ||
+        saved.model !== "gpt-6.3-astra" ||
+        linked.length ||
+        jobs.store.listDrafts(root).length
+      )
+        return yield* unavailable;
+      const candidate = yield* Effect.tryPromise({
+        try: (signal) => runPreflight(host, root, input.jobId, snapshot.sequence, signal),
+        catch: () => unavailable,
+      });
+      const summary = yield* decodePreflight(candidate).pipe(Effect.mapError(() => unavailable));
+      if (
+        summary.sourceJobId !== input.jobId ||
+        latest()?.jobId !== input.jobId ||
+        latest()?.sequence !== snapshot.sequence
+      )
+        return yield* unavailable;
+      if (input.mode === "preflight") return { ...snapshot, preflight: summary };
+      const approval = input.approval;
+      const requested = { ...saved, options: [{ id: "reasoningEffort", value: "high" }] };
+      if (
+        !approval ||
+        !summary.reusable.length ||
+        approval.receipt !== summary.receipt ||
+        approval.budget !== summary.budget ||
+        !Equal.equals(requested, approval.model)
+      )
+        return yield* unavailable;
+      const high = yield* wiki.select(input.projectId, requested);
+      if (!Equal.equals(requested, high)) return yield* invalidModel;
+      if (
+        (yield* protectedPages(input)).length ||
+        latest()?.jobId !== input.jobId ||
+        latest()?.sequence !== snapshot.sequence ||
+        jobs.store.listDrafts(root).length
+      )
+        return yield* unavailable;
+      const { sourceJobId, receipt, budget } = summary;
+      return jobs.startJob({
+        projectId: input.projectId,
+        repoRoot: root,
+        kind: "wiki-full",
+        ai: true,
+        wikiModel: high,
+        recovery: { sourceJobId, receipt, budget },
+        executors: makeExecutors(host, jobs.store, (request, signal) =>
+          wiki.write(high, request, signal),
+        ),
+      });
+    }
+    const recoverable =
+      !snapshot.recheck &&
+      !snapshot.recovery &&
+      snapshot.stages.some(
+        (s) =>
+          s.status === "failed" &&
+          s.detail?.startsWith("group-audit:3:") &&
+          s.error?.startsWith("validation:"),
+      );
     if (
       jobs.store.listJobs(input.projectId, root, 1)[0]?.jobId !== input.jobId ||
-      (input.mode === "resume"
-        ? snapshot.phase !== "interrupted"
-        : snapshot.phase !== "failed" && snapshot.phase !== "cancelled")
+      (input.mode === "from-start" &&
+        (snapshot.cacheOnly || snapshot.recheck || snapshot.recovery || recoverable)) ||
+      (input.mode === "recover" &&
+        (snapshot.recheck ||
+          snapshot.recovery ||
+          !["behavior", "redraft"].includes(snapshot.currentStage) ||
+          !jobs.store.getStage(input.jobId, "data:audit:book:2"))) ||
+      (input.mode === "recheck"
+        ? snapshot.phase !== "partial" || snapshot.recheck || !snapshot.review?.keys.length
+        : input.mode === "resume"
+          ? snapshot.phase !== "interrupted"
+          : snapshot.phase !== "failed" && snapshot.phase !== "cancelled")
     ) {
       return yield* new ReaderJobError({ code: "unavailable" });
     }
-    const executors = makeExecutors(host, jobs.store);
-    return input.mode === "resume"
-      ? jobs.resumeJob(input.jobId, executors)
-      : jobs.retryJob(input.jobId, input.mode, executors);
+    const executors = makeExecutors(host, jobs.store, (request, signal) =>
+      wiki.write(wikiModel, request, signal),
+    );
+    const current = jobs.getJob(input.jobId);
+    if (current?.sequence !== snapshot.sequence)
+      return yield* new ReaderJobError({ code: "unavailable" });
+    const mode = input.mode === "from-failed" && recoverable ? "recover" : input.mode;
+    const restarted =
+      mode === "resume"
+        ? jobs.resumeJob(input.jobId, executors)
+        : jobs.retryJob(input.jobId, mode, executors);
+    jobs.store.cacheStage(input.jobId, "data:notes", linked);
+    return restarted;
   });
   const subscribeJobs = (input: ReaderJobWorkspace) =>
     Stream.callback<ReaderJobSnapshot | null, ReaderJobError>(

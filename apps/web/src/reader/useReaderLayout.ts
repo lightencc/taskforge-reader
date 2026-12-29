@@ -57,7 +57,11 @@ export function useReaderLayout(thread: ScopedThreadRef | null) {
     let changed = false;
     const snapshot = (): ReaderLayout => {
       const panel = useRightPanelStore.getState().byThreadKey[key];
-      const tabs = panel?.surfaces.filter((t) => t.kind === "reader") ?? [];
+      const tabs =
+        panel?.surfaces.filter(
+          (t): t is ReaderLayout["tabs"][number] =>
+            t.kind === "reader" && t.subkind !== "symbol-wiki",
+        ) ?? [];
       const active = tabs.find((t) => t.id === panel?.activeSurfaceId)?.id ?? null;
       return {
         reading: readLocalStorageValue(storageKey, null, ReaderReading),

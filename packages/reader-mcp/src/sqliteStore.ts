@@ -29,7 +29,7 @@ function canonical(target: string): string {
 
 export class ReaderSqliteStore {
   private readonly db: NodeSqlite.DatabaseSync;
-  constructor(options: { homeDir?: string } = {}) {
+  constructor(options: { homeDir?: string; readOnly?: boolean } = {}) {
     const home = NodePath.resolve(
       options.homeDir ??
         process.env.TASKFORGE_READER_HOME ??
@@ -51,14 +51,15 @@ export class ReaderSqliteStore {
       )
         throw new Error("Reader home overlaps live T3 userdata");
     }
-    NodeFS.mkdirSync(home, { recursive: true, mode: 0o700 });
+    if (!options.readOnly) NodeFS.mkdirSync(home, { recursive: true, mode: 0o700 });
     const file = NodePath.join(home, "reader.sqlite");
     for (const suffix of ["", "-wal", "-shm", "-journal"]) {
       const stat = NodeFS.lstatSync(file + suffix, { throwIfNoEntry: false });
       if (stat && (!stat.isFile() || stat.nlink !== 1))
         throw new Error("Unsafe Reader database file");
     }
-    this.db = new NodeSqlite.DatabaseSync(file);
+    this.db = new NodeSqlite.DatabaseSync(file, { readOnly: !!options.readOnly });
+    if (options.readOnly) return;
     this.db.exec(`
       PRAGMA busy_timeout=5000;
       PRAGMA journal_mode=WAL;
@@ -190,10 +191,10 @@ export class ReaderSqliteStore {
   saveDraft(root: string, page: WikiPageDraft, report: QualityReport) {
     const failed = Number(!report.passed);
     const row = this.db
-      .prepare(`INSERT INTO wiki_drafts VALUES(?,?,?,?,1,?,0,?,?)
+      .prepare(`INSERT INTO wiki_drafts VALUES(?,?,?,?,1,?,?,?,?)
     ON CONFLICT(repo_root,node_id) DO UPDATE SET page_json=excluded.page_json,revision_count=revision_count+1,
     quality_report_json=excluded.quality_report_json,updated_at=excluded.updated_at,
-    failed_revisions=(failed_revisions+1)*excluded.failed_revisions,needs_manual_attention=(failed_revisions+1)*excluded.failed_revisions>2
+    failed_revisions=(failed_revisions+1)*excluded.failed_revisions,needs_manual_attention=excluded.needs_manual_attention OR (failed_revisions+1)*excluded.failed_revisions>2
     RETURNING revision_count,needs_manual_attention`)
       .get(
         crypto.randomUUID(),
@@ -201,6 +202,7 @@ export class ReaderSqliteStore {
         page.id,
         JSON.stringify(page),
         JSON.stringify(report),
+        Number(Boolean(page.audit?.issues.length)),
         new Date().toISOString(),
         failed,
       )!;
@@ -238,6 +240,15 @@ export class ReaderSqliteStore {
       edges: JSON.parse(String(row.edges)) as ActualDependencyEdge[],
       hotspots: JSON.parse(String(row.hotspots)) as unknown,
     };
+  }
+  archiveDrafts(root: string, jobId: string, ids: readonly string[]) {
+    const row = this.db.prepare("SELECT * FROM wiki_drafts WHERE repo_root=? AND node_id=?");
+    this.cacheStage(
+      jobId,
+      "data:superseded",
+      ids.map((id) => row.get(root, id)),
+    );
+    for (const id of ids) this.deleteDraft(root, id);
   }
   deleteDraft(root: string, id: string) {
     this.db.prepare("DELETE FROM wiki_drafts WHERE repo_root=? AND node_id=?").run(root, id);

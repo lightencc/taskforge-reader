@@ -29,6 +29,7 @@ export type ReaderModelReviewInput = typeof ReaderModelReviewInput.Type;
 const row = Schema.Struct({
   id: Schema.NonEmptyString,
   aliases: Schema.Array(Schema.String),
+  wikiOrder: Schema.optionalKey(Schema.Int),
   parentId: Schema.optionalKey(Schema.String),
   kind: Schema.Literals([
     "overview",
@@ -45,6 +46,7 @@ const row = Schema.Struct({
   title: Schema.String,
   summary: Schema.String,
   preview: Schema.String,
+  auditStatus: Schema.optionalKey(Schema.Literals(["ready", "blocked"])),
   status: Schema.Literals(["draft", "confirmed", "needs-review", "stale", "disputed", "source"]),
   steps: Schema.Array(Schema.String),
 });

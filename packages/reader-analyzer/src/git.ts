@@ -48,3 +48,39 @@ export function readSource(root: string, path: string) {
     throw new Error("Source exceeds the 2 MiB analysis limit: " + path);
   return NodeFS.readFileSync(file, "utf8");
 }
+
+function identity(stat: NodeFS.BigIntStats) {
+  if (!stat.isFile() || stat.nlink !== 1n) throw new Error("源码必须是独立的普通文件");
+  return [stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
+}
+export function sourceIdentity(root: string, path: string) {
+  if (path.includes("\\")) throw new Error("源码路径与仓库路径不符");
+  return identity(NodeFS.lstatSync(sourcePath(root, path), { bigint: true }));
+}
+
+export const sourceTooLarge = new Error("源码超过 2 MiB");
+
+export function readPinnedSource(root: string, path: string, expected: string, headerOnly = false) {
+  const file = sourcePath(root, path);
+  const fd = NodeFS.openSync(
+    file,
+    NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW | NodeFS.constants.O_NONBLOCK,
+  );
+  try {
+    const stat = NodeFS.fstatSync(fd, { bigint: true });
+    if (identity(stat) !== expected || sourceIdentity(root, path) !== expected)
+      throw new Error("源码文件已更换");
+    if (!headerOnly && stat.size > 2n * 1024n * 1024n) throw sourceTooLarge;
+    const size = headerOnly ? Math.min(1024, Number(stat.size)) : Number(stat.size);
+    const bytes = Buffer.alloc(size);
+    if (
+      NodeFS.readSync(fd, bytes) !== size ||
+      identity(NodeFS.fstatSync(fd, { bigint: true })) !== expected ||
+      sourceIdentity(root, path) !== expected
+    )
+      throw new Error("读取时源码发生变化");
+    return bytes.toString("utf8");
+  } finally {
+    NodeFS.closeSync(fd);
+  }
+}

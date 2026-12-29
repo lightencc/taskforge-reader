@@ -1,0 +1,269 @@
+import type { AnchorRevision, CodeAnchor, WikiPageDraft } from "@taskforge-reader/core";
+import type { Article, Topic, WikiPlan } from "./wikiWriting.ts";
+
+function plain(value: string) {
+  const parts = value.trim().split(/(`[^`]*`)/);
+  const s = parts
+    .map((part, i) => (i % 2 ? part : part.replaceAll("<", "＜").replaceAll(">", "＞")))
+    .join("");
+  if (
+    !s ||
+    /[\r\n]|https?:\/\/|```/i.test(s) ||
+    parts.some(
+      (part, i) => i % 2 === 0 && /\[\[|\[\^|\]\s*[([]|!\[|^#{1,6}\s|^\[.*?\]:/i.test(part),
+    )
+  )
+    throw new Error("使用非空纯文本，避免链接或控制字符");
+  return s;
+}
+
+export function validatePlan(plan: WikiPlan, paths: readonly string[]) {
+  const ids = new Map<string, number>();
+  const titles = new Set<string>();
+  if (plan.pages[0]?.key !== "overview" || plan.pages.length > 60)
+    throw new Error("首项必须为 overview，过大的目录请合并相关内容");
+  for (const p of plan.pages) {
+    const depth = p.parent ? (ids.get(p.parent) ?? 3) + 1 : 1;
+    if (
+      depth > 3 ||
+      ids.has(p.key) ||
+      Object.hasOwn(Object.prototype, p.key) ||
+      !/^([a-z][a-z0-9._-]{0,79})$/.test(p.key) ||
+      titles.has(plain(p.title)) ||
+      /(?:复核记录|原始记录在|quality-review|^项目目标与说明 · )/i.test(p.title) ||
+      (p.kind === "overview") !== (p.key === "overview")
+    )
+      throw new Error("检查父子顺序、层级、重复标题和 key");
+    if (!p.files.some((f) => paths.includes(f)))
+      throw new Error(p.key + " 必须从文件清单选择实际存在的文件");
+    ids.set(p.key, depth);
+    titles.add(plain(p.title));
+    plain(p.goal);
+  }
+  return plan;
+}
+
+export function renderArticle(
+  plan: WikiPlan,
+  topic: Topic,
+  article: Article,
+  evidence: readonly CodeAnchor[],
+  rev: AnchorRevision,
+  model: string,
+) {
+  const anchors: CodeAnchor[] = [];
+  function cite(ids: readonly number[]) {
+    if (!ids.length) throw new Error("每条事实需要证据");
+    return [...new Set(ids)]
+      .map((id) => {
+        const anchor = evidence[id - 1];
+        if (!anchor) throw new Error("无效的来源编号 " + id);
+        const i = anchors.indexOf(anchor);
+        return "[^" + (i < 0 ? anchors.push(anchor) : i + 1) + "]";
+      })
+      .join("");
+  }
+  const blocks: string[] = [];
+  const claim = (fact: { text: string; sources: readonly number[] }) => {
+    const text = plain(fact.text);
+    if (/可从.{1,100}核对|^.{1,90}文件定义了/.test(text)) throw new Error("请直接解释机制与结果");
+    const refs = cite(fact.sources);
+    const parts = text.split(/(`[^`]*`)/);
+    let hasTrailing = false;
+    const cited = parts
+      .map((part, i) => {
+        if (i % 2) return part;
+        return part.replace(/([。！？!?])([”’」』]?)(?=\s*\S)/g, (_, p, q) => p + q + refs);
+      })
+      .join("");
+    hasTrailing = cited.endsWith(refs);
+    return hasTrailing ? cited : cited + refs;
+  };
+  const cell = (s: string) => plain(s).replaceAll("|", "\\|");
+  if (!article.sections.length || !article.sections.some((s) => s.paragraphs.some((p) => p.length)))
+    throw new Error("缺少正文");
+  if (topic.kind === "overview" && !article.sections.some((s) => s.diagram))
+    throw new Error("总览需要系统架构图");
+  for (const section of article.sections) {
+    blocks.push("## " + plain(section.heading));
+    for (const paragraph of section.paragraphs)
+      if (paragraph.length) blocks.push(paragraph.map(claim).join(""));
+    if (section.steps.length)
+      blocks.push(section.steps.map((step, i) => i + 1 + ". " + claim(step)).join("\n"));
+    const t = section.table;
+    if (t) {
+      if (
+        !t.headers.length ||
+        !t.rows.length ||
+        t.rows.some((r) => r.cells.length !== t.headers.length)
+      )
+        throw new Error("表格的列数应一致");
+      const row = (cells: readonly string[], refs = "") =>
+        "| " + cells.map(cell).join(" | ") + refs + " |";
+      blocks.push(
+        [
+          row(t.headers),
+          row(t.headers.map(() => "---")),
+          ...t.rows.map((r) => row(r.cells, cite(r.sources))),
+        ].join("\n"),
+      );
+    }
+    const c = section.code;
+    if (c) {
+      const codeText = c.content.trim();
+      const codeLines = codeText.split(/\r?\n/);
+      if (
+        !codeText ||
+        codeLines.length > 28 ||
+        codeText.length > 1800 ||
+        /```|-----BEGIN [\w ]*PRIVATE KEY|\b(?:sk-|ghp_|github_pat_|xox[baprs]-|AKIA)[\w-]{12,}/i.test(
+          codeText,
+        )
+      )
+        throw new Error("代码片段需简短（不超过 28 行）、不含围栏或敏感凭据");
+      const lang = c.lang
+        .trim()
+        .replace(/[^a-z0-9_+-]/gi, "")
+        .slice(0, 20);
+      const codeTitle = plain(c.title);
+      blocks.push(
+        "### " + codeTitle,
+        ["```" + lang, codeText, "```"].join("\n"),
+        "契约与代码定义见对应源码。" + cite(c.sources),
+      );
+    }
+    const d = section.diagram;
+    if (!d) continue;
+    if (d.nodes.length > 30 || !d.edges.length) throw new Error("图需要连线，节点不超过 30 个");
+    const label = (s: string) =>
+      plain(s)
+        .replace(/[^\p{L}\p{N} ._()，、／/:=-]/gu, " ")
+        .trim()
+        .slice(0, 72);
+    const title = label(d.title),
+      legend = label(d.legend);
+    const source = [...new Set(d.edges.flatMap((e) => e.sources))];
+    const refs = cite(source);
+    const lines = [
+      {
+        flowchart: "flowchart TD",
+        sequence: "sequenceDiagram",
+        state: "stateDiagram-v2",
+        er: "flowchart LR",
+      }[d.type],
+      "%% title: " + title,
+      "%% legend: " + legend,
+      "%% sources: " +
+        source
+          .map((s) => {
+            const a = evidence[s - 1]!;
+            return a.path.replace(/[\r\n%]/g, "") + " " + a.range.join("-");
+          })
+          .join(", "),
+    ];
+    const nodeNames = d.nodes.map((n) => {
+      const name = label(n);
+      if (!name) throw new Error("图中节点缺少名称");
+      return name;
+    });
+    const nodes = nodeNames.map((_, i) => "n" + (i + 1));
+    const nodeDecl = (i: number) => {
+      const id = nodes[i]!,
+        name = nodeNames[i]!;
+      return {
+        flowchart: id + '["' + name + '"]',
+        sequence: "participant " + id + " as " + name,
+        state: 'state "' + name + '" as ' + id,
+        er: id + '["' + name + '"]',
+      }[d.type];
+    };
+    const grouped = new Set<number>();
+    if ((d.type === "flowchart" || d.type === "er") && d.groups.length) {
+      d.groups.forEach((group, gi) => {
+        const gTitle = label(group.title);
+        if (!gTitle) throw new Error("图分组缺少标题");
+        const members = [...new Set(group.nodes)].filter((idx) => {
+          if (idx < 1 || idx > d.nodes.length || grouped.has(idx))
+            throw new Error("图分组节点序号无效或重复");
+          grouped.add(idx);
+          return true;
+        });
+        if (!members.length) return;
+        lines.push("subgraph g" + (gi + 1) + '["' + gTitle + '"]');
+        for (const idx of members) lines.push("  " + nodeDecl(idx - 1));
+        lines.push("end");
+      });
+    }
+    for (let i = 0; i < d.nodes.length; i++) {
+      if (!grouped.has(i + 1)) lines.push(nodeDecl(i));
+    }
+    for (const e of d.edges) {
+      const a = nodes[e.from - 1],
+        b = nodes[e.to - 1];
+      if (!a || !b || !e.sources.length) throw new Error("连线必须有依据且使用 1 开始的节点序号");
+      const action = label(e.label);
+      const dashed = e.style === "dashed";
+      // Entity references do not imply a particular cardinality.
+      lines.push(
+        {
+          flowchart: a + (dashed ? ' -.->|"' : ' -->|"') + action + '"| ' + b,
+          sequence: a + (dashed ? "-->>" : "->>") + b + ": " + action,
+          state: a + " --> " + b + ": " + action,
+          er: a + (dashed ? ' -.->|"' : ' -->|"') + action + '"| ' + b,
+        }[d.type],
+      );
+    }
+    blocks.push(
+      "### " + title,
+      ["```mermaid", ...lines, "```"].join("\n"),
+      "图例：" + legend + refs,
+      plain(d.caption) + refs,
+    );
+  }
+  const related = new Map<string, string>();
+  for (const r of article.related) {
+    if (!plan.pages.some((p) => p.key === r.key)) throw new Error("无效的关联页面 " + r.key);
+    if (r.key !== topic.key) related.set(r.key, plain(r.reason));
+  }
+  for (const p of plan.pages) {
+    if (
+      (p.parent === topic.key ||
+        p.key === topic.parent ||
+        (topic.kind === "overview" && !p.parent && p.key !== topic.key)) &&
+      !related.has(p.key)
+    )
+      related.set(p.key, plain(p.goal));
+  }
+  if (related.size)
+    blocks.push(
+      "## 延伸阅读",
+      [...related].map(([key, reason]) => "- [[" + key + "]] · " + reason).join("\n"),
+    );
+  const layer = {
+    overview: "L0",
+    tour: "L5",
+    intent: "L1",
+    architecture: "L2",
+    module: "L2",
+    flow: "L3",
+    entity: "L4",
+    "state-machine": "L4",
+  } as const;
+  return {
+    schemaVersion: 1,
+    id: topic.key,
+    aliases: [],
+    kind: topic.kind,
+    layer: layer[topic.kind],
+    status: "draft",
+    wikiOrder: plan.pages.indexOf(topic),
+    title: plain(topic.title),
+    summary: plain(article.summary),
+    refs: {},
+    ...(topic.parent && { parentId: topic.parent }),
+    anchors,
+    relevantFiles: [...new Set(anchors.map((a) => a.path))],
+    body: blocks.join("\n\n"),
+    provenance: { author: "ai", model, atRevision: rev },
+  } satisfies WikiPageDraft;
+}

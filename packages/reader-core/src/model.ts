@@ -7,7 +7,7 @@ export function parseReaderYaml(text: string): unknown {
   return parse(text, { maxAliasCount: 0 });
 }
 export function stringifyReaderYaml(value: unknown): string {
-  return stringify(value);
+  return stringify(value, { lineWidth: 0, blockQuote: "literal" });
 }
 export function parseCorrectionsJsonl(text: string): CorrectionRecord[] {
   return mergeCorrections(

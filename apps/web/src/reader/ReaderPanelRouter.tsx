@@ -3,6 +3,7 @@ import { ReaderContentView, openReaderContent } from "./cards";
 import { useGT } from "gt-react";
 import { CodeRefPanel, resolveReaderCodeRef, type CodeRefPanelProps } from "./CodeRefPanel";
 import { ProjectionDiff } from "./projection/ProjectionDiff";
+import { SymbolWikiPanel } from "./SymbolWikiPanel";
 import { readerPanelMeta } from "./readerPanelMeta";
 
 export default function ReaderPanelRouter(props: CodeRefPanelProps) {
@@ -19,7 +20,18 @@ export default function ReaderPanelRouter(props: CodeRefPanelProps) {
 
 function RelatedContent(props: CodeRefPanelProps) {
   const gt = useGT();
-  const workspace = useReaderWorkspace(props.threadRef, props.draftTarget ?? props.threadRef);
+  const workspace = useReaderWorkspace(
+    typeof props.draftTarget === "string" ? null : props.threadRef,
+    props.draftTarget ?? props.threadRef,
+  );
+  if (workspace && props.surface.subkind === "symbol-wiki" && props.surface.symbolTarget)
+    return (
+      <SymbolWikiPanel
+        key={props.surface.revealRequestId}
+        workspace={workspace}
+        target={props.surface.symbolTarget}
+      />
+    );
   if (workspace && props.surface.content)
     return (
       <div className="h-full min-w-0 overflow-auto">

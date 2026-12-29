@@ -14,7 +14,10 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { randomUUID } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import { invokeCodeRefAsk, type CodeRefAskHandler } from "./codeRefAskHandler";
+import { openReaderContent } from "./cards/readerCards";
+import { useReaderWorkspace } from "./useReaderWorkspace";
 import { useNoteHost } from "./notes/bridge";
+import { SymbolButtons } from "./SymbolSelection";
 import type { ReaderSurface } from "./readerSurface";
 
 export function CodeRefSelectionPopover({
@@ -25,6 +28,7 @@ export function CodeRefSelectionPopover({
   target,
   threadRef,
   onAskSelection,
+  openSymbol,
   dismiss,
 }: {
   surface: ReaderSurface;
@@ -33,10 +37,12 @@ export function CodeRefSelectionPopover({
   lines: readonly string[];
   target: ComposerThreadTarget;
   threadRef: ScopedThreadRef;
+  openSymbol?: (action: "wiki" | "map") => void;
   onAskSelection?: CodeRefAskHandler | undefined;
   dismiss: () => void;
 }) {
   const gt = useGT();
+  const workspace = useReaderWorkspace(typeof target === "string" ? null : threadRef, target);
   const notes = useNoteHost(target);
   function addNote(mode: "add" | "right" | "evidence") {
     if (!surface.path || !notes) return;
@@ -95,6 +101,21 @@ export function CodeRefSelectionPopover({
         {startLine === endLine ? `L${startLine}` : `L${startLine}–${endLine}`}
       </span>
       <Button size="xs" onClick={ask}>{gt`Ask AI`}</Button>
+      {openSymbol ? (
+        <SymbolButtons open={openSymbol} />
+      ) : (
+        workspace && (
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => {
+              useRightPanelStore.getState().close(threadRef);
+              openReaderContent(workspace, { kind: "codemaps", location: label });
+              dismiss();
+            }}
+          >{gt`Create code map`}</Button>
+        )
+      )}
       {notes?.canEdit && (
         <>
           <Button size="xs" variant="outline" onClick={() => addNote("add")}>{gt`Add note`}</Button>

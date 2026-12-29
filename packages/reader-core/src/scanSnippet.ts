@@ -66,6 +66,10 @@ export function scanSnippet(
       const stop = close < 0 ? snippet.length : close + delimiter.length;
       output += snippet.slice(i, stop);
       i = stop;
+    } else if (jsLike && pair === "\\`") {
+      // An escaped backtick in a nested template cannot start a new literal.
+      output += pair;
+      i += 2;
     } else if (jsLike && c === "/" && regexPrefix.test(output.trimEnd())) {
       let cursor = i + 1;
       let inClass = false;
@@ -107,6 +111,8 @@ export function scanSnippet(
           : c;
       i += delimiter.length;
       while (i < snippet.length) {
+        // Unmatched Markdown quotes and fence markers must not swallow later paragraphs.
+        if (lang === "md" && /[\r\n]/.test(snippet.charAt(i))) break;
         if (snippet.startsWith(delimiter, i)) {
           i += delimiter.length;
           break;

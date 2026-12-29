@@ -33,7 +33,9 @@ import { ReaderCard, ReaderLayout, ReaderUiCommand } from "./readerContent.ts";
 
 import * as Model from "./readerModel.ts";
 import * as Atlas from "./readerAtlas.ts";
+import * as Code from "./readerCodeIntelligence.ts";
 export * from "./readerAtlas.ts";
+export * from "./readerCodeIntelligence.ts";
 
 export * from "./readerModel.ts";
 
@@ -59,6 +61,9 @@ export const READER_WS_METHODS = {
   subscribeUiCommands: "reader.subscribeUiCommands",
   getAtlasSource: "reader.getAtlasSource",
   getAtlas: "reader.getAtlas",
+  codeIndexStatus: "reader.codeIndexStatus",
+  codeIndexAction: "reader.codeIndexAction",
+  queryWorkspaceCode: "reader.queryWorkspaceCode",
   publishMemory: "reader.publishMemory",
   getModel: "reader.getModel",
   getModelNode: "reader.getModelNode",
@@ -307,6 +312,21 @@ export const ReaderRpcGroup = RpcGroup.make(
     success: Schema.String,
     error: ReaderRpcFailure,
   }),
+  Rpc.make(READER_WS_METHODS.codeIndexStatus, {
+    payload: Atlas.ReaderAtlasInput,
+    success: Code.ReaderCodeIndexStatus,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.codeIndexAction, {
+    payload: Code.ReaderCodeIndexAction,
+    success: Code.ReaderCodeIndexStatus,
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.queryWorkspaceCode, {
+    payload: Schema.Struct({ ...Atlas.ReaderAtlasInput.fields, query: Code.ReaderCodeQuery }),
+    success: Code.ReaderCodeResult,
+    error: ReaderRpcFailure,
+  }),
   Rpc.make(READER_WS_METHODS.getAtlas, {
     payload: Atlas.ReaderAtlasInput,
     success: Schema.Struct({ atlas: Atlas.ReaderAtlas, shared: Schema.Array(Atlas.ReaderMemory) }),
@@ -403,6 +423,7 @@ export const READER_WRITE_SCOPES = {
   [READER_WS_METHODS.reviewModelNode]: AuthFilesystemWriteScope,
   [READER_WS_METHODS.editPath]: AuthOrchestrationOperateScope,
   [READER_WS_METHODS.saveTour]: AuthFilesystemWriteScope,
+  [READER_WS_METHODS.codeIndexAction]: AuthOrchestrationOperateScope,
   ...READER_JOB_SCOPES,
   ...Notes.READER_NOTE_WRITE_SCOPES,
 } as const;

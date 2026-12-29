@@ -31,6 +31,38 @@ const encode = Schema.encodeEffect(Schema.fromJsonString(ReaderMemory));
 const unsafe = () => modelError("Project memory directory is not accessible.");
 const memoryFile = /^([a-zA-Z0-9_-]{1,90})\.json$/;
 
+export const checkAtlasWorkspace = Effect.fn("ReaderService.checkAtlasWorkspace")(function* (
+  input: ReaderAtlasInput,
+  root: string,
+  fs: FileSystem.FileSystem,
+) {
+  const mismatch = () =>
+    modelError("This worktree does not match the active project. Reopen the project.");
+  const selected = yield* fs.realPath(input.workspaceRoot).pipe(Effect.mapError(mismatch));
+  if (selected === root) return { root };
+  if (input.threadId) return yield* mismatch();
+  // A draft has no server thread yet. Its path must be registered by the project itself.
+  const paths = yield* Effect.tryPromise({
+    try: async (signal) =>
+      (
+        await atlasGit(
+          root,
+          AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+        )(["worktree", "list", "--porcelain", "-z"])
+      )
+        .toString()
+        .split("\0\0"),
+    catch: mismatch,
+  });
+  if (
+    !paths.some(
+      (entry) => entry.split("\0")[0] === "worktree " + selected && !entry.includes("\0prunable "),
+    )
+  )
+    return yield* mismatch();
+  return { root: selected };
+});
+
 export const makeAtlas = Effect.fn("ReaderService.makeAtlas")(function* (
   resolveWorkspace: Workspace,
 ) {
@@ -41,32 +73,7 @@ export const makeAtlas = Effect.fn("ReaderService.makeAtlas")(function* (
   const writes = yield* Semaphore.make(1);
   const workspace = Effect.fnUntraced(function* (input: ReaderAtlasInput) {
     const { root } = yield* resolveWorkspace(input);
-    const mismatch = () =>
-      modelError("This worktree does not match the active project. Reopen the project.");
-    const selected = yield* fs.realPath(input.workspaceRoot).pipe(Effect.mapError(mismatch));
-    if (selected === root) return { root };
-    if (input.threadId) return yield* mismatch();
-    // A draft has no server thread yet. Its path must be registered by the project itself.
-    const paths = yield* Effect.tryPromise({
-      try: async (signal) =>
-        (
-          await atlasGit(
-            root,
-            AbortSignal.any([signal, AbortSignal.timeout(4000)]),
-          )(["worktree", "list", "--porcelain", "-z"])
-        )
-          .toString()
-          .split("\0\0"),
-      catch: mismatch,
-    });
-    if (
-      !paths.some(
-        (entry) =>
-          entry.split("\0")[0] === "worktree " + selected && !entry.includes("\0prunable "),
-      )
-    )
-      return yield* mismatch();
-    return { root: selected };
+    return yield* checkAtlasWorkspace(input, root, fs);
   });
   const directory = Effect.fnUntraced(function* (root: string, create: boolean) {
     let dir = root;

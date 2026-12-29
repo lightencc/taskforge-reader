@@ -1577,7 +1577,6 @@ export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandl
 const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
-export const layerReaderToolkit = toolkitRegistration(ReaderMcp.ReaderToolkit, ReaderMcp.layer);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
@@ -1685,7 +1684,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
-  layerReaderToolkit, // reader-seam: S7
+  toolkitRegistration(ReaderMcp.ReaderToolkit, ReaderMcp.layer), // reader-seam: S7
 );
 
 const enabledWhenFallbackClient = {

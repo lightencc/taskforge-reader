@@ -43,6 +43,7 @@ import * as Stream from "effect/Stream";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { makeCodeIntelligence } from "./intelligence/service.ts";
 import { makeReaderJobs } from "./jobs/ReaderJobs.ts";
 import * as ReaderNotes from "./ReaderNotes.ts";
 import { makeReaderPaths } from "./ReaderPaths.ts";
@@ -117,7 +118,8 @@ export class ReaderService extends Context.Service<
     ReaderNotes.Notes &
     Effect.Success<ReturnType<typeof makeReaderJobs>>["handlers"] &
     Effect.Success<ReturnType<typeof ReaderEvents.make>> &
-    ReaderModelMethods & {
+    ReaderModelMethods &
+    Effect.Success<ReturnType<typeof makeCodeIntelligence>> & {
       readonly getCodeRefs: (
         input: ReaderGetCodeRefsInput,
       ) => Effect.Effect<ReaderGetCodeRefsResult, ReaderRpcError>;
@@ -781,14 +783,16 @@ const make = Effect.gen(function* () {
   });
 
   const events = yield* ReaderEvents.make(resolveThreadWorkspaceRoot, resolveCodeRef);
-  const jobs = yield* makeReaderJobs(readerDb.stateDir);
+  const notes = yield* ReaderNotes.make({ checkAnchors, resolveCodeRef });
+  const jobs = yield* makeReaderJobs(readerDb.stateDir, notes.listNotes);
   const model = yield* makeReaderModel(jobs.store);
   return ReaderService.of({
     ...jobs.handlers,
-    ...(yield* ReaderNotes.make({ checkAnchors, resolveCodeRef })),
+    ...notes,
     ...(yield* makeReaderPaths()),
     ...events,
     ...model,
+    ...(yield* makeCodeIntelligence(readerDb.stateDir)),
     getCodeRefs,
     resolveCodeRef,
     checkAnchors,

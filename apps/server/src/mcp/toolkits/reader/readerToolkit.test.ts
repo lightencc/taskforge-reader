@@ -27,6 +27,7 @@ import * as ProjectService from "../../../project/ProjectService.ts";
 import { antigravityPermissionDisposition } from "../../../provider/acp/AntigravityAcpSupport.ts";
 import * as ReaderDatabase from "../../../reader/ReaderDatabase.ts";
 import * as ReaderService from "../../../reader/ReaderService.ts";
+import * as ReaderMcp from "./handlers.ts";
 import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -115,7 +116,7 @@ function makeReaderMcpLayer(
     ),
   );
 
-  return McpHttpServer.layerReaderToolkit.pipe(
+  return McpHttpServer.toolkitRegistration(ReaderMcp.ReaderToolkit, ReaderMcp.layer).pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provideMerge(readerServiceLayer),
     Layer.provideMerge(NodeServices.layer),

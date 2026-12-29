@@ -70,6 +70,12 @@ export interface NodeProvenance {
   atRevision: AnchorRevision;
 }
 export interface ReaderNode {
+  audit?: {
+    rounds: number;
+    revisions: number;
+    attempts: number | null;
+    issues: readonly { key: string; reason: string; scope: "book" | "group" }[];
+  };
   schemaVersion: 1;
   id: string;
   aliases: readonly string[];
@@ -82,6 +88,7 @@ export interface ReaderNode {
   anchors: readonly Anchor[];
   refs: Readonly<Record<string, readonly string[]>>;
   relevantFiles?: readonly string[];
+  wikiOrder?: number;
   parentId?: string;
   call?: { site: number; definition: number; action: string };
   body: JsonValue;
@@ -204,7 +211,14 @@ export interface ReaderNote {
   updatedAt: string;
 }
 export type ReaderJobKind = "wiki-full" | "wiki-incremental" | "projection";
-export type ReaderJobPhase = "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted";
+export type ReaderJobPhase =
+  | "queued"
+  | "running"
+  | "done"
+  | "partial"
+  | "failed"
+  | "cancelled"
+  | "interrupted";
 export type ReaderJobStageStatus =
   | "pending"
   | "running"
@@ -222,11 +236,25 @@ export interface ReaderJobStage {
   error: string | null;
 }
 export interface ReaderJobSnapshot {
+  wikiModel?: {
+    instanceId: string;
+    model: string;
+    options?: readonly { id: string; value: string | boolean }[];
+  };
   ai?: boolean;
   jobId: string;
   projectId: string;
   kind: ReaderJobKind;
   phase: ReaderJobPhase;
+  recovery?: { sourceJobId: string; receipt: string; budget: number };
+  cacheOnly?: boolean;
+  recheck?: boolean;
+  review?: {
+    ready: number;
+    blocked: number;
+    keys: readonly string[];
+    superseded?: readonly string[];
+  };
   percent: number;
   currentStage: string;
   currentStep: string;

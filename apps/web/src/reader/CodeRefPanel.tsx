@@ -1,4 +1,3 @@
-import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
   ReaderNoteEntry,
   ReaderResolveCodeRefInput,
@@ -9,18 +8,16 @@ import { VirtualizedFile, type SelectedLineRange } from "@pierre/diffs";
 import { File, Virtualizer } from "@pierre/diffs/react";
 import { msg, useMessages, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
-import {
-  getProjectFileQueryAtom,
-  useProjectFileQuery,
-} from "~/components/files/projectFilesQueryState";
-import { resolveCenteredFileLineScrollTop } from "~/components/files/fileLineReveal";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import type { ComposerThreadTarget } from "~/composerDraftStore";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { useClientSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { collectFindRuns, findRunRange } from "~/components/chat/threadFindHighlights";
+import { symbolFileHash, SymbolSelection } from "./SymbolSelection";
 import { CodeRefSelectionPopover } from "./CodeRefSelectionPopover";
 import type { CodeRefAskHandler } from "./codeRefAskHandler";
 import { resolveCodeRefViaRpc } from "./readerCodeRefStore";
@@ -43,14 +40,20 @@ export interface CodeRefResolution extends Pick<
 }
 
 export interface CodeRefPanelProps {
+  guide?: React.ReactNode;
+  citationVerification?: "legacy" | "current" | "versioned";
+  renderGuideFooter?: (verified: boolean) => React.ReactNode;
+  onGuideStale?: (stale: boolean) => void;
   surface: ReaderSurface;
   threadRef: ScopedThreadRef;
   workspaceRoot?: string | undefined;
   draftTarget?: ComposerThreadTarget;
+  draftProjectId?: ReaderResolveCodeRefInput["projectId"];
   loadCodeRef?: (
     surface: ReaderSurface,
     threadRef: ScopedThreadRef,
     workspaceRoot?: string,
+    draftProjectId?: ReaderResolveCodeRefInput["projectId"],
   ) => Promise<CodeRefResolution>;
   onAskSelection?: CodeRefAskHandler;
 }
@@ -83,12 +86,13 @@ export async function resolveReaderCodeRef(
   surface: ReaderSurface,
   threadRef: ScopedThreadRef,
   workspaceRoot?: string,
+  draftProjectId?: ReaderResolveCodeRefInput["projectId"],
 ): Promise<CodeRefResolution> {
   if (!surface.path) {
     throw new Error("File path unavailable.");
   }
   const input: ReaderResolveCodeRefInput = {
-    threadId: threadRef.threadId,
+    ...(draftProjectId ? { projectId: draftProjectId } : { threadId: threadRef.threadId }),
     ...(workspaceRoot ? { cwd: workspaceRoot } : {}),
     path: surface.path,
     startLine: surface.startLine ?? 1,
@@ -101,81 +105,23 @@ export async function resolveReaderCodeRef(
     ...(surface.sym ? { sym: surface.sym } : {}),
   };
 
-  let rpcResult: ReaderResolveCodeRefResult | null = null;
-  let rpcError: unknown;
-  try {
-    rpcResult = await resolveCodeRefViaRpc(threadRef.environmentId, input);
-  } catch (error) {
-    rpcError = error;
-  }
-
-  if (
-    rpcResult !== null &&
-    (rpcResult.fileContent !== null || rpcResult.codeRef.status === "lost")
-  ) {
-    return resolutionFromRpcResult(rpcResult, surface);
-  }
-
-  if (workspaceRoot) {
-    const fallback = await executeAtomQuery(
-      appAtomRegistry,
-      getProjectFileQueryAtom(threadRef.environmentId, workspaceRoot, surface.path),
-      { reportFailure: false },
-    );
-    if (fallback._tag === "Success" && fallback.value.exists !== false) {
-      const base = rpcResult !== null ? resolutionFromRpcResult(rpcResult, surface) : {};
-      return {
-        ...base,
-        contents: fallback.value.contents,
-        truncated: fallback.value.truncated,
-      };
-    }
-    if (rpcResult !== null) {
-      return resolutionFromRpcResult(rpcResult, surface);
-    }
-    if (fallback._tag === "Failure") {
-      throw squashAtomCommandFailure(fallback);
-    }
-  }
-
-  if (rpcResult !== null) {
-    return resolutionFromRpcResult(rpcResult, surface);
-  }
-  throw rpcError instanceof Error ? rpcError : new Error(String(rpcError));
+  const result = await resolveCodeRefViaRpc(threadRef.environmentId, input);
+  return resolutionFromRpcResult(result, surface);
 }
 
 export function CodeRefPanel(props: CodeRefPanelProps) {
   if (props.loadCodeRef) return <ResolvedCodeRef {...props} loadCodeRef={props.loadCodeRef} />;
   if (props.surface.status === "lost")
     return <CodeRefView {...props} result={{ status: "lost" }} />;
-  return <WorkspaceCodeRef {...props} />;
-}
-
-function WorkspaceCodeRef(props: CodeRefPanelProps) {
-  const gt = useGT();
-  const { data, error } = useProjectFileQuery(
-    props.threadRef.environmentId,
-    props.workspaceRoot ?? "",
-    props.surface.path ?? null,
-    Boolean(props.workspaceRoot && props.surface.path),
-  );
-  return (
-    <CodeRefView
-      {...props}
-      result={data ?? null}
-      error={
-        !props.workspaceRoot || !props.surface.path
-          ? gt`Workspace or file path unavailable.`
-          : error
-      }
-    />
-  );
+  return <ResolvedCodeRef {...props} loadCodeRef={resolveReaderCodeRef} />;
 }
 
 function ResolvedCodeRef(
   props: CodeRefPanelProps & Required<Pick<CodeRefPanelProps, "loadCodeRef">>,
 ) {
-  const { surface, threadRef, workspaceRoot, loadCodeRef } = props;
+  const { surface, threadRef, workspaceRoot, draftProjectId, loadCodeRef, citationVerification } =
+    props;
+  const reportStale = useStableCallback((stale: boolean) => props.onGuideStale?.(stale));
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{
     surface: ReaderSurface;
@@ -186,23 +132,49 @@ function ResolvedCodeRef(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- load the resolved anchor and discard replies after navigation
   useEffect(() => {
     let active = true;
-    void loadCodeRef(surface, threadRef, workspaceRoot).then(
+    void loadCodeRef(surface, threadRef, workspaceRoot, draftProjectId).then(
       (result) => {
-        if (active) setLoaded({ surface, attempt, result });
+        if (!active) return;
+        if (
+          citationVerification &&
+          result.status === "exact" &&
+          result.contents
+            ?.split(/\r\n?|\n/)
+            .slice((surface.startLine ?? 1) - 1, surface.endLine ?? surface.startLine ?? 1)
+            .join("\n") !== surface.snippet
+        ) {
+          result = {
+            ...result,
+            status: "changed",
+            ...(surface.snippet !== undefined ? { snippet: surface.snippet } : {}),
+          };
+        }
+        reportStale(result.status !== "exact");
+        setLoaded({ surface, attempt, result });
       },
       (reason) => {
-        if (active)
-          setLoaded({
-            surface,
-            attempt,
-            error: reason instanceof Error ? reason.message : String(reason),
-          });
+        if (!active) return;
+        reportStale(true);
+        setLoaded({
+          surface,
+          attempt,
+          error: reason instanceof Error ? reason.message : String(reason),
+        });
       },
     );
     return () => {
       active = false;
     };
-  }, [surface, threadRef, workspaceRoot, loadCodeRef, attempt]);
+  }, [
+    surface,
+    threadRef,
+    workspaceRoot,
+    draftProjectId,
+    loadCodeRef,
+    attempt,
+    reportStale,
+    citationVerification,
+  ]);
   return (
     <CodeRefView
       {...props}
@@ -232,14 +204,22 @@ function CodeRefView(
   },
 ) {
   const { result, error } = props;
-  const surface = { ...props.surface, ...result };
+  const contents = result?.contents;
+  const indexed = props.surface.fileHash !== undefined && contents !== undefined;
+  const changedFile = indexed && props.surface.fileHash !== "sha256:" + symbolFileHash(contents);
+  const surface = { ...props.surface, ...result, ...(changedFile ? { rev: null } : {}) };
   const gt = useGT();
   const messages = useMessages();
   const [compare, setCompare] = useState(false);
-  const lines = result?.contents?.split(/\r\n|\n|\r/);
-  if (lines?.at(-1) === "") lines.pop();
+  const lines = contents?.split(/\r\n|\n|\r/);
   const start = surface.startLine ?? 1;
   const end = surface.endLine ?? start;
+  // Wiki excerpts can include the final newline. Keep that boundary only for an exact snippet.
+  if (
+    lines?.at(-1) === "" &&
+    !(end === lines.length && start < end && surface.snippet === lines.slice(start - 1).join("\n"))
+  )
+    lines.pop();
   const invalid =
     !Number.isSafeInteger(start) ||
     !Number.isSafeInteger(end) ||
@@ -248,17 +228,45 @@ function CodeRefView(
     (lines !== undefined && end > lines.length);
   const truncatedRange = result?.truncated && lines !== undefined && end >= lines.length;
   const current = lines?.slice(start - 1, end).join("\n");
-  const status =
-    invalid || (!lines && result)
-      ? "lost"
-      : (result?.status ??
-        (lines &&
-        surface.snippet != null &&
-        current !== surface.snippet &&
-        surface.status !== "lost"
-          ? "changed"
-          : (surface.status ?? "exact")));
+  const ambiguous = result?.status === "lost" && result.relocationReason === "ambiguous-match";
+  const ambiguousGuide =
+    props.guide != null && ambiguous && current !== undefined && current === props.surface.snippet;
+  // A decorator may precede the relocation parser's symbol span. Identical
+  // indexed bytes and a known name position disambiguate the original range.
+  const exactPosition =
+    ambiguous &&
+    indexed &&
+    !changedFile &&
+    !result.truncated &&
+    surface.path === props.surface.path &&
+    start === props.surface.startLine &&
+    end === props.surface.endLine &&
+    surface.focus &&
+    surface.focus.provenance !== "full-text" &&
+    surface.focus.line >= start &&
+    surface.focus.line <= end &&
+    surface.focus.column > 0 &&
+    surface.focus.column <= (lines?.[surface.focus.line - 1]?.length ?? 0);
+  let status = result?.status ?? surface.status ?? "exact";
+  if (ambiguousGuide) status = "changed";
+  else if (invalid || (!lines && result)) status = "lost";
+  else if (exactPosition) status = "exact";
+  else if (
+    status !== "lost" &&
+    (changedFile ||
+      (!result?.status && lines && surface.snippet != null && current !== surface.snippet))
+  )
+    status = "changed";
   const [label, variant] = statuses[status];
+  const unversioned =
+    status !== "exact"
+      ? null
+      : props.citationVerification === "legacy"
+        ? gt`Older map, revision unverified`
+        : props.citationVerification === "current"
+          ? gt`Text checked at submission, no original revision`
+          : null;
+  const focus = indexed && status === "exact" ? surface.focus : undefined;
 
   const reason = surface.relocationReason;
   const movedReason =
@@ -270,13 +278,18 @@ function CodeRefView(
           ? gt`The code and surrounding lines match.`
           : reason;
 
-  return (
+  const panel = (
     <section className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col text-sm">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2 text-xs wrap-anywhere">
         <strong className="min-w-0 truncate font-mono">{surface.path}</strong>
         <span className="shrink-0 font-mono text-muted-foreground">
-          {start === end ? `L${start}` : `L${start}–${end}`}
+          {start === end ? `L${start}${focus ? ":" + focus.column : ""}` : `L${start}–${end}`}
         </span>
+        {focus && start !== end && (
+          <span className="font-mono">
+            L{focus.line}:{focus.column}
+          </span>
+        )}
         {surface.sym && <code className="min-w-0 truncate">{surface.sym}</code>}
         {(surface.rev?.commit || surface.rev?.dirtyHash) && (
           <code
@@ -290,25 +303,33 @@ function CodeRefView(
           </code>
         )}
         {((result && !truncatedRange && !error) || surface.status === "lost") && (
-          <Badge variant={variant}>{messages(label)}</Badge>
+          <Badge variant={unversioned ? "outline" : variant}>
+            {unversioned ?? messages(label)}
+          </Badge>
         )}
         {status === "moved" && movedReason && (
           <span className="text-muted-foreground">{movedReason}</span>
         )}
-        {status === "changed" && surface.snippet != null && result && !truncatedRange && (
-          <Button
-            size="xs"
-            variant="outline"
-            aria-expanded={compare}
-            onClick={() => setCompare(!compare)}
-          >
-            {compare ? gt`Hide comparison` : gt`Compare snippets`}
-          </Button>
-        )}
+        {status === "changed" &&
+          !ambiguousGuide &&
+          surface.snippet != null &&
+          result &&
+          !truncatedRange && (
+            <Button
+              size="xs"
+              variant="outline"
+              aria-expanded={compare}
+              onClick={() => setCompare(!compare)}
+            >
+              {compare ? gt`Hide comparison` : gt`Compare snippets`}
+            </Button>
+          )}
       </header>
       {error && (
         <div className="flex flex-wrap items-center gap-2 p-3 text-xs wrap-anywhere">
-          <p role="alert">{error}</p>
+          <p role="alert">
+            {props.guide ? gt`The referenced lines could not be located in this version.` : error}
+          </p>
           {props.retry && (
             <Button size="xs" variant="outline" onClick={props.retry}>{gt`Retry`}</Button>
           )}
@@ -356,7 +377,9 @@ function CodeRefView(
             <CodeRange
               key={JSON.stringify([surface.id, surface.revealRequestId, start, end])}
               {...props}
+              guide={status === "changed" && !ambiguousGuide ? undefined : props.guide}
               surface={surface}
+              focus={focus}
               start={start}
               end={end}
               lines={lines}
@@ -367,9 +390,26 @@ function CodeRefView(
       )}
     </section>
   );
+  return (
+    <>
+      {panel}
+      {props.renderGuideFooter?.(
+        result?.status === "exact" &&
+          status === "exact" &&
+          !result.truncated &&
+          !surface.commitUnreachable &&
+          surface.path === props.surface.path &&
+          start === (props.surface.startLine ?? 1) &&
+          end === (props.surface.endLine ?? props.surface.startLine ?? 1) &&
+          !!current &&
+          current === props.surface.snippet,
+      )}
+    </>
+  );
 }
 
 const rangeCSS = `
+::highlight(reader-symbol) { color: var(--foreground); background-color: color-mix(in srgb, var(--primary, #558bea) 38%, transparent); text-decoration: underline; }
 [data-line], [data-column-number] { opacity: .56; }
 [data-line]:hover, [data-column-number]:hover, [data-reader-range] { opacity: 1; }
 [data-reader-range] { background: color-mix(in srgb, var(--primary, #558bea) 14%, transparent); }
@@ -378,7 +418,10 @@ const rangeCSS = `
 `;
 
 function CodeRange({
+  workspaceRoot,
+  guide,
   surface,
+  focus,
   start,
   end,
   contents,
@@ -386,7 +429,13 @@ function CodeRange({
   threadRef,
   draftTarget,
   onAskSelection,
-}: CodeRefPanelProps & { start: number; end: number; contents: string; lines: string[] }) {
+}: CodeRefPanelProps & {
+  focus: ReaderSurface["focus"];
+  start: number;
+  end: number;
+  contents: string;
+  lines: string[];
+}) {
   const host = useNoteHost(draftTarget ?? threadRef);
   const byLine = new Map<number, ReaderNoteEntry[]>();
   for (const note of host?.notes ?? []) {
@@ -403,76 +452,142 @@ function CodeRange({
     if (group) group.push(note);
     else byLine.set(first, [note]);
   }
+  const guideLine = Math.max(1, start - 1);
+  if (guide && !byLine.has(guideLine)) byLine.set(guideLine, []);
   const [selection, setSelection] = useState<SelectedLineRange | null>(null);
   const { resolvedTheme } = useTheme();
+  const wordWrap = useClientSettings((settings) => settings.wordWrap);
   const theme = useDiffThemeName(resolvedTheme);
   const revealed = useRef<HTMLElement | null>(null);
+  const painted = useRef<Range | null>(null);
+  const revealedColumn = useRef<HTMLElement | null>(null);
   return (
     <>
-      <Virtualizer className="file-preview-virtualizer min-h-0 flex-1 overflow-auto">
-        <File
-          file={{ name: surface.path ?? "", contents }}
-          options={{
-            disableFileHeader: true,
-            enableLineSelection: true,
-            onLineSelectionEnd: setSelection,
-            unsafeCSS: rangeCSS,
-            theme,
-            themeType: resolvedTheme,
-            preferredHighlighter: PREFERRED_HIGHLIGHTER,
-            onPostRender(host, instance, phase) {
-              if (phase === "unmount") {
-                revealed.current = null;
-                return;
-              }
-              for (const row of host.shadowRoot?.querySelectorAll<HTMLElement>(
-                "[data-line], [data-column-number]",
-              ) ?? []) {
-                const n = Number(row.dataset.line ?? row.dataset.columnNumber);
-                row.toggleAttribute("data-reader-range", n >= start && n <= end);
-                row.toggleAttribute("data-reader-note", byLine.has(n));
-              }
-              const scroller = host.closest<HTMLElement>(".file-preview-virtualizer");
-              if (!scroller || revealed.current === host || !(instance instanceof VirtualizedFile))
-                return;
-              const estimatedLine = instance.getLinePosition(start);
-              if (!estimatedLine || !scroller.clientHeight) return;
-              host.style.minHeight = `${Math.ceil(instance.height)}px`;
-              const viewportTop = scroller.getBoundingClientRect().top;
-              const top = resolveCenteredFileLineScrollTop({
-                scrollTop: scroller.scrollTop,
-                scrollHeight: scroller.scrollHeight,
-                viewportTop,
-                viewportHeight: scroller.clientHeight,
-                fileTop: scroller.scrollTop + host.getBoundingClientRect().top - viewportTop,
-                estimatedLine,
-              });
-              scroller.scrollTo({
-                top,
-                behavior: "instant",
-              });
-              revealed.current = host;
-            },
-          }}
-          lineAnnotations={Array.from(byLine, ([lineNumber, metadata]) => ({
-            lineNumber,
-            metadata,
-          }))}
-          renderAnnotation={({ metadata }) =>
-            metadata.map((note) => (
-              <button
-                key={note.id}
-                type="button"
-                className="flex w-full items-center gap-2 border-s-2 border-warning bg-warning/10 px-3 py-1 text-start text-xs hover:bg-warning/20"
-                onClick={(event) => host?.edit(note, event.currentTarget.getBoundingClientRect())}
-              >
-                <span className="line-clamp-2 whitespace-pre-wrap wrap-anywhere">{note.body}</span>
-              </button>
-            ))
-          }
-          selectedLines={selection}
-        />
-      </Virtualizer>
+      <SymbolSelection
+        workspaceRoot={workspaceRoot}
+        path={surface.path ?? ""}
+        contents={contents}
+        threadRef={threadRef}
+        target={draftTarget ?? threadRef}
+        renderActions={(line, open, dismiss) => (
+          <CodeRefSelectionPopover
+            surface={surface}
+            startLine={line}
+            endLine={line}
+            lines={lines}
+            threadRef={threadRef}
+            target={draftTarget ?? threadRef}
+            onAskSelection={onAskSelection}
+            openSymbol={open}
+            dismiss={dismiss}
+          />
+        )}
+      >
+        <Virtualizer className="file-preview-virtualizer min-h-0 flex-1 overflow-auto">
+          <File
+            file={{ name: surface.path ?? "", contents }}
+            options={{
+              disableFileHeader: true,
+              enableLineSelection: true,
+              overflow: wordWrap ? "wrap" : "scroll",
+              onLineSelectionEnd: setSelection,
+              unsafeCSS: guide ? rangeCSS + "[data-line] { opacity: 1; }" : rangeCSS,
+              theme,
+              themeType: resolvedTheme,
+              preferredHighlighter: PREFERRED_HIGHLIGHTER,
+              onPostRender(host, instance, phase) {
+                if (painted.current) {
+                  CSS.highlights.get("reader-symbol")?.delete(painted.current);
+                  painted.current = null;
+                }
+                if (phase === "unmount") {
+                  revealed.current = null;
+                  revealedColumn.current = null;
+                  return;
+                }
+                for (const row of host.shadowRoot?.querySelectorAll<HTMLElement>(
+                  "[data-line], [data-column-number]",
+                ) ?? []) {
+                  const n = Number(row.dataset.line ?? row.dataset.columnNumber);
+                  row.toggleAttribute("data-reader-range", n >= start && n <= end);
+                  row.toggleAttribute("data-reader-note", Boolean(byLine.get(n)?.length));
+                }
+                if (focus && typeof Highlight !== "undefined" && CSS.highlights) {
+                  const row = host.shadowRoot?.querySelector(`[data-line="${focus.line}"]`);
+                  const run = row && collectFindRuns(row)[0];
+                  if (run) {
+                    const offset = focus.column - 1;
+                    const token = run.text
+                      .slice(offset)
+                      .match(/^[\p{ID_Continue}$\u200c\u200d]+/u)?.[0];
+                    const range = findRunRange(run, offset, token?.length ?? 1);
+                    if (range) {
+                      const highlight = CSS.highlights.get("reader-symbol") ?? new Highlight();
+                      highlight.add(range);
+                      CSS.highlights.set("reader-symbol", highlight);
+                      painted.current = range;
+                      if (!wordWrap) {
+                        const code = row.closest<HTMLElement>("[data-code]");
+                        if (code?.clientWidth && revealedColumn.current !== code) {
+                          const box = code.getBoundingClientRect();
+                          const match = range.getBoundingClientRect();
+                          if (match.left < box.left || match.right > box.right)
+                            code.scrollLeft += match.left - box.left - box.width / 3;
+                          revealedColumn.current = code;
+                        }
+                      }
+                    }
+                  }
+                }
+                const scroller = host.closest<HTMLElement>(".file-preview-virtualizer");
+                if (
+                  !scroller ||
+                  revealed.current === host ||
+                  !(instance instanceof VirtualizedFile)
+                )
+                  return;
+                const line = focus?.line ?? start;
+                if (!scroller.clientHeight || !instance.getLinePosition(line)) return;
+                host.style.minHeight = `${Math.ceil(instance.height)}px`;
+                // Recompute the target as virtual rows acquire their wrapped heights.
+                instance.scrollToLine(line, "center", (result) => {
+                  if (result !== "settled" || !painted.current || !host.isConnected) return;
+                  const token = painted.current.getBoundingClientRect();
+                  const viewport = scroller.getBoundingClientRect();
+                  if (token.top < viewport.top || token.bottom > viewport.bottom)
+                    scroller.scrollTop +=
+                      token.top - viewport.top - (viewport.height - token.height) / 2;
+                });
+                revealed.current = host;
+              },
+            }}
+            lineAnnotations={Array.from(byLine, ([lineNumber, metadata]) => ({
+              lineNumber,
+              metadata,
+            }))}
+            renderAnnotation={({ metadata, lineNumber }) => (
+              <>
+                {metadata.map((note) => (
+                  <button
+                    key={note.id}
+                    type="button"
+                    className="flex w-full items-center gap-2 border-s-2 border-warning bg-warning/10 px-3 py-1 text-start text-xs hover:bg-warning/20"
+                    onClick={(event) =>
+                      host?.edit(note, event.currentTarget.getBoundingClientRect())
+                    }
+                  >
+                    <span className="line-clamp-2 whitespace-pre-wrap wrap-anywhere">
+                      {note.body}
+                    </span>
+                  </button>
+                ))}
+                {lineNumber === guideLine && guide}
+              </>
+            )}
+            selectedLines={selection}
+          />
+        </Virtualizer>
+      </SymbolSelection>
       {selection && (
         <CodeRefSelectionPopover
           surface={surface}
