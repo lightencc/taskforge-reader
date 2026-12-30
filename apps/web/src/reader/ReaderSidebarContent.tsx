@@ -3,16 +3,20 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import {
   ArrowLeftRightIcon,
+  ChevronsUpDownIcon,
   FolderGit2Icon,
   FolderPlusIcon,
   MapIcon,
   NotebookPenIcon,
   RouteIcon,
+  WaypointsIcon,
 } from "lucide-react";
 import type { ComponentProps } from "react";
 import { openCommandPalette } from "../commandPaletteBus";
 import type { DraftId } from "../composerDraftStore";
 import { Button } from "../components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { SidebarContent, useSidebarMobile } from "../components/ui/sidebar";
 import { useProject } from "../state/entities";
 import { ReaderSidebarTabs } from "./ReaderSidebarTabs";
@@ -25,30 +29,36 @@ import { useReaderWorkspace } from "./useReaderWorkspace";
 
 function ReadingPane(props: ReaderNavigationProps) {
   const gt = useGT();
-  const { workspace, open, maximized } = props;
+  const { workspace, open } = props;
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-      <div className={maximized ? "mx-2 flex max-w-md flex-col" : "mx-2 flex flex-col"}>
-        <Button variant="secondary" onClick={() => open({ kind: "atlas", view: "map" })}>
-          <MapIcon />
-          {gt`Explore system map`}
-        </Button>
-        <JobProgressBadge workspace={workspace} open={open} />
+    <>
+      <div className="shrink-0 border-b border-sidebar-border p-2">
+        <div className="@container flex max-w-md flex-col gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              size="xs"
+              variant="secondary"
+              className="grow"
+              onClick={() => open({ kind: "atlas", view: "map" })}
+            >
+              <MapIcon className="hidden @[14rem]:block" />
+              {gt`System map`}
+            </Button>
+            <Button
+              size="xs"
+              variant="secondary"
+              className="grow"
+              onClick={() => open({ kind: "codemaps" })}
+            >
+              <WaypointsIcon className="hidden @[14rem]:block" />
+              {gt`Code maps`}
+            </Button>
+          </div>
+          <JobProgressBadge workspace={workspace} open={open} />
+        </div>
       </div>
       <ReaderNav {...props} />
-      <div className="flex shrink-0 flex-wrap gap-1 px-1 py-1.5">
-        <Button size="compact" variant="ghost" onClick={() => open({ kind: "notes" })}>
-          <NotebookPenIcon />
-          {gt`Notes`}
-        </Button>
-        {typeof workspace.draftTarget !== "string" && (
-          <Button size="compact" variant="ghost" onClick={() => open({ kind: "path" })}>
-            <RouteIcon />
-            {gt`Reading path`}
-          </Button>
-        )}
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -73,28 +83,6 @@ function ReaderSidebarContent({
   };
   const history = <SidebarContent {...props} />;
   const name = project?.title || workspace?.workspaceRoot.split(/[\\/]/).at(-1) || gt`Repository`;
-  const actions = (
-    <div className="@container flex flex-wrap items-center gap-1">
-      <Button
-        size="compact"
-        variant={workspace ? "outline" : "default"}
-        onClick={() => choose("add-project")}
-      >
-        <FolderPlusIcon />
-        {gt`Add repository`}
-      </Button>
-      <Button
-        size="compact"
-        variant="ghost"
-        aria-label={gt`Switch repository`}
-        title={gt`Start a new conversation in another repository`}
-        onClick={() => choose("new-thread-in")}
-      >
-        <ArrowLeftRightIcon className="hidden @[13rem]:block" />
-        {gt`Switch`}
-      </Button>
-    </div>
-  );
   if (!workspace) {
     return (
       <>
@@ -103,35 +91,94 @@ function ReaderSidebarContent({
           <p className="text-xs leading-relaxed text-muted-foreground">
             {gt`Open a Git repository to explore its system map. No Wiki required.`}
           </p>
-          {actions}
+          <div className="@container flex flex-wrap items-center gap-1">
+            <Button size="compact" variant="default" onClick={() => choose("add-project")}>
+              <FolderPlusIcon />
+              {gt`Add repository`}
+            </Button>
+            <Button
+              size="compact"
+              variant="ghost"
+              aria-label={gt`Switch repository`}
+              title={gt`Start a new conversation in another repository`}
+              onClick={() => choose("new-thread-in")}
+            >
+              <ArrowLeftRightIcon className="hidden @[13rem]:block" />
+              {gt`Switch`}
+            </Button>
+          </div>
         </section>
         {history}
       </>
     );
   }
+  const openContent = (content: Parameters<typeof openReaderContent>[1]) => {
+    if (isMobile) setOpenMobile(false);
+    openReaderContent(workspace, content);
+  };
+  const footerNav = (
+    <>
+      <Button size="xs" variant="ghost-muted" onClick={() => openContent({ kind: "notes" })}>
+        <NotebookPenIcon />
+        {gt`Notes`}
+      </Button>
+      {typeof workspace.draftTarget !== "string" && (
+        <Button size="xs" variant="ghost-muted" onClick={() => openContent({ kind: "path" })}>
+          <RouteIcon />
+          {gt`Reading path`}
+        </Button>
+      )}
+    </>
+  );
   return (
     <>
-      <header className="shrink-0 space-y-1.5 px-2 py-2">
-        <div className="flex items-center gap-2 px-1">
-          <FolderGit2Icon className="size-4 shrink-0 text-muted-foreground" />
-          <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold">{name}</h2>
-            <p dir="rtl" className="truncate text-left text-2xs text-muted-foreground">
-              <bdi>{workspace.workspaceRoot}</bdi>
-            </p>
-          </div>
-        </div>
-        {actions}
+      <header className="shrink-0 border-b border-border/60 px-2 py-1.5">
+        <Menu>
+          <SharedTooltipTrigger
+            label={workspace.workspaceRoot}
+            side="right"
+            render={
+              <MenuTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={gt`Repository options for ${{ name }}`}
+                    className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  />
+                }
+              />
+            }
+          >
+            <FolderGit2Icon className="size-5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm leading-tight font-semibold text-foreground">
+                {name}
+              </span>
+              <span dir="rtl" className="block truncate text-left text-2xs text-muted-foreground">
+                <bdi>{workspace.workspaceRoot}</bdi>
+              </span>
+            </span>
+            <ChevronsUpDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          </SharedTooltipTrigger>
+          <MenuPopup align="start">
+            <MenuItem onClick={() => choose("new-thread-in")}>
+              <ArrowLeftRightIcon />
+              {gt`Switch repository`}
+            </MenuItem>
+            <MenuItem onClick={() => choose("add-project")}>
+              <FolderPlusIcon />
+              {gt`Add repository`}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
       </header>
       <ReaderSidebarTabs
         workspace={workspace}
         repositoryName={name}
         read={ReadingPane}
         git={ReaderGitNav}
-        open={(content) => {
-          if (isMobile) setOpenMobile(false);
-          openReaderContent(workspace, content);
-        }}
+        footerNav={footerNav}
+        open={openContent}
       >
         {history}
       </ReaderSidebarTabs>

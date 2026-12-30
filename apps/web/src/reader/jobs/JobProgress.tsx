@@ -281,7 +281,7 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
     return (
       <button
         type="button"
-        className="rounded-md px-1 py-2 text-left hover:bg-accent"
+        className="w-full basis-full rounded-md border border-border/60 bg-muted/30 px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onClick={() => open({ kind: "job", jobId: job.jobId })}
       >
         <Summary job={job} compact />
@@ -290,17 +290,17 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
   return (
     <>
       {job ? (
-        <div className="flex items-center gap-1">
+        <div className="flex w-full basis-full items-center gap-1">
           <button
             type="button"
-            className="min-w-0 flex-1 rounded-md px-1 py-1.5 text-left hover:bg-accent"
+            className="min-w-0 flex-1 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={() => open({ kind: "job", jobId: job.jobId })}
           >
             <Summary job={job} compact />
           </button>
           {permitted && (
             <Button
-              size="xs"
+              size="compact"
               variant="outline"
               aria-label={job.phase === "done" ? gt`Update Wiki` : gt`Wiki options`}
               title={job.phase === "done" ? gt`Update Wiki` : gt`Wiki options`}
@@ -312,7 +312,7 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
           )}
         </div>
       ) : permitted ? (
-        <Button size="sm" variant="outline" onClick={() => setChoice("wiki-full")}>
+        <Button size="compact" variant="outline" onClick={() => setChoice("wiki-full")}>
           <BookOpenIcon />
           {gt`Generate Wiki`}
         </Button>

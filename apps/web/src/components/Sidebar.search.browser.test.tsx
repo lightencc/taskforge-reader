@@ -62,6 +62,7 @@ async function openSearchApp(history: ReadonlyArray<string> = []) {
   await vi.waitFor(() => {
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`);
   });
+  await screen.getByRole("tab", { name: "Threads" }).click();
   return {
     app: stack.move(),
     router,

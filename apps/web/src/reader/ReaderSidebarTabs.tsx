@@ -1,12 +1,16 @@
 import { Dialog } from "@base-ui/react/dialog";
+import { Tabs } from "@base-ui/react/tabs";
 import type { ReaderContentRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { BookOpenIcon, ChevronDownIcon, GitBranchIcon, HistoryIcon } from "lucide-react";
+import { BookOpenIcon, GitBranchIcon, HistoryIcon } from "lucide-react";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { RightPanelMaximizeControl } from "../components/chat/PanelLayoutControls";
-import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { usePortalContainer } from "../components/ui/portal-container";
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import type { ReaderNavigationProps, ReaderWorkspace } from "./readerContent";
+
+const panelClassName =
+  "flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 export function ReaderSidebarTabs({
   workspace,
@@ -14,6 +18,7 @@ export function ReaderSidebarTabs({
   open,
   read: Read,
   git: Git,
+  footerNav,
   children,
 }: {
   workspace: ReaderWorkspace;
@@ -21,86 +26,102 @@ export function ReaderSidebarTabs({
   open: (content: ReaderContentRef) => void;
   read: ComponentType<ReaderNavigationProps>;
   git: ComponentType<ReaderNavigationProps>;
+  footerNav?: ReactNode;
   children: ReactNode;
 }) {
   const gt = useGT();
   const container = usePortalContainer();
-  const [tab, setTab] = useState<"read" | "git">("read");
+  const [tab, setTab] = useState<"read" | "git" | "history">("read");
   const [maximized, setMaximized] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const Pane = tab === "read" ? Read : Git;
-  const label = gt`Repository reading`;
-  const header = (
-    <div className="@container flex shrink-0 items-center justify-between gap-1 px-2 py-2">
-      <ToggleGroup
-        size="compact"
-        aria-label={gt`Repository navigation`}
-        value={[tab]}
-        onValueChange={([value]) => {
-          if (value === "read" || value === "git") setTab(value);
-        }}
-      >
-        <Toggle value="read">
-          <BookOpenIcon className="hidden @[15rem]:block" />
-          {label}
-        </Toggle>
-        <Toggle value="git">
-          <GitBranchIcon className="hidden @[15rem]:block" />
-          {gt`Git`}
-        </Toggle>
-      </ToggleGroup>
-      <RightPanelMaximizeControl
-        maximized={maximized}
-        onToggle={() => setMaximized(!maximized)}
-        shortcutLabel={null}
-      />
-    </div>
-  );
-  const pane = (
-    <Pane
-      workspace={workspace}
+  const tabs = [
+    { value: "read", label: gt`Reading`, Icon: BookOpenIcon },
+    { value: "git", label: gt`Git`, Icon: GitBranchIcon },
+    { value: "history", label: gt`Threads`, Icon: HistoryIcon },
+  ];
+  const paneProps: ReaderNavigationProps = {
+    workspace,
+    maximized,
+    open(ref) {
+      setMaximized(false);
+      open(ref);
+    },
+  };
+  const maximize = (
+    <RightPanelMaximizeControl
       maximized={maximized}
-      open={(ref) => {
-        setMaximized(false);
-        open(ref);
-      }}
+      onToggle={() => setMaximized(!maximized)}
+      shortcutLabel={null}
     />
   );
-  return (
+  const views = (
     <>
-      {maximized ? null : header}
-      {maximized ? null : pane}
-      <div
-        className={
-          tab === "read" ? "flex min-h-0 shrink-0 flex-col border-t border-border" : "hidden"
-        }
-      >
-        <button
-          type="button"
-          aria-expanded={historyOpen}
-          onClick={() => setHistoryOpen(!historyOpen)}
-          className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-xs font-medium hover:bg-accent"
+      <div className="flex w-10 shrink-0 flex-col items-center justify-between gap-2 overflow-y-auto border-r border-sidebar-border bg-sidebar-control-surface/60 py-2 [scrollbar-width:none] @[15rem]:w-13">
+        <Tabs.List
+          aria-label={gt`Repository navigation`}
+          activateOnFocus
+          className="flex w-full flex-col gap-1"
         >
-          <HistoryIcon className="size-3.5 text-muted-foreground" />
-          {gt`Conversation history`}
-          <ChevronDownIcon
-            className={historyOpen ? "ml-auto size-3.5" : "ml-auto size-3.5 -rotate-90"}
-          />
-        </button>
-        <div className={historyOpen ? "flex h-[clamp(8rem,28dvh,20rem)] flex-col" : "hidden"}>
-          {children}
-        </div>
+          {tabs.map(({ value, label, Icon }) =>
+            maximized && value === "history" ? null : (
+              <SharedTooltipTrigger
+                key={value}
+                label={value === "history" ? gt`Conversation history` : label}
+                side="right"
+                render={
+                  <Tabs.Tab
+                    value={value}
+                    aria-label={label}
+                    className="relative flex min-h-10 flex-col items-center justify-center gap-1 py-2 text-2xs font-medium text-sidebar-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:bg-info/10 data-active:text-info-foreground data-active:before:absolute data-active:before:inset-y-1.5 data-active:before:left-0 data-active:before:w-0.75 data-active:before:rounded-r-full data-active:before:bg-info"
+                  />
+                }
+              >
+                <Icon className="size-4.5" />
+                <span className="hidden max-w-full truncate @[15rem]:block">{label}</span>
+              </SharedTooltipTrigger>
+            ),
+          )}
+        </Tabs.List>
+        {!maximized && tab !== "history" && maximize}
       </div>
+      <Tabs.Panel value="read" keepMounted className={panelClassName}>
+        <Read {...paneProps} />
+        {!maximized && (
+          <nav
+            aria-label={gt`Reader views`}
+            className="flex shrink-0 flex-wrap items-center gap-1 border-t border-sidebar-border p-1"
+          >
+            {footerNav}
+          </nav>
+        )}
+      </Tabs.Panel>
+      <Tabs.Panel value="git" className={panelClassName}>
+        <Git {...paneProps} />
+      </Tabs.Panel>
+    </>
+  );
+  return (
+    <Tabs.Root
+      orientation="vertical"
+      value={tab}
+      onValueChange={(value) => {
+        if (value === "read" || value === "git" || value === "history") setTab(value);
+      }}
+      className="@container flex min-h-0 flex-1"
+    >
+      {!maximized && views}
+      <Tabs.Panel value="history" keepMounted className={panelClassName}>
+        {children}
+      </Tabs.Panel>
       <Dialog.Root open={maximized} onOpenChange={setMaximized}>
         <Dialog.Portal container={container}>
           <Dialog.Popup
             data-slot="dialog-popup"
-            aria-label={tab === "read" ? label : gt`Git`}
+            aria-label={tab === "read" ? gt`Reading` : gt`Git`}
             className="fixed inset-0 z-[55] flex flex-col overflow-hidden bg-background px-2 py-3 text-foreground sm:p-6 outline-none [-webkit-app-region:no-drag]"
           >
             <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-x-6 border-b border-border pb-2">
-                <div className="min-w-0 flex-1 basis-56 px-2">
+              <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
+                <div className="min-w-0 flex-1 px-2">
                   <Dialog.Title className="truncate text-lg font-semibold">
                     {repositoryName}
                   </Dialog.Title>
@@ -108,13 +129,13 @@ export function ReaderSidebarTabs({
                     {workspace.workspaceRoot}
                   </p>
                 </div>
-                <div className="w-full sm:w-72">{header}</div>
+                {maximize}
               </div>
-              {pane}
+              <div className="@container flex min-h-0 flex-1">{maximized && views}</div>
             </div>
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>
-    </>
+    </Tabs.Root>
   );
 }

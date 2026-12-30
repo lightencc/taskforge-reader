@@ -38,7 +38,7 @@ function GitWorkspace(props: ReaderNavigationProps) {
   const branches = usePaginatedBranches({ environmentId, cwd }, messages);
   const data = branches.data;
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4 text-xs">
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-2 pb-4 text-xs">
       {branches.error && (
         <p role="alert" className="p-1 wrap-anywhere text-destructive-foreground">
           {branches.error}
