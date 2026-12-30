@@ -1,5 +1,6 @@
 import { SymbolWikiPanel } from "../SymbolWikiPanel";
 import { AtlasView, useAtlasLabels } from "../atlas/AtlasView";
+import { CodeIndex } from "../atlas/CodeIndex";
 import { displayName } from "./readerText";
 import { ReaderModelView } from "../model";
 import { ReaderNoteView } from "../notes";
@@ -118,17 +119,28 @@ export function ReaderContentView({
       return content.target ? (
         <SymbolWikiPanel workspace={workspace} target={content.target} map />
       ) : (
-        <MissingSymbol />
+        <CodeMapExplorer workspace={workspace} open={open} />
       );
   }
 }
 
-function MissingSymbol() {
+function CodeMapExplorer({
+  workspace,
+  open,
+}: {
+  workspace: ReaderWorkspace;
+  open: (content: ReaderContentRef) => void;
+}) {
   const gt = useGT();
   return (
-    <p
-      role="status"
-      className="p-4 text-sm"
-    >{gt`Select a symbol in the current file to generate its code map.`}</p>
+    <div className="mx-auto max-w-4xl space-y-4 px-5 py-6">
+      <header className="space-y-1.5">
+        <h1 className="text-xl font-semibold">{gt`Code map`}</h1>
+        <p className="text-sm text-muted-foreground">
+          {gt`Search a symbol below to inspect its call graph and references, or double-click any symbol inside a source file.`}
+        </p>
+      </header>
+      <CodeIndex workspace={workspace} search open={open} defaultOperation="definition" />
+    </div>
   );
 }

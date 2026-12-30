@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, t3code/no-global-process-runtime -- Only server-owned, executable paths can start a language service.
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import type { ReaderLanguageService } from "@t3tools/contracts";
 import { isTypeScriptFamily } from "./snapshot.ts";
@@ -65,9 +66,25 @@ export function languageService(
   const configured = process.env[setting];
   const command =
     configured && executable(configured, root, family === "typescript") ? configured : undefined;
+  const pathDirs = process.env.PATH?.split(NodePath.delimiter).filter(Boolean) ?? [];
+  const home = NodeOS.homedir();
+  const hostDirs =
+    pathDirs.length > 0 && process.platform !== "win32"
+      ? [
+          ...new Set([
+            ...pathDirs,
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            NodePath.join(home, "go", "bin"),
+            NodePath.join(home, ".cargo", "bin"),
+            NodePath.join(home, ".local", "bin"),
+            NodePath.join(home, ".volta", "bin"),
+          ]),
+        ]
+      : pathDirs;
   const installed =
     command ||
-    process.env.PATH?.split(NodePath.delimiter).some(
+    hostDirs.some(
       (dir) =>
         NodePath.isAbsolute(dir) &&
         !dir.includes("node_modules") &&

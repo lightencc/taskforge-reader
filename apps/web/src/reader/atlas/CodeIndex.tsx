@@ -10,10 +10,11 @@ import {
   type ReaderCodeIndexAction,
   type ReaderCodeQuery,
   type ReaderCodeSnapshot,
+  type ReaderContentRef,
   type ReaderLanguageService,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { ArrowUpRightIcon } from "lucide-react";
+import { ArrowUpRightIcon, RouteIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -104,7 +105,17 @@ export function LanguageHint({ service }: { service: ReaderLanguageService }) {
   );
 }
 
-export function CodeIndex({ workspace, search }: { workspace: ReaderWorkspace; search: boolean }) {
+export function CodeIndex({
+  workspace,
+  search,
+  open,
+  defaultOperation = "text",
+}: {
+  workspace: ReaderWorkspace;
+  search: boolean;
+  open?: (content: ReaderContentRef) => void;
+  defaultOperation?: "text" | "definition";
+}) {
   const gt = useGT();
   const messages = useMessages();
   const request = atlasTarget(workspace);
@@ -334,7 +345,7 @@ export function CodeIndex({ workspace, search }: { workspace: ReaderWorkspace; s
           className="flex flex-wrap items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            submit("text");
+            submit(defaultOperation);
           }}
         >
           <Input
@@ -346,24 +357,47 @@ export function CodeIndex({ workspace, search }: { workspace: ReaderWorkspace; s
             }}
             maxLength={256}
             aria-label={gt`Code query`}
-            placeholder={gt`Search tracked source`}
+            placeholder={
+              defaultOperation === "definition"
+                ? gt`Search symbol name (e.g. leadBashGate, HerdrSleep, parseArgs)…`
+                : gt`Search tracked source`
+            }
           />
-          <Button
-            type="submit"
-            size="sm"
-            disabled={status?.state !== "ready" || Array.from(value.trim()).length < 3}
-          >
-            {gt`Search code`}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={status?.state !== "ready" || !value.trim()}
-            onClick={() => submit("definition")}
-          >
-            {gt`Find symbol`}
-          </Button>
+          {defaultOperation === "definition" ? (
+            <>
+              <Button type="submit" size="sm" disabled={status?.state !== "ready" || !value.trim()}>
+                {gt`Find symbol`}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={status?.state !== "ready" || Array.from(value.trim()).length < 3}
+                onClick={() => submit("text")}
+              >
+                {gt`Search code`}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={status?.state !== "ready" || Array.from(value.trim()).length < 3}
+              >
+                {gt`Search code`}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={status?.state !== "ready" || !value.trim()}
+                onClick={() => submit("definition")}
+              >
+                {gt`Find symbol`}
+              </Button>
+            </>
+          )}
         </form>
       )}
       {search && lookup.error && (
@@ -441,27 +475,57 @@ export function CodeIndex({ workspace, search }: { workspace: ReaderWorkspace; s
                     : evidenceLabels[evidence.provenance]}
                 </span>
                 {submitted?.operation === "definition" &&
-                  evidence.provenance === "typescript-ast" && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      disabled={refreshing}
-                      onClick={() =>
-                        setSubmitted({
-                          operation: "references",
-                          query: evidence.name,
-                          snapshot: submitted.snapshot!,
-                          at: {
-                            path: evidence.path,
-                            line: evidence.startLine,
-                            column: evidence.column,
-                          },
-                        })
-                      }
-                    >
-                      {gt`Find references`}
-                    </Button>
+                  (evidence.provenance === "typescript-ast" ||
+                    evidence.provenance === "tree-sitter" ||
+                    evidence.provenance === "lsp") && (
+                    <div className="flex items-center gap-1">
+                      {open && evidence.name && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={refreshing}
+                          onClick={() => {
+                            const location = `${evidence.path}:${evidence.startLine}:${evidence.column}`;
+                            open({
+                              kind: "codemaps",
+                              target: {
+                                path: evidence.path,
+                                line: evidence.startLine,
+                                column: evidence.column,
+                                name: evidence.name,
+                                workspaceRoot: workspace.workspaceRoot,
+                                fileHash: evidence.fileHash,
+                              },
+                              location,
+                            });
+                          }}
+                        >
+                          <RouteIcon />
+                          {gt`Code map`}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        disabled={refreshing}
+                        onClick={() =>
+                          setSubmitted({
+                            operation: "references",
+                            query: evidence.name,
+                            snapshot: submitted.snapshot!,
+                            at: {
+                              path: evidence.path,
+                              line: evidence.startLine,
+                              column: evidence.column,
+                            },
+                          })
+                        }
+                      >
+                        {gt`Find references`}
+                      </Button>
+                    </div>
                   )}
               </li>
             ))}

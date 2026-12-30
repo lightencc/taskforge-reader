@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The optional isolated parser receives one indexed source over stdin.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
+import { maskLiterals } from "@taskforge-reader/analyzer";
 import ts from "typescript";
 import type { ReaderCodePosition } from "@t3tools/contracts";
 import { executable, familyOf } from "./languages.ts";
@@ -12,7 +13,7 @@ type Site = {
   end: number;
   column: number;
   name: string;
-  relation: "callSite" | "return" | "documentation";
+  relation: "callSite" | "return" | "documentation" | "member";
 };
 export type Declaration = {
   start: number;
@@ -98,7 +99,7 @@ function typescriptDeclaration(source: IndexedSource, at: typeof ReaderCodePosit
   const sites: Site[] = [];
   function site(node: ts.Node, relation: Site["relation"], name: string) {
     const { line, character } = position(node.getStart(file));
-    if (sites.length < 16)
+    if (sites.length < 24)
       sites.push({
         line: line + 1,
         end: position(node.end - 1).line + 1,
@@ -108,7 +109,7 @@ function typescriptDeclaration(source: IndexedSource, at: typeof ReaderCodePosit
       });
   }
   const visit = (child: ts.Node) => {
-    if (ts.isFunctionLike(child) || ts.isClassLike(child) || sites.length >= 16) return;
+    if (ts.isFunctionLike(child) || ts.isClassLike(child) || sites.length >= 24) return;
     if (ts.isReturnStatement(child)) site(child, "return", child.expression?.getText(file) ?? "");
     if (ts.isCallExpression(child) || ts.isNewExpression(child)) {
       site(child.expression, "callSite", child.expression.getText(file));
@@ -120,6 +121,36 @@ function typescriptDeclaration(source: IndexedSource, at: typeof ReaderCodePosit
   if (body) {
     if (!ts.isBlock(body)) site(body, "return", body.getText(file));
     visit(body);
+  } else if (ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)) {
+    for (const member of node.members) {
+      if (sites.length >= 24) break;
+      if (ts.isConstructorDeclaration(member)) {
+        const params = source.text.slice(member.parameters.pos, member.parameters.end).trim();
+        site(member, "member", `constructor(${params})`);
+      } else if (
+        ts.isMethodDeclaration(member) ||
+        ts.isMethodSignature(member) ||
+        ts.isGetAccessorDeclaration(member) ||
+        ts.isSetAccessorDeclaration(member)
+      ) {
+        const memberName = member.name.getText(file);
+        const params = source.text.slice(member.parameters.pos, member.parameters.end).trim();
+        const ret = member.type ? `: ${member.type.getText(file)}` : "";
+        const prefix = ts.isGetAccessorDeclaration(member)
+          ? "get "
+          : ts.isSetAccessorDeclaration(member)
+            ? "set "
+            : "";
+        site(member, "member", `${prefix}${memberName}(${params})${ret}`);
+      } else if (
+        (ts.isPropertyDeclaration(member) || ts.isPropertySignature(member)) &&
+        member.name
+      ) {
+        const memberName = member.name.getText(file);
+        const typeText = member.type ? `: ${member.type.getText(file)}` : "";
+        site(member, "member", `${memberName}${typeText}`);
+      }
+    }
   }
   const overloaded =
     !!callable &&
@@ -214,6 +245,255 @@ def find(n):
 print(json.dumps(find(name)))
 `;
 
+const genericSkipCalls = new Set([
+  "if",
+  "for",
+  "while",
+  "switch",
+  "case",
+  "catch",
+  "return",
+  "func",
+  "fun",
+  "fn",
+  "def",
+  "class",
+  "struct",
+  "enum",
+  "interface",
+  "type",
+  "trait",
+  "new",
+  "make",
+  "len",
+  "cap",
+  "append",
+  "delete",
+  "close",
+  "copy",
+  "guard",
+  "when",
+  "match",
+  "select",
+  "defer",
+  "go",
+  "with",
+]);
+
+function matchGenericDecl(language: string, line: string, colOffset: number) {
+  const patterns: RegExp[] =
+    language === "go"
+      ? [
+          /^(\s*func\s+(?:\([^)]*\)\s*)?)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
+          /^(\s*(?:type|const|var)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
+        ]
+      : language === "python"
+        ? [/^(\s*(?:async\s+)?(?:def|class)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)/u]
+        : language === "rust"
+          ? [
+              /^(\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:fn|struct|enum|trait|type|const|static)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
+            ]
+          : language === "swift"
+            ? [
+                /^(\s*(?:(?:public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|convenience|required|indirect|@[\w.]+(?:\([^)]*\))?)\s+)*(?:func|class|struct|enum|protocol|actor|typealias)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
+              ]
+            : language === "kotlin"
+              ? [
+                  /^(\s*(?:(?:public|private|protected|internal|open|final|abstract|sealed|data|value|enum|inner|inline|suspend|override|operator|infix|tailrec|external|companion|@[\w.]+(?:\([^)]*\))?)\s+)*(?:fun|class|interface|object|typealias)\s+(?:<[^>]+>\s*)?(?:[\w.<>?]+\.)?)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
+                ]
+              : language === "java" || language === "csharp"
+                ? [
+                    /^(\s*(?:(?:public|private|protected|internal|static|final|abstract|sealed|virtual|override|async|synchronized|readonly|partial)\s+)*(?:class|interface|enum|record|struct)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
+                    /^(\s*(?:(?:public|private|protected|internal|static|final|abstract|sealed|virtual|override|async|synchronized|readonly)\s+)*(?:[\w.<>?[\],\s]+?)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)(?=\s*\()/u,
+                  ]
+                : language === "c" || language === "cpp"
+                  ? [
+                      /^(\s*(?:(?:static|inline|extern|virtual|constexpr|explicit|friend)\s+)*(?:struct|class|enum|namespace)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
+                      /^(\s*(?:(?:static|inline|extern|virtual|constexpr|explicit|friend)\s+)*(?:[\w:*&<>\s]+?)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)(?=\s*\()/u,
+                    ]
+                  : [];
+  for (const pattern of patterns) {
+    const match = pattern.exec(line);
+    if (match && match[1]!.length === colOffset) {
+      return { prefix: match[1]!, name: match[2]! };
+    }
+  }
+  return null;
+}
+
+function findBalancedParen(text: string, openIndex: number): number {
+  let depth = 0;
+  for (let i = openIndex; i < text.length; i++) {
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")") {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function genericDeclaration(
+  source: IndexedSource,
+  at: typeof ReaderCodePosition.Type,
+): Declaration | undefined {
+  const lines = source.text.split(/\r\n?|\n/);
+  const maskedLines = maskLiterals(source.text).split(/\r\n?|\n/);
+  const startIdx = at.line - 1;
+  const line = lines[startIdx];
+  const maskedLine = maskedLines[startIdx];
+  if (line === undefined || maskedLine === undefined) return undefined;
+  const matched = matchGenericDecl(source.language, maskedLine, at.column - 1);
+  if (!matched) return undefined;
+
+  const isPython = source.language === "python";
+  const isTypeContainer = /\b(?:class|struct|interface|enum|protocol|actor|trait|object)\b/.test(
+    matched.prefix,
+  );
+  let endIdx = startIdx;
+  if (isPython) {
+    const baseIndent = /^(\s*)/.exec(line)![1]!.length;
+    for (let i = startIdx + 1; i < lines.length; i++) {
+      const candidate = lines[i]!;
+      if (!candidate.trim()) continue;
+      const indent = /^(\s*)/.exec(candidate)![1]!.length;
+      if (indent <= baseIndent) break;
+      endIdx = i;
+    }
+  } else {
+    let depth = 0;
+    let opened = false;
+    for (let i = startIdx; i < Math.min(lines.length, startIdx + 400); i++) {
+      const masked = maskedLines[i]!;
+      for (const ch of masked) {
+        if (ch === "{") {
+          depth++;
+          opened = true;
+        } else if (ch === "}") {
+          depth--;
+          if (opened && depth === 0) {
+            endIdx = i;
+            break;
+          }
+        }
+      }
+      if (opened && depth === 0) break;
+      if (!opened && i > startIdx + 6) break;
+      endIdx = i;
+    }
+  }
+
+  const rawBlock = lines.slice(startIdx, endIdx + 1).join("\n");
+  const sigEnd = isPython
+    ? rawBlock.indexOf(":")
+    : rawBlock.indexOf("{") >= 0
+      ? rawBlock.indexOf("{")
+      : rawBlock.indexOf("\n");
+  const signature = (sigEnd >= 0 ? rawBlock.slice(0, sigEnd) : rawBlock).trimEnd();
+  const afterNameOffset = matched.prefix.length + matched.name.length;
+  const afterName = signature.slice(afterNameOffset);
+  let parameters: string | null = null;
+  let returns: string | null = null;
+  const parenStart = afterName.indexOf("(");
+  if (!isTypeContainer && parenStart >= 0 && parenStart <= 16) {
+    const parenEnd = findBalancedParen(afterName, parenStart);
+    if (parenEnd > parenStart) {
+      parameters = afterName.slice(parenStart + 1, parenEnd).trim();
+      const tail = afterName
+        .slice(parenEnd + 1)
+        .replace(/^\s*(?:->|:)\s*/, "")
+        .replace(/\s*(?:throws|async|where\b.*)\s*$/i, "")
+        .trim();
+      if (tail) returns = tail;
+    }
+  }
+
+  const sites: Site[] = [];
+  const docLines: string[] = [];
+  let docStart = startIdx;
+  for (let i = startIdx - 1; i >= Math.max(0, startIdx - 10); i--) {
+    const trimmed = lines[i]!.trim();
+    if (/^(?:\/\/\/?|#)\s*/.test(trimmed)) {
+      docLines.unshift(trimmed.replace(/^(?:\/\/\/?|#)\s*/, ""));
+      docStart = i;
+    } else {
+      break;
+    }
+  }
+  if (docLines.length > 0) {
+    sites.push({
+      line: docStart + 1,
+      end: startIdx,
+      column: 1,
+      relation: "documentation",
+      name: docLines.join(" ").slice(0, 600),
+    });
+  }
+
+  if (isTypeContainer) {
+    for (let i = startIdx + 1; i <= endIdx && sites.length < 16; i++) {
+      const trimmed = lines[i]!.trim();
+      const masked = maskedLines[i]!.trim();
+      if (!trimmed || trimmed === "{" || trimmed === "}") continue;
+      if (
+        /^(?:(?:public|private|internal|protected|open|static|override|async|suspend|pub|func|fun|fn|def|var|let|val)\b|[A-Z][\w]*\s+[\w*[\].]+)/.test(
+          masked,
+        )
+      ) {
+        sites.push({
+          line: i + 1,
+          end: i + 1,
+          column: Math.max(1, lines[i]!.indexOf(trimmed) + 1),
+          relation: "member",
+          name: trimmed.replace(/\s*\{.*$/, "").slice(0, 200),
+        });
+      }
+    }
+  } else {
+    for (let i = startIdx + 1; i <= endIdx && sites.length < 24; i++) {
+      const rawLine = lines[i]!;
+      const masked = maskedLines[i]!;
+      const retMatch = /\breturn\b(.*)$/.exec(masked);
+      if (retMatch) {
+        const rawRet = /\breturn\b(.*)$/.exec(rawLine);
+        const expr = (rawRet?.[1] ?? "").replace(/;\s*$/, "").trim();
+        sites.push({
+          line: i + 1,
+          end: i + 1,
+          column: retMatch.index + 1,
+          relation: "return",
+          name: expr.slice(0, 600),
+        });
+      }
+      for (const call of masked.matchAll(
+        /(?:[\p{ID_Start}_][\p{ID_Continue}]*\.)?([\p{ID_Start}_][\p{ID_Continue}]*)\s*\(/gu,
+      )) {
+        if (sites.length >= 24) break;
+        const callee = call[1]!;
+        if (genericSkipCalls.has(callee)) continue;
+        const full = call[0].slice(0, call[0].lastIndexOf("(")).trim();
+        sites.push({
+          line: i + 1,
+          end: i + 1,
+          column: call.index + 1,
+          relation: "callSite",
+          name: full.slice(0, 200),
+        });
+      }
+    }
+  }
+
+  return {
+    start: startIdx + 1,
+    end: endIdx + 1,
+    signature,
+    code: rawBlock.slice(0, 8000),
+    parameters,
+    returns,
+    sites,
+  };
+}
+
 export async function declaration(
   root: string,
   source: IndexedSource,
@@ -222,37 +502,40 @@ export async function declaration(
 ): Promise<Declaration | null | undefined> {
   if (isTypeScriptFamily(source.language)) return typescriptDeclaration(source, at);
   const python = process.env.T3_READER_TREE_SITTER_PYTHON;
-  if (!python || !familyOf(source.language) || !executable(python, root, false)) return;
-  const line = source.text.split(/\r\n?|\n/)[at.line - 1]!;
-  const args = [
-    "-I",
-    "-B",
-    "-c",
-    parseTree,
-    source.language === "csharp" ? "c_sharp" : source.language,
-    String(at.line - 1),
-    String(Buffer.byteLength(line.slice(0, at.column - 1))),
-  ];
-  return new Promise((resolve) => {
-    const child = NodeChildProcess.execFile(
-      python,
-      args,
-      {
-        signal,
-        timeout: 2000,
-        maxBuffer: 256 * 1024,
-        cwd: NodeOS.tmpdir(),
-        env: toolEnvironment(),
-        windowsHide: true,
-      },
-      (error, result) => {
-        try {
-          resolve(error ? undefined : (JSON.parse(result) ?? undefined));
-        } catch {
-          resolve(undefined);
-        }
-      },
-    );
-    child.stdin?.on("error", () => {}).end(source.text);
-  });
+  if (python && familyOf(source.language) && executable(python, root, false)) {
+    const line = source.text.split(/\r\n?|\n/)[at.line - 1]!;
+    const args = [
+      "-I",
+      "-B",
+      "-c",
+      parseTree,
+      source.language === "csharp" ? "c_sharp" : source.language,
+      String(at.line - 1),
+      String(Buffer.byteLength(line.slice(0, at.column - 1))),
+    ];
+    const parsed = await new Promise<Declaration | undefined>((resolve) => {
+      const child = NodeChildProcess.execFile(
+        python,
+        args,
+        {
+          signal,
+          timeout: 2000,
+          maxBuffer: 256 * 1024,
+          cwd: NodeOS.tmpdir(),
+          env: toolEnvironment(),
+          windowsHide: true,
+        },
+        (error, result) => {
+          try {
+            resolve(error ? undefined : (JSON.parse(result) ?? undefined));
+          } catch {
+            resolve(undefined);
+          }
+        },
+      );
+      child.stdin?.on("error", () => {}).end(source.text);
+    });
+    if (parsed) return parsed;
+  }
+  return genericDeclaration(source, at);
 }

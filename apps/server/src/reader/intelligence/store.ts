@@ -10,7 +10,7 @@ import { digest, isTypeScriptFamily, type Source } from "./snapshot.ts";
 import type { Mark } from "./syntax.ts";
 
 export const pauseVersion = "reader-ci-3-ts6.0.3-graphify0.7.18";
-export const engineVersion = "reader-ci-5-ts6.0.3-graphify0.7.18";
+export const engineVersion = "reader-ci-6-ts6.0.3-graphify0.7.18";
 
 type Header = {
   snapshot: ReaderCodeSnapshot;

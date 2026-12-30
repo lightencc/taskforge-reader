@@ -9,7 +9,7 @@ import * as NodeUtil from "node:util";
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 const maxFileBytes = 256 * 1024;
 const maxFiles = 10_000;
-const maxBytes = 48 * 1024 * 1024;
+const maxBytes = 128 * 1024 * 1024;
 const languages = new Map(
   Object.entries({
     ts: "typescript",
@@ -133,21 +133,35 @@ function interleave(groups: string[][]) {
   return ordered;
 }
 
-export function selectSources(paths: string[]) {
-  const grouped = Map.groupBy(
-    paths.filter((file) => languageOf(file)),
-    (file) => languageOf(file)!,
+export const isTestLikePath = (file: string) =>
+  /(?:^|\/)(?:__tests__|__fixtures__|__mocks__|__snapshots__|tests?|specs?|fixtures?|testdata|e2e|androidTest|iosTest|[A-Za-z0-9_-]*(?:UITests|Tests))(?:\/|$)|(?:^|\/)test_|[._-](?:test|tests|spec|specs|etest|golden|mock|fixture)\.|(?:Test|Tests|Spec|Specs)\.(?:kt|java|swift|cs|rb|py)$/i.test(
+    file,
   );
-  const counts = new Map<string, number>();
+
+function interleaveByLanguageAndDir(paths: string[]) {
+  const grouped = Map.groupBy(paths, (file) => languageOf(file)!);
   const languages = [];
-  for (const [language, files] of grouped) {
-    counts.set(language, files.length);
+  for (const [, files] of grouped) {
     const directories = Map.groupBy(files, (file) =>
       file.includes("/") ? file.split("/", 1)[0]! : "",
     );
     languages.push(interleave([...directories.values()]));
   }
-  const all = interleave(languages);
+  return interleave(languages);
+}
+
+export function selectSources(paths: string[]) {
+  const supported = paths.filter((file) => languageOf(file));
+  const counts = new Map<string, number>();
+  const production: string[] = [];
+  const tests: string[] = [];
+  for (const file of supported) {
+    const lang = languageOf(file)!;
+    counts.set(lang, (counts.get(lang) ?? 0) + 1);
+    if (isTestLikePath(file)) tests.push(file);
+    else production.push(file);
+  }
+  const all = [...interleaveByLanguageAndDir(production), ...interleaveByLanguageAndDir(tests)];
   return {
     files: all.slice(0, maxFiles),
     candidates: all.length,

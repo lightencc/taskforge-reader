@@ -8,7 +8,7 @@ import type {
 } from "@t3tools/contracts";
 import { declaration, tokenAt, type IndexedSource } from "./declarations.ts";
 import { languageService } from "./languages.ts";
-import { digest, languageOf, revisionLookup } from "./snapshot.ts";
+import { digest, isTestLikePath, languageOf, revisionLookup } from "./snapshot.ts";
 import { makeEvidence, type Candidate, type IndexStore } from "./store.ts";
 
 type Position = NonNullable<ReaderCodeQuery["at"]>;
@@ -23,10 +23,12 @@ type Navigation = (
 ) => Promise<SemanticResult>;
 type Explanation = NonNullable<ReaderSymbolWiki["explanation"]>;
 type Result = Omit<ReaderCodeResult, "status" | "nextOffset">;
-const explanationVersion = { model: "local-rules-v1", prompt: "direct-sites-v1", schema: 1 };
+const explanationVersion = { model: "local-rules-v2", prompt: "direct-sites-v2", schema: 2 };
 
-function checkedEvidence(store: IndexStore, hit: Candidate) {
-  const source = store.source(hit.path);
+function checkedEvidence(store: IndexStore, hit: Candidate, originOverride?: IndexedSource) {
+  const source =
+    store.source(hit.path) ??
+    (originOverride && originOverride.path === hit.path ? originOverride : undefined);
   if (!source) return null;
   const line = source.text.split(/\r\n?|\n/)[hit.line - 1];
   if (!line || hit.column < 1 || hit.column > line.length) return null;
@@ -46,23 +48,33 @@ function explain(
   const previous = cache.get(key);
   if (previous) return previous;
   const facts: Explanation["facts"][number][] = [];
+  const caps: Record<Explanation["facts"][number]["kind"], number> = {
+    documentation: 2,
+    calls: 6,
+    returns: 3,
+    member: 10,
+    caller: 1,
+  };
   for (const item of sites) {
     const kind =
       item.relation === "return"
         ? "returns"
         : item.relation === "documentation"
           ? "documentation"
-          : "calls";
+          : item.relation === "member"
+            ? "member"
+            : "calls";
     if (
       facts.some(
         (fact) =>
           fact.kind === kind &&
-          fact.evidence.startLine === item.startLine &&
-          fact.evidence.column === item.column,
+          ((fact.evidence.startLine === item.startLine && fact.evidence.column === item.column) ||
+            (kind === "calls" && fact.evidence.name === item.name)),
       )
     )
       continue;
-    if (facts.filter((fact) => fact.kind === kind).length < 3) facts.push({ kind, evidence: item });
+    if (facts.filter((fact) => fact.kind === kind).length < caps[kind])
+      facts.push({ kind, evidence: item });
   }
   for (const item of evidence) {
     if (item.relation === "incomingCalls" && item.confidence === "semantic" && item.name) {
@@ -84,9 +96,10 @@ export async function symbolWiki(
   signal: AbortSignal,
   navigate: Navigation,
   cache: Map<string, Explanation>,
+  originOverride?: IndexedSource,
 ): Promise<Result> {
   const at = input.at;
-  const origin = at && store.source(at.path);
+  const origin = at ? (store.source(at.path) ?? originOverride) : undefined;
   const name = input.query;
   const provider =
     origin && languageService(origin.language, snapshot.workspaceRoot, configs, origin.path);
@@ -126,14 +139,19 @@ export async function symbolWiki(
     }
   }
   const evidence: ReaderCodeEvidence[] = [];
-  function collect(hits: Candidate[], relation: string) {
+  function collect(hits: Candidate[], relation: string, max?: number) {
+    const limit = max ?? (relation === "candidate" ? 18 : 12);
     const count = evidence.length;
     for (const hit of hits) {
-      if (evidence.length - count >= 6) break;
-      const item = checkedEvidence(store, {
-        ...hit,
-        relation: hit.relation === "candidate" ? "candidate" : relation,
-      });
+      if (evidence.length - count >= limit) break;
+      const item = checkedEvidence(
+        store,
+        {
+          ...hit,
+          relation: hit.relation === "candidate" ? "candidate" : relation,
+        },
+        originOverride,
+      );
       if (
         item &&
         !evidence.some(
@@ -155,7 +173,7 @@ export async function symbolWiki(
     const matches = new Map<string, { hit: Candidate; rank: number }>();
     const masked = new Map<string, string[]>();
     for (const operation of ["definition", "incomingCalls", "references"] as const) {
-      for (const hit of store.query(operation, name, 0, 60)) {
+      for (const hit of store.query(operation, name, 0, 120)) {
         if (
           hit.name !== name ||
           (hit.path === position.path &&
@@ -181,18 +199,28 @@ export async function symbolWiki(
           else if (/^\s*\(/.test(line.slice(offset + name.length))) kind = 2;
         }
         const rank =
+          (!isTestLikePath(hit.path) ? 32 : 0) +
           (kind > 0 && language === source.language ? 8 : 0) +
           2 * kind +
           Number(hit.path === position.path);
         matches.set(key, { hit, rank });
       }
     }
-    return Array.from(matches.values())
-      .sort((a, b) => b.rank - a.rank)
-      .map(({ hit }) => hit);
+    const sorted = Array.from(matches.values()).sort((a, b) => b.rank - a.rank);
+    // Spread candidates across files first (max 2 per file) so one noisy file doesn't hide other callers.
+    const perFile = new Map<string, number>();
+    const primary: Candidate[] = [];
+    const overflow: Candidate[] = [];
+    for (const { hit } of sorted) {
+      const seen = perFile.get(hit.path) ?? 0;
+      perFile.set(hit.path, seen + 1);
+      if (seen < 2) primary.push(hit);
+      else overflow.push(hit);
+    }
+    return [...primary, ...overflow];
   }
   if (!parsed && !resolved) {
-    if (details) collect(candidates(), "candidate");
+    if (details) collect(candidates(), "candidate", 6);
     return { ...unavailable, symbolIssue: "unresolved", semantic, evidence };
   }
   const lines = source.text.split(/\r\n?|\n/);

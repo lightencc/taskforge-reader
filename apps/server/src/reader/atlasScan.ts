@@ -119,7 +119,7 @@ function priority(file: Candidate) {
   if (/^(scripts?|tools?|examples?|sim|benchmarks?|deploy|docs?)\/|\/e2e[-/]/i.test(file.path))
     return 9;
   if (/(?:^|\/)(?:index|app|main|server|engine|bootstrap|cli|lib)\./i.test(file.path)) return 4;
-  return /(?:^|\/)(?:src|lib|source)\//.test(file.path) ? 5 : 6;
+  return 5;
 }
 
 function sample(files: Candidate[]) {
@@ -129,13 +129,47 @@ function sample(files: Candidate[]) {
   for (const rank of [...byRank.keys()].sort()) {
     for (const [kind, group] of Map.groupBy(byRank.get(rank)!, (file) => file.kind)) {
       const take = Math.min(limits[kind], group.length);
-      // Spread a limited sample across the tree instead of losing the last directories alphabetically.
+      if (take <= 0) continue;
+      // Interleave across top-level modules so no single large directory starves sibling modules.
+      const byModule = [...Map.groupBy(group, (file) => file.module).values()];
+      const balanced: Candidate[] = [];
+      let active = byModule;
+      for (let i = 0; active.length && balanced.length < group.length; i++) {
+        active = active.filter((bucket) => {
+          balanced.push(bucket[i]!);
+          return i + 1 < bucket.length;
+        });
+      }
       for (let index = 0; index < take; index++)
-        selected.push(group[Math.floor((index * group.length) / take)]!);
+        selected.push(balanced[Math.floor((index * balanced.length) / take)]!);
       limits[kind] -= take;
     }
   }
   return selected;
+}
+
+function cleanMarkdownSummary(raw: string) {
+  return raw
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\*\*|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function truncateCleanly(text: string, max: number) {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const sentenceEnd = Math.max(
+    cut.lastIndexOf("。"),
+    cut.lastIndexOf(". "),
+    cut.lastIndexOf("；"),
+    cut.lastIndexOf("; "),
+  );
+  if (sentenceEnd >= Math.floor(max * 0.55)) return cut.slice(0, sentenceEnd + 1).trim();
+  const wordEnd = cut.lastIndexOf(" ");
+  if (wordEnd >= Math.floor(max * 0.65)) return cut.slice(0, wordEnd).trimEnd() + "…";
+  return cut.trimEnd() + "…";
 }
 
 function describeDocument(file: Candidate, lines: string[]) {
@@ -159,13 +193,12 @@ function describeDocument(file: Candidate, lines: string[]) {
     }
   }
   const start = index >= 0 ? index : Math.max(heading, 0);
-  const summary = lines
-    .slice(start, start + 4)
-    .join("\n")
-    .split(/\n(?:\s*$|\s*\n|#|[-*+] |\d+[.)] )/)[0]!
-    .replace(/\*\*|`/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const summary = cleanMarkdownSummary(
+    lines
+      .slice(start, start + 4)
+      .join("\n")
+      .split(/\n(?:\s*$|\s*\n|#|[-*+] |\d+[.)] )/)[0]!,
+  );
   const status =
     file.kind === "decision"
       ? lines
@@ -460,8 +493,8 @@ export async function scanAtlas(root: string, signal?: AbortSignal): Promise<Rea
       path: file.path,
       module: file.module,
       kind: file.kind,
-      title: title.slice(0, 120),
-      summary: summary.slice(0, document ? 220 : 120),
+      title: truncateCleanly(title, 120),
+      summary: truncateCleanly(summary, document ? 220 : 120),
       line: start + 1,
       snippet: readme.test(path.basename(file.path))
         ? lines

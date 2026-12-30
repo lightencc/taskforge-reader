@@ -4,7 +4,7 @@ import type {
   ReaderCodeResult,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { BookOpenIcon, MessageSquarePlusIcon, RouteIcon } from "lucide-react";
+import { ArrowRightIcon, BookOpenIcon, MessageSquarePlusIcon, RouteIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { hasUnsavedFiles, subscribeUnsavedFiles } from "~/components/files/projectFilesQueryState";
 import { Badge } from "~/components/ui/badge";
@@ -234,7 +234,40 @@ function SymbolPage({
     calls: gt`May call`,
     caller: gt`Called by`,
     documentation: gt`Documentation`,
+    member: gt`Member`,
   };
+  const isTestPath = (path: string) =>
+    /(?:^|\/)(?:__tests__|__fixtures__|__mocks__|__snapshots__|tests?|specs?|fixtures?|testdata|e2e|androidTest|iosTest|[A-Za-z0-9_-]*(?:UITests|Tests))(?:\/|$)|(?:^|\/)test_|[._-](?:test|tests|spec|specs|etest|golden|mock|fixture)\.|(?:Test|Tests|Spec|Specs)\.(?:kt|java|swift|cs|rb|py)$/i.test(
+      path,
+    );
+  const [showAllCandidates, setShowAllCandidates] = useState(false);
+  const verifiedIncoming =
+    result?.evidence.filter(
+      (item) => item.relation === "incomingCalls" || item.relation === "references",
+    ) ?? [];
+  const verifiedOutgoing =
+    result?.evidence.filter((item) => item.relation === "outgoingCalls") ?? [];
+  const candidateRows = result?.evidence.filter((item) => item.relation === "candidate") ?? [];
+  const productionCandidates = candidateRows.filter((item) => !isTestPath(item.path));
+  const testCandidates = candidateRows.filter((item) => isTestPath(item.path));
+  const staticCalls =
+    wiki?.explanation?.facts.filter((fact) => fact.kind === "calls").map((fact) => fact.evidence) ??
+    [];
+  const staticMembers =
+    wiki?.explanation?.facts
+      .filter((fact) => fact.kind === "member")
+      .map((fact) => fact.evidence) ?? [];
+  const mapLeftItems = (
+    verifiedIncoming.length > 0 ? verifiedIncoming : productionCandidates
+  ).slice(0, 6);
+  const mapRightItems = (
+    verifiedOutgoing.length > 0
+      ? verifiedOutgoing
+      : staticCalls.length > 0
+        ? staticCalls
+        : staticMembers
+  ).slice(0, 6);
+  const hasAnyMapEdges = mapLeftItems.length > 0 || mapRightItems.length > 0;
   const stale =
     definitionUnverified ||
     result === null ||
@@ -331,6 +364,114 @@ function SymbolPage({
                   </Button>
                 )}
               </div>
+              {map && wiki && definition && (
+                <section
+                  aria-label={gt`Call flow map`}
+                  className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-foreground">{gt`Call flow map`}</span>
+                    <Badge variant="outline">
+                      {verifiedIncoming.length > 0 || verifiedOutgoing.length > 0
+                        ? gt`Verified via LSP`
+                        : gt`Static syntax graph`}
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 @2xl/reading:grid-cols-[1fr_auto_minmax(14rem,1.1fr)_auto_1fr] @2xl/reading:items-center">
+                    <div className="space-y-1.5">
+                      <div className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
+                        {verifiedIncoming.length > 0
+                          ? gt`Callers`
+                          : gt`Possible callers (production)`}
+                      </div>
+                      {mapLeftItems.length > 0 ? (
+                        <ul className="space-y-1">
+                          {mapLeftItems.map((item) => (
+                            <li key={JSON.stringify([item.path, item.startLine, item.column])}>
+                              <button
+                                type="button"
+                                className="w-full rounded-md border border-border/70 bg-background px-2 py-1.5 text-left text-xs transition-colors hover:border-primary/60 hover:text-primary"
+                                onClick={() => jump(item)}
+                              >
+                                <span className="block truncate font-mono font-medium">
+                                  {item.path.split("/").at(-1)}:{item.startLine}
+                                </span>
+                                <span className="block truncate font-mono text-2xs text-muted-foreground">
+                                  {item.preview}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="rounded-md border border-dashed border-border/70 px-2 py-2 text-xs text-muted-foreground">
+                          {gt`No production callers found`}
+                        </p>
+                      )}
+                    </div>
+                    <div className="hidden justify-center text-muted-foreground @2xl/reading:flex">
+                      <ArrowRightIcon className="size-4" />
+                    </div>
+                    <div className="space-y-1.5 rounded-lg border-2 border-primary/50 bg-background p-3 shadow-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge variant="outline">{sources[definition.provenance]}</Badge>
+                        <span className="font-mono text-2xs text-muted-foreground">
+                          L{definition.startLine}–{definition.endLine}
+                        </span>
+                      </div>
+                      <div className="font-mono text-sm font-semibold text-foreground">
+                        {target.name}
+                      </div>
+                      <div className="truncate font-mono text-2xs text-muted-foreground">
+                        {definition.path}
+                      </div>
+                    </div>
+                    <div className="hidden justify-center text-muted-foreground @2xl/reading:flex">
+                      <ArrowRightIcon className="size-4" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
+                        {verifiedOutgoing.length > 0
+                          ? gt`Callees`
+                          : staticCalls.length > 0
+                            ? gt`Direct calls (AST)`
+                            : gt`Members (AST)`}
+                      </div>
+                      {mapRightItems.length > 0 ? (
+                        <ul className="space-y-1">
+                          {mapRightItems.map((item) => (
+                            <li
+                              key={JSON.stringify([
+                                item.path,
+                                item.startLine,
+                                item.column,
+                                item.name,
+                              ])}
+                            >
+                              <button
+                                type="button"
+                                className="w-full rounded-md border border-border/70 bg-background px-2 py-1.5 text-left text-xs transition-colors hover:border-primary/60 hover:text-primary"
+                                onClick={() => jump(item)}
+                              >
+                                <span className="block truncate font-mono font-medium">
+                                  {item.name || item.preview}
+                                </span>
+                                <span className="block truncate font-mono text-2xs text-muted-foreground">
+                                  {item.path.split("/").at(-1)}:L{item.startLine}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="rounded-md border border-dashed border-border/70 px-2 py-2 text-xs text-muted-foreground">
+                          {gt`No direct calls found`}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              )}
               {!!wiki.explanation?.facts.length && (
                 <section className="space-y-2 border-t pt-3">
                   <h3 className="text-xs font-medium">{gt`Inferred from source`}</h3>
@@ -406,6 +547,7 @@ function SymbolPage({
               )}
               {map &&
                 wiki &&
+                !hasAnyMapEdges &&
                 !result?.evidence.some(
                   (item) => item.relation === "incomingCalls" || item.relation === "outgoingCalls",
                 ) && (
@@ -414,6 +556,77 @@ function SymbolPage({
               {Object.entries(groups).map(([key, title]) => {
                 const rows = result?.evidence.filter((item) => item.relation === key);
                 if (!rows?.length) return null;
+                if (key === "candidate") {
+                  const visibleProduction = showAllCandidates
+                    ? productionCandidates
+                    : productionCandidates.slice(0, 6);
+                  const visibleTests = showAllCandidates
+                    ? testCandidates
+                    : testCandidates.slice(0, productionCandidates.length > 0 ? 4 : 6);
+                  return (
+                    <section key={key} className="space-y-3 border-t pt-3">
+                      {productionCandidates.length > 0 && (
+                        <div className="space-y-2">
+                          <h3 className="text-xs font-medium">
+                            {gt`Production matches · unverified`} ({productionCandidates.length})
+                          </h3>
+                          {visibleProduction.map((item) => (
+                            <button
+                              key={JSON.stringify([item.path, item.startLine, item.column])}
+                              type="button"
+                              className="block w-full text-start text-xs hover:text-primary"
+                              onClick={() => jump(item)}
+                            >
+                              <span className="block font-mono">
+                                {item.path}:{item.startLine}:{item.column}
+                              </span>
+                              <span className="mt-0.5 block font-mono leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                                {item.preview}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {testCandidates.length > 0 && (
+                        <div className="space-y-2">
+                          <h3 className="text-xs font-medium text-muted-foreground">
+                            {gt`Test matches · unverified`} ({testCandidates.length})
+                          </h3>
+                          {visibleTests.map((item) => (
+                            <button
+                              key={JSON.stringify([item.path, item.startLine, item.column])}
+                              type="button"
+                              className="block w-full text-start text-xs hover:text-primary"
+                              onClick={() => jump(item)}
+                            >
+                              <span className="block font-mono">
+                                {item.path}:{item.startLine}:{item.column}
+                              </span>
+                              <span className="mt-0.5 block font-mono leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                                {item.preview}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {!showAllCandidates &&
+                        (productionCandidates.length > visibleProduction.length ||
+                          testCandidates.length > visibleTests.length) && (
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => setShowAllCandidates(true)}
+                          >
+                            {gt`Show more`} (
+                            {productionCandidates.length -
+                              visibleProduction.length +
+                              (testCandidates.length - visibleTests.length)}
+                            )
+                          </Button>
+                        )}
+                    </section>
+                  );
+                }
                 return (
                   <section key={key} className="space-y-2 border-t pt-3">
                     <h3 className="text-xs font-medium">

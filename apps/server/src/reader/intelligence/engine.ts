@@ -38,7 +38,7 @@ import {
   type Candidate,
 } from "./store.ts";
 import { symbolWiki, type SemanticResult } from "./symbolWiki.ts";
-import { syntaxMarks } from "./syntax.ts";
+import { genericSyntaxMarks, syntaxMarks } from "./syntax.ts";
 
 const refreshMs = 20_000;
 const idleMs = 120_000;
@@ -363,6 +363,7 @@ export class CodeIntelligence {
           if (inspected.text !== undefined && (workspace.force || source.hash !== old?.hash)) {
             store.put(source, inspected.text);
             if (isTypeScriptFamily(source.language)) store.marks(syntaxMarks(path, inspected.text));
+            else store.marks(genericSyntaxMarks(path, inspected.text, source.language));
             changed = true;
           } else if (old?.fingerprint !== source.fingerprint) {
             store.touch(source);
@@ -879,6 +880,14 @@ export class CodeIntelligence {
         return reply;
       };
       if (input.operation === "symbolWiki") {
+        let onDemandOrigin: (Source & { text: string }) | undefined;
+        if (!origin && input.at) {
+          const inspected = await inspectSource(root, input.at.path).catch(() => null);
+          if (inspected?.text !== undefined) {
+            onDemandOrigin = { ...inspected.source, text: inspected.text };
+          }
+        }
+        const effectiveOrigin = origin ?? onDemandOrigin;
         const result = await symbolWiki(
           store,
           snapshot,
@@ -887,12 +896,14 @@ export class CodeIntelligence {
           signal,
           navigate,
           this.explanations,
+          onDemandOrigin,
         );
         const paths = new Set([
           ...(origin ? [origin.path] : []),
-          ...result.evidence.map((item) => item.path),
+          ...result.evidence.filter((item) => store.source(item.path)).map((item) => item.path),
         ]);
-        if (result.wiki) paths.add(result.wiki.definition.path);
+        if (result.wiki && store.source(result.wiki.definition.path))
+          paths.add(result.wiki.definition.path);
         const valid = await this.verifySymbol(
           workspace,
           snapshot,
@@ -901,10 +912,11 @@ export class CodeIntelligence {
           input.symbol?.phase === "details",
           signal,
         );
+        const onDemandValid = !onDemandOrigin || (await matches(root, onDemandOrigin));
         signal.throwIfAborted();
         if (workspace.status.state !== "ready" || workspace.status.snapshot !== snapshot)
           return { ...emptyResult, status: workspace.status };
-        if (!valid) {
+        if (!valid || !onDemandValid) {
           if (this.observed?.root === root) this.stopObserving();
           assign(workspace, { state: "stale", issue: "changed" });
           return { ...emptyResult, status: workspace.status };
@@ -913,7 +925,7 @@ export class CodeIntelligence {
         if (owner && this.lsp !== owner)
           return this.queryOnce(root, input, signal, workspace.status, references, true);
         const service = workspace.status.languages.find(
-          (item) => item.id === origin?.language,
+          (item) => item.id === effectiveOrigin?.language,
         )?.service;
         return {
           ...result,

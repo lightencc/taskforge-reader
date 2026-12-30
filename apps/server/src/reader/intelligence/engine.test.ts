@@ -1551,3 +1551,64 @@ test("isolates concurrent same-name queries across linked worktrees and discards
     await NodeFSP.rm(temp, { recursive: true, force: true });
   }
 });
+
+test("resolves Go declarations, extracts TS class members, and ranks production callers above tests", async () => {
+  const { temp, root, git, directory } = await setup();
+  const engine = new CodeIntelligence(directory);
+  const signal = new AbortController().signal;
+  vi.stubEnv("T3_READER_TYPESCRIPT_LSP", undefined);
+  vi.stubEnv("T3_READER_GO_LSP", undefined);
+  vi.stubEnv("T3_READER_TREE_SITTER_PYTHON", undefined);
+  const go =
+    '// isTruthyEnv checks truthy flags.\nfunc isTruthyEnv(v string) bool {\n  return strings.TrimSpace(v) == "1"\n}\n';
+  const tsClass =
+    "/** Manages sleeping sessions. */\nexport class HerdrSleep {\n  sleep(id: string): boolean { return Boolean(id); }\n  wake(id: string): void {}\n}\n";
+  const prodCaller =
+    "import { HerdrSleep } from './sleep';\nexport function run() { return new HerdrSleep(); }\n";
+  const testCaller =
+    "import { HerdrSleep } from './sleep';\nnew HerdrSleep();\nnew HerdrSleep();\nnew HerdrSleep();\nnew HerdrSleep();\nnew HerdrSleep();\nnew HerdrSleep();\n";
+  try {
+    await NodeFSP.writeFile(NodePath.join(root, "main.go"), go);
+    await NodeFSP.writeFile(NodePath.join(root, "sleep.ts"), tsClass);
+    await NodeFSP.writeFile(NodePath.join(root, "runtime.ts"), prodCaller);
+    await NodeFSP.writeFile(NodePath.join(root, "sleep.test.ts"), testCaller);
+    git("add", "main.go", "sleep.ts", "runtime.ts", "sleep.test.ts");
+    engine.status(root);
+    await engine.settle();
+
+    const goWiki = await engine.query(
+      root,
+      {
+        operation: "symbolWiki",
+        query: "isTruthyEnv",
+        at: { path: "main.go", line: 2, column: 6 },
+        symbol: { fileHash: digest(go), phase: "details" },
+      },
+      signal,
+    );
+    expect(goWiki.wiki).toMatchObject({
+      parameters: "v string",
+      returns: "bool",
+      definition: { path: "main.go", startLine: 2, endLine: 4 },
+    });
+    expect(goWiki.wiki?.explanation?.facts.some((f) => f.kind === "documentation")).toBe(true);
+    expect(goWiki.wiki?.explanation?.facts.some((f) => f.kind === "calls")).toBe(true);
+
+    const classWiki = await engine.query(
+      root,
+      {
+        operation: "symbolWiki",
+        query: "HerdrSleep",
+        at: { path: "sleep.ts", line: 2, column: 14 },
+        symbol: { fileHash: digest(tsClass), phase: "details" },
+      },
+      signal,
+    );
+    expect(classWiki.wiki?.explanation?.facts.some((f) => f.kind === "member")).toBe(true);
+    expect(classWiki.evidence[0]?.path).toBe("runtime.ts");
+  } finally {
+    vi.unstubAllEnvs();
+    await engine.close();
+    await NodeFSP.rm(temp, { recursive: true, force: true });
+  }
+});

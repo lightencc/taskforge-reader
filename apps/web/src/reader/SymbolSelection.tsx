@@ -128,7 +128,7 @@ export function openSymbolMap(
     kind: "codemaps",
     target,
     location,
-    question: gt`How does ${{ name }} at ${{ location }} work? Show its callers and callees with source references.`,
+    question: gt`Inspect ${{ name }} at ${{ location }}: definition, source calls, and matches.`,
   });
 }
 
