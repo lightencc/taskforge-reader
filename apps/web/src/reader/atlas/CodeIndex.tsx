@@ -495,7 +495,7 @@ export function CodeIndex({
                                 column: evidence.column,
                                 name: evidence.name,
                                 workspaceRoot: workspace.workspaceRoot,
-                                fileHash: evidence.fileHash,
+                                fileHash: evidence.fileHash.replace(/^sha256:/, ""),
                               },
                               location,
                             });
