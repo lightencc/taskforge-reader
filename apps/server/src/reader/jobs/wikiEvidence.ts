@@ -68,9 +68,26 @@ export function evidenceCatalog(
     )
     .map((f) => f.path)
     .sort((a, b) => score(b) - score(a));
+  const contentCache = new Map<string, string>();
+  const symbolCache = new Map<string, ReturnType<typeof extractSymbols>>();
   const read = (path: string) => {
+    const cached = contentCache.get(path);
+    if (cached !== undefined) return cached;
     const text = source.read(path);
-    return text.includes("\0") || /-----BEGIN [\w ]*PRIVATE KEY/.test(text) ? "" : text;
+    const value = text.includes("\0") || /-----BEGIN [\w ]*PRIVATE KEY/.test(text) ? "" : text;
+    contentCache.set(path, value);
+    return value;
+  };
+  const symbolsOf = (
+    path: string,
+    content: string,
+    language: ReturnType<typeof detectLanguage>,
+  ) => {
+    const cached = symbolCache.get(path);
+    if (cached !== undefined) return cached;
+    const extracted = extractSymbols(content, language);
+    symbolCache.set(path, extracted);
+    return extracted;
   };
   const docs = paths
     .filter((p) => guide.test(p))
@@ -90,6 +107,7 @@ export function evidenceCatalog(
     paths,
     checkScope: source.checkScope,
     read,
+    symbolsOf,
     imports,
     index: { repository: NodePath.basename(root), docs, files: inventory },
   };
@@ -213,7 +231,7 @@ export function gatherEvidence(
       }
       continue;
     }
-    const symbols = extractSymbols(content, language);
+    const symbols = catalog.symbolsOf(path, content, language);
     const isDoc = docLike.test(path);
     const isTest = test.test(path);
     const candidates = new Map<number, number>([[0, isRootReadme ? 20 : isDoc ? 6 : 2]]);

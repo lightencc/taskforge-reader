@@ -226,7 +226,7 @@ export function makeExecutors(
         {
           signal,
           windowsHide: true,
-          stdio: ["pipe", "pipe", "ignore"],
+          stdio: ["pipe", "pipe", "pipe"],
           env: {
             ...host.environment,
             ELECTRON_RUN_AS_NODE: "1",
@@ -235,6 +235,10 @@ export function makeExecutors(
           },
         },
       );
+      let stderrTail = "";
+      worker.stderr?.on("data", (chunk: Buffer | string) => {
+        stderrTail = (stderrTail + String(chunk)).slice(-4096);
+      });
       const workerAbort = new AbortController();
       const onOuterAbort = () => workerAbort.abort();
       if (signal.aborted) workerAbort.abort();
@@ -246,14 +250,22 @@ export function makeExecutors(
       let lastProviderError: string | undefined;
       const failed = () => {
         cleanupSignals();
+        if (!signal.aborted && stderrTail.trim()) {
+          process.stderr.write(`[reader-job:${stage}] worker failed: ${stderrTail.trim()}\n`);
+        }
         reject(new Error(lastProviderError ?? "analysis"));
       };
       worker.stdin.on("error", () => {
         if (!signal.aborted) failed();
       });
       const reply = (message: unknown) => {
-        if (!workerAbort.signal.aborted && worker.stdin.writable)
-          worker.stdin.write(JSON.stringify(message) + "\n");
+        if (!workerAbort.signal.aborted && worker.stdin.writable) {
+          worker.stdin.write(
+            JSON.stringify(message)
+              .replace(/\u2028/g, "\\u2028")
+              .replace(/\u2029/g, "\\u2029") + "\n",
+          );
+        }
       };
       let result: StageSummary | undefined;
       NodeReadline.createInterface({ input: worker.stdout }).on("line", (line) => {

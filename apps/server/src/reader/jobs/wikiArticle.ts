@@ -3,12 +3,13 @@ import type { AnchorRevision, CodeAnchor, WikiPageDraft } from "@taskforge-reade
 import { safeWikiText } from "./wikiEvidence.ts";
 import type { Article, Topic, WikiPlan } from "./wikiWriting.ts";
 
-const loopbackInlineUrl =
-  /^`https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::(?:\d+|\$\{[\w.]+\}|<[\w.-]+>)?)?(?:\/(?:(?!:\/\/)[^`\s@])*)?`$/i;
+const allowedInlineUrl =
+  /^`https?:\/\/(?:(?:localhost|127\.0\.0\.1|\[::1\])(?::(?:\d+|\$\{[\w.]+\}|<[\w.-]+>)?)?(?:\/(?:(?!:\/\/)[^`\s@])*)?|(?:<[\w.-]+>(?:<[\w.-]+>|\/[\w.<>/-]*)?)?)`$/i;
+const bareUrlWithHost = /https?:\/\/[^\s`'"<>()（）【】《》，。、；：！？]+/i;
 
 function hasForbiddenInlineUrl(part: string) {
   if (!/https?:\/\//i.test(part)) return false;
-  return !loopbackInlineUrl.test(part);
+  return !allowedInlineUrl.test(part);
 }
 
 export class ArticleRenderError extends Schema.TaggedError<ArticleRenderError>()(
@@ -33,7 +34,7 @@ function plain(value: string) {
     /[\r\n]|``/i.test(s) ||
     parts.some((part, i) =>
       i % 2 === 0
-        ? /https?:\/\/|\[\[|\[\^|\]\s*[([]|!\[|^#{1,6}\s|^\[.*?\]:/i.test(part)
+        ? bareUrlWithHost.test(part) || /\[\[|\[\^|\]\s*[([]|!\[|^#{1,6}\s|^\[.*?\]:/i.test(part)
         : hasForbiddenInlineUrl(part),
     )
   )
@@ -104,12 +105,43 @@ export function formatArticleValidationError(raw: unknown, error: unknown): stri
   return message.slice(0, 360);
 }
 
+function orderPlanPages(pages: readonly Topic[]): Topic[] {
+  const overview = pages.find((p) => p.key === "overview");
+  if (!overview) throw new Error("首项必须为 overview，过大的目录请合并相关内容");
+  const rest = pages.filter((p) => p !== overview);
+  const ordered: Topic[] = [overview];
+  const placed = new Set<string>([overview.key]);
+  let remaining = rest;
+  while (remaining.length) {
+    const next: Topic[] = [];
+    let progressed = false;
+    for (const p of remaining) {
+      if (!p.parent || placed.has(p.parent)) {
+        ordered.push(p);
+        placed.add(p.key);
+        progressed = true;
+      } else {
+        next.push(p);
+      }
+    }
+    if (!progressed) {
+      throw new Error("检查父子顺序、层级、重复标题和 key（存在未知父页或循环依赖）");
+    }
+    remaining = next;
+  }
+  return ordered;
+}
+
 export function validatePlan(plan: WikiPlan, paths: readonly string[]) {
+  if (!plan.pages.length || plan.pages.length > 60)
+    throw new Error("首项必须为 overview，过大的目录请合并相关内容");
+  const ordered = orderPlanPages(plan.pages);
+  const pathSet = new Set(paths);
   const ids = new Map<string, number>();
   const titles = new Set<string>();
-  if (plan.pages[0]?.key !== "overview" || plan.pages.length > 60)
-    throw new Error("首项必须为 overview，过大的目录请合并相关内容");
-  for (const p of plan.pages) {
+  const normalizedPages: Topic[] = [];
+  let filesChanged = false;
+  for (const p of ordered) {
     const depth = p.parent ? (ids.get(p.parent) ?? 3) + 1 : 1;
     if (
       depth > 3 ||
@@ -120,14 +152,30 @@ export function validatePlan(plan: WikiPlan, paths: readonly string[]) {
       /(?:复核记录|原始记录在|quality-review|^项目目标与说明 · )/i.test(p.title) ||
       (p.kind === "overview") !== (p.key === "overview")
     )
-      throw new Error("检查父子顺序、层级、重复标题和 key");
-    if (!p.files.some((f) => paths.includes(f)))
-      throw new Error(p.key + " 必须从文件清单选择实际存在的文件");
+      throw new Error(`检查父子顺序、层级、重复标题和 key（出错页面：${p.key}）`);
+    let pageFiles = p.files;
+    if (!pageFiles.some((f) => pathSet.has(f))) {
+      const cleaned = pageFiles.map((f) => f.trim().replace(/^\.\//, "").replace(/\/+$/, ""));
+      const exact = cleaned.filter((f) => pathSet.has(f));
+      const expanded = exact.length
+        ? exact
+        : cleaned
+            .flatMap((dir) =>
+              dir ? paths.filter((candidate) => candidate.startsWith(dir + "/")).slice(0, 6) : [],
+            )
+            .slice(0, 8);
+      if (!expanded.length) throw new Error(p.key + " 必须从文件清单选择实际存在的文件");
+      pageFiles = [...new Set(expanded)];
+      filesChanged = true;
+    }
     ids.set(p.key, depth);
     titles.add(plain(p.title));
     plain(p.goal);
+    normalizedPages.push(pageFiles === p.files ? p : { ...p, files: pageFiles });
   }
-  return plan;
+  return !filesChanged && normalizedPages.every((p, i) => p === plan.pages[i])
+    ? plan
+    : { ...plan, pages: normalizedPages };
 }
 
 export function renderArticle(
@@ -151,21 +199,24 @@ export function renderArticle(
       .join("");
   }
   const blocks: string[] = [];
+  const citeSentences = (text: string, refs: string) => {
+    const parts = text.split(/(`[^`]*`)/);
+    const cited = parts
+      .map((part, i) => {
+        if (i % 2) return part;
+        return part.replace(
+          /([。！？!?]|\.(?=\s+\S))([”’」』]?)(?=\s*\S)/g,
+          (_, p, q) => p + q + refs,
+        );
+      })
+      .join("");
+    return cited.endsWith(refs) ? cited : cited + refs;
+  };
   const claim = (fact: { text: string; sources: readonly number[] }) => {
     const text = plain(fact.text);
     if (/可从.{1,100}核对|^.{1,90}文件定义了/.test(text))
       throw renderError("body", "请直接解释机制与结果");
-    const refs = cite(fact.sources);
-    const parts = text.split(/(`[^`]*`)/);
-    let hasTrailing = false;
-    const cited = parts
-      .map((part, i) => {
-        if (i % 2) return part;
-        return part.replace(/([。！？!?])([”’」』]?)(?=\s*\S)/g, (_, p, q) => p + q + refs);
-      })
-      .join("");
-    hasTrailing = cited.endsWith(refs);
-    return hasTrailing ? cited : cited + refs;
+    return citeSentences(text, cite(fact.sources));
   };
   const cell = (s: string) => plain(s).replaceAll("|", "\\|");
   if (!article.sections.length || !article.sections.some((s) => s.paragraphs.some((p) => p.length)))
@@ -306,8 +357,8 @@ export function renderArticle(
     blocks.push(
       "### " + title,
       ["```mermaid", ...lines, "```"].join("\n"),
-      "图例：" + legend + refs,
-      plain(d.caption) + refs,
+      citeSentences("图例：" + legend, refs),
+      citeSentences(plain(d.caption), refs),
     );
   }
   const related = new Map<string, string>();

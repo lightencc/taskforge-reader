@@ -62,7 +62,7 @@ type Catalog = ReturnType<typeof evidenceCatalog>;
 type AuditResult = typeof wikiSchemas.audit.Type;
 
 export const WIKI_CHECKPOINT_VERSION = 2 as const;
-export const DEFAULT_WIKI_CONCURRENCY = 6 as const;
+export const DEFAULT_WIKI_CONCURRENCY = 12 as const;
 export const MAX_WIKI_CONCURRENCY = 16 as const;
 
 export type WikiProgressPhase = "writing" | "book-audit" | "group-audit" | "revising";
@@ -454,6 +454,19 @@ export async function enrichWiki(input: WikiInput) {
     return results;
   }
 
+  const pageByKey = new Map(pages.map((p) => [p.key, p]));
+  const depthMemo = new Map<string, number>();
+  const distanceToRoot = (key: string, seen = new Set<string>()): number => {
+    const cached = depthMemo.get(key);
+    if (cached !== undefined) return cached;
+    if (key === "overview" || seen.has(key)) return 0;
+    seen.add(key);
+    const parent = pageByKey.get(key)?.parent;
+    const dist = parent ? 1 + distanceToRoot(parent, seen) : 1;
+    depthMemo.set(key, dist);
+    return dist;
+  };
+
   async function runDynamicDag(
     topicList: readonly Topic[],
     concurrency: number,
@@ -481,13 +494,19 @@ export async function enrichWiki(input: WikiInput) {
           resolve();
           return;
         }
-        for (const topic of topicList) {
-          if (inFlight.size >= concurrency || firstErrorOrder !== -1) break;
-          if (!remaining.has(topic.key)) continue;
-          const waitingOnChild = children(topic.key).some(
-            (child) => targetSet.has(child.key) && !done.has(child.key),
-          );
-          if (waitingOnChild) continue;
+        const slots = concurrency - inFlight.size;
+        if (slots <= 0) return;
+        const ready = topicList.filter(
+          (topic) =>
+            remaining.has(topic.key) &&
+            !children(topic.key).some((child) => targetSet.has(child.key) && !done.has(child.key)),
+        );
+        const candidates =
+          ready.length > slots
+            ? [...ready].sort((a, b) => distanceToRoot(b.key) - distanceToRoot(a.key))
+            : ready;
+        for (const topic of candidates.slice(0, slots)) {
+          if (firstErrorOrder !== -1) break;
           remaining.delete(topic.key);
           inFlight.add(topic.key);
           Promise.resolve()

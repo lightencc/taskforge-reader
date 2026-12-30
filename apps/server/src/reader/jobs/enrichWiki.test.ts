@@ -1,3 +1,4 @@
+import { extractSymbols } from "@taskforge-reader/analyzer";
 import { describe, expect, it } from "vite-plus/test";
 import {
   enrichWiki,
@@ -7,7 +8,7 @@ import {
   type Checkpoint,
   type VersionedCheckpoint,
 } from "./enrichWiki.ts";
-import { formatArticleValidationError, renderArticle } from "./wikiArticle.ts";
+import { formatArticleValidationError, renderArticle, validatePlan } from "./wikiArticle.ts";
 import type { Article, WikiPlan } from "./wikiWriting.ts";
 
 const rev = { commit: "a".repeat(40), dirtyHash: null };
@@ -23,6 +24,8 @@ const catalog = {
   checkScope: () => {},
   paths: ["src/engine.ts"],
   read: (path: string) => (path === "src/engine.ts" ? sourceContent : ""),
+  symbolsOf: (_path: string, content: string, language: Parameters<typeof extractSymbols>[1]) =>
+    extractSymbols(content, language),
   imports: [],
   index: { repository: "demo", docs: [], files: ["src/engine.ts"] },
 };
@@ -819,11 +822,20 @@ describe("DAG parallel wiki drafting and auditing", () => {
           paragraphs: [
             [
               {
-                text: "服务启动后默认监听 `http://127.0.0.1:23001`、`http://127.0.0.1:${port}`、`http://localhost:` 与 `http://localhost:23001/api/health`，并支持 `http://[::1]:23001`。",
+                text: "服务启动后默认监听 `http://127.0.0.1:23001`、`http://127.0.0.1:${port}`、`http://localhost:` 与 `http://localhost:23001/api/health`，并支持 `http://[::1]:23001`、`https://`、`http://` 与 `https://<host><path>`。",
                 sources: [1],
               },
             ],
           ],
+          diagram: {
+            type: "flowchart",
+            title: "输入校验与裁剪链路",
+            caption: "输入先经入口函数校验。非空字符串随后执行裁剪并返回。",
+            legend: "入口节点处理原始输入。返回节点输出标准结果。",
+            nodes: ["入口校验", "裁剪返回"],
+            groups: [],
+            edges: [{ from: 1, to: 2, label: "非空输入", style: "solid", sources: [1] }],
+          },
         },
       ],
     };
@@ -836,6 +848,40 @@ describe("DAG parallel wiki drafting and auditing", () => {
       "test-model",
     );
     expect(rendered.body).toContain("`http://127.0.0.1:23001`");
+    expect(rendered.body).toContain("`https://`");
+    expect(rendered.body).toContain("`https://<host><path>`");
+    expect(rendered.body).toContain("输入先经入口函数校验。[^1]非空字符串随后执行裁剪并返回。[^1]");
+    expect(rendered.body).toContain("图例：入口节点处理原始输入 返回节点输出标准结果[^1]");
+
+    const reordered = validatePlan(
+      {
+        system: "测试仓库",
+        glossary: ["引擎"],
+        pages: [
+          {
+            key: "child",
+            title: "子模块",
+            parent: "overview",
+            kind: "module",
+            goal: "子模块实现",
+            files: ["src/"],
+            keywords: ["engine"],
+          },
+          {
+            key: "overview",
+            title: "总览",
+            parent: "",
+            kind: "overview",
+            goal: "整体结构",
+            files: ["src/engine.ts"],
+            keywords: ["overview"],
+          },
+        ],
+      },
+      ["src/engine.ts"],
+    );
+    expect(reordered.pages.map((p) => p.key)).toEqual(["overview", "child"]);
+    expect(reordered.pages[1]?.files).toEqual(["src/engine.ts"]);
 
     for (const forbidden of [
       "服务监听 http://127.0.0.1:23001 端口",
