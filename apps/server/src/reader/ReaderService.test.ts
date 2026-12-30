@@ -1456,13 +1456,16 @@ describe("Reader Wiki jobs", () => {
   const projectId = ProjectId.make("reader:test");
   function fixture() {
     const calls: string[] = [];
+    const defaultModel = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "codex-test",
+      options: [{ id: "reasoningEffort", value: "medium" }],
+    };
     const wiki: ReaderWikiModel["Service"] = {
-      select: () =>
-        Effect.succeed({
-          instanceId: ProviderInstanceId.make("codex"),
-          model: "codex-test",
-          options: [{ id: "reasoningEffort", value: "medium" }],
-        }),
+      select: (_, saved) =>
+        Effect.succeed(
+          saved ?? { simple: defaultModel, standard: defaultModel, complex: defaultModel },
+        ),
       write: async (_, request) => {
         const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
         calls.push(data.current?.key ?? request.task);
@@ -1600,7 +1603,8 @@ describe("Reader Wiki jobs", () => {
         model: "gpt-6.3-astra",
         options: [{ id: "reasoningEffort", value: "medium" }],
       };
-      f.wiki.select = (_, saved) => Effect.succeed(saved ?? medium);
+      f.wiki.select = (_, saved) =>
+        Effect.succeed(saved ?? { simple: medium, standard: medium, complex: medium });
       let calls = 0;
       f.wiki.write = async (model, request, signal) => {
         if (model.options?.[0]?.value === "high") {
@@ -1649,7 +1653,8 @@ describe("Reader Wiki jobs", () => {
         options: [{ id: "reasoningEffort", value: "medium" }],
       };
       const high = { ...medium, options: [{ id: "reasoningEffort", value: "high" }] };
-      f.wiki.select = (_, saved) => Effect.succeed(saved ?? medium);
+      f.wiki.select = (_, saved) =>
+        Effect.succeed(saved ?? { simple: medium, standard: medium, complex: medium });
       f.wiki.write = async (model, request, signal) => {
         const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
         if (model.options?.[0]?.value === "medium" && data.current?.key === "api")
@@ -1978,7 +1983,8 @@ describe("Reader Wiki jobs", () => {
         model: "gpt-6.3-astra",
         options: [{ id: "reasoningEffort", value: "medium" }],
       };
-      f.wiki.select = (_, saved) => Effect.succeed(saved ?? medium);
+      f.wiki.select = (_, saved) =>
+        Effect.succeed(saved ?? { simple: medium, standard: medium, complex: medium });
       let highCalls = 0;
       f.wiki.write = async (model, request, signal) => {
         const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);

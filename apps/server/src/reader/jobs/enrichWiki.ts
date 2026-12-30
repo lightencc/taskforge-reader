@@ -1,6 +1,12 @@
 // oxlint-disable effecttsgo/node-builtin-import -- isolated CLI worker, outside the server Effect runtime.
 import * as NodeCrypto from "node:crypto";
-import type { AnchorRevision, ReaderNode, WikiPageDraft } from "@taskforge-reader/core";
+import type {
+  AnchorRevision,
+  ReaderNode,
+  WikiJobModel,
+  WikiModelTier,
+  WikiPageDraft,
+} from "@taskforge-reader/core";
 import { checkWikiQuality } from "@taskforge-reader/core";
 import * as Schema from "effect/Schema";
 import {
@@ -117,7 +123,7 @@ export async function planWiki(catalog: Catalog, previous: WikiPlan | undefined,
   let correction = "";
   for (let attempt = 0; attempt < 3; attempt++) {
     const result = await write(
-      wikiRequest("plan", {
+      wikiRequest("plan", "complex", {
         ...catalog.index,
         previous: previous?.pages.map(({ key, title, parent }) => ({ key, title, parent })) ?? [],
         correction,
@@ -218,6 +224,7 @@ interface WikiInput {
   rev: AnchorRevision;
   dirty: Record<string, string>;
   model: string;
+  models?: Record<WikiModelTier, WikiJobModel>;
   previous: readonly ReaderNode[];
   protectedIds?: ReadonlySet<string>;
   reuse?: (
@@ -243,10 +250,27 @@ interface WikiInput {
 
 type PageInputs = Pick<
   WikiInput,
-  "plan" | "catalog" | "rev" | "dirty" | "model" | "jobId" | "legacy"
+  "plan" | "catalog" | "rev" | "dirty" | "model" | "models" | "jobId" | "legacy"
 >;
+function sameWikiModel(a: WikiJobModel, b: WikiJobModel) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 function preparePages(input: PageInputs, completed: Map<string, ReaderNode>) {
   const { plan, catalog, rev, dirty } = input;
+  const models = input.models;
+  const tiered = Boolean(
+    models &&
+    (!sameWikiModel(models.simple, models.standard) ||
+      !sameWikiModel(models.complex, models.standard)),
+  );
+  function modelLabel(tier: WikiModelTier) {
+    if (!models) return input.model;
+    const model = models[tier];
+    return [model.model, model.options?.[0]?.value].filter(Boolean).join(" · ");
+  }
+  function checkpointModel(tier: WikiModelTier) {
+    return tiered && models ? models[tier] : modelLabel(tier);
+  }
   const children = (key: string) =>
     plan.pages.filter(
       (p) => p.parent === key || (key === "overview" && !p.parent && p.key !== key),
@@ -259,22 +283,31 @@ function preparePages(input: PageInputs, completed: Map<string, ReaderNode>) {
     const { anchors, sources } = evidence.get(key) ?? gatherEvidence(catalog, current, rev, dirty);
     evidence.set(key, { anchors, sources });
     if (!sources.length) throw new WikiFailure("evidence:" + key);
-    const summaries = children(key)
+    const topicChildren = children(key);
+    const tier: WikiModelTier =
+      topicChildren.length ||
+      ["overview", "architecture", "flow", "state-machine"].includes(current.kind)
+        ? "complex"
+        : current.files.length <= 3
+          ? "simple"
+          : "standard";
+    const summaries = topicChildren
       .map((p) => ({ key: p.key, summary: completed.get(p.key)?.summary }))
       .filter((p) => p.summary);
-    return { anchors, sources, summaries };
+    return { anchors, sources, summaries, tier };
   }
 
   function validate(
     raw: unknown,
     current: Topic,
     anchors: ReturnType<typeof gatherEvidence>["anchors"],
+    tier: WikiModelTier = "standard",
     stage?: (code: string) => void,
   ) {
     const key = current.key;
     const article = decodeArticle(raw);
     stage?.("render");
-    const page = renderArticle(plan, current, article, anchors, rev, input.model);
+    const page = renderArticle(plan, current, article, anchors, rev, modelLabel(tier));
     stage?.("quality");
     const checked = checkWikiQuality([page], {
       requiredLayers: [],
@@ -304,7 +337,7 @@ function preparePages(input: PageInputs, completed: Map<string, ReaderNode>) {
       version,
       kind: "page",
       planHash,
-      model: input.model,
+      model: checkpointModel(prepared.tier),
       rev: rev.commit,
       topic,
       anchors: prepared.anchors,
@@ -312,7 +345,16 @@ function preparePages(input: PageInputs, completed: Map<string, ReaderNode>) {
       summaries: prepared.summaries,
     });
   }
-  return { version, planHash, evidence, topicInputs, validate, pageFingerprint, children } as const;
+  return {
+    version,
+    planHash,
+    evidence,
+    topicInputs,
+    validate,
+    pageFingerprint,
+    checkpointModel,
+    children,
+  } as const;
 }
 
 export function preflightWiki(
@@ -333,7 +375,12 @@ export function preflightWiki(
     const saved = input.readCheckpoint<Checkpoint>("page:" + topic.key);
     if (!validCheckpoint(saved, fingerprint, version)) return "invalid";
     try {
-      const { page, article } = validate(saved.value.article, topic, prepared.anchors);
+      const { page, article } = validate(
+        saved.value.article,
+        topic,
+        prepared.anchors,
+        (saved.value.attempts ?? 1) > 1 ? "complex" : prepared.tier,
+      );
       if (
         fingerprintOf(page) !== fingerprintOf(saved.value.page) ||
         !(
@@ -408,8 +455,16 @@ export async function enrichWiki(input: WikiInput) {
   const articles = new Map<string, Article>();
   const attempts = new Map<string, number>();
 
-  const { version, planHash, evidence, topicInputs, validate, pageFingerprint, children } =
-    preparePages(input, completed);
+  const {
+    version,
+    planHash,
+    evidence,
+    topicInputs,
+    validate,
+    pageFingerprint,
+    checkpointModel,
+    children,
+  } = preparePages(input, completed);
   const resume = input.resumeRevision;
   const requestedConcurrency =
     typeof input.concurrency === "number" && Number.isFinite(input.concurrency)
@@ -577,7 +632,11 @@ export async function enrichWiki(input: WikiInput) {
     extra = false,
   ) {
     try {
-      const { article, page } = validate(saved.value.article, topic, prepared.anchors);
+      const tier: WikiModelTier =
+        extra || checkpoint.startsWith("revision:") || (saved.value.attempts ?? 1) > 1
+          ? "complex"
+          : prepared.tier;
+      const { article, page } = validate(saved.value.article, topic, prepared.anchors, tier);
       if (fingerprintOf(page) !== fingerprintOf(saved.value.page))
         throw new WikiFailure("checkpoint");
       const count = saved.value.attempts;
@@ -645,10 +704,15 @@ export async function enrichWiki(input: WikiInput) {
     let renderIssue: ArticleRenderError["issue"] | undefined;
     while ((attempts.get(key) ?? 0) < limit) {
       if (shouldStop?.()) throw siblingAborted;
+      const tier: WikiModelTier =
+        extra || checkpoint.startsWith("revision:") || attempts.has(key)
+          ? "complex"
+          : prepared.tier;
       const attempt = (attempts.get(key) ?? 0) + 1;
       attempts.set(key, attempt);
       const request = wikiRequest(
         "article",
+        tier,
         {
           system,
           glossary,
@@ -669,7 +733,7 @@ export async function enrichWiki(input: WikiInput) {
       const result = await write(request);
       reason = replyIssue(result);
       try {
-        const { article, page } = validate(result, current, anchors, (code) => {
+        const { article, page } = validate(result, current, anchors, tier, (code) => {
           reason = code;
         });
         return { page, article, attempts: attempt };
@@ -705,6 +769,7 @@ export async function enrichWiki(input: WikiInput) {
   async function auditWiki(
     key: string,
     fingerprint: string,
+    tier: WikiModelTier,
     data: unknown,
     allowed: ReadonlySet<string>,
     extra: boolean,
@@ -733,7 +798,7 @@ export async function enrichWiki(input: WikiInput) {
       checkpointDiagnostic(key, fingerprint, saved);
       throw new WikiFailure("checkpoint");
     }
-    const request = wikiRequest("audit", data);
+    const request = wikiRequest("audit", tier, data);
     const limit = extra || input.reuse ? 1 : 3;
     for (let attempt = 1; attempt <= limit; attempt++) {
       if (shouldStop?.()) throw siblingAborted;
@@ -850,7 +915,7 @@ export async function enrichWiki(input: WikiInput) {
       kind: "book-audit",
       round,
       planHash,
-      model: input.model,
+      model: checkpointModel("complex"),
       book: bookSnapshot,
       ...((version === 2 || extra) && { pages: [...generated.values()] }),
       editable,
@@ -866,6 +931,7 @@ export async function enrichWiki(input: WikiInput) {
     const audit = await auditWiki(
       bookKey,
       bookFingerprint,
+      "complex",
       { system, glossary, book: bookSnapshot, editable },
       new Set(editable),
       extra,
@@ -899,7 +965,7 @@ export async function enrichWiki(input: WikiInput) {
         round,
         groupIndex,
         planHash,
-        model: input.model,
+        model: checkpointModel("simple"),
         group,
         ...((version === 2 || extra) && { pages: groupTopics.map((t) => generated.get(t.key)) }),
       });
@@ -936,6 +1002,7 @@ export async function enrichWiki(input: WikiInput) {
         const review = await auditWiki(
           spec.groupKey,
           spec.groupFingerprint,
+          "simple",
           { group: spec.group },
           spec.allowed,
           extra,
@@ -1035,7 +1102,7 @@ export async function enrichWiki(input: WikiInput) {
           kind: "revision",
           round,
           planHash,
-          model: input.model,
+          model: checkpointModel("complex"),
           rev: rev.commit,
           topic,
           anchors: prepared.anchors,

@@ -888,6 +888,9 @@ describe("model selection patches at project scope", () => {
         [projectId]: {
           defaultModelSelection: saved,
           sourceControlWriterModelSelection: saved,
+          wikiModelSelection: saved,
+          wikiSimpleModelSelection: saved,
+          wikiComplexModelSelection: saved,
           reviewGuideModelSelection: saved,
           textGenerationModelSelection: saved,
         },
@@ -900,12 +903,18 @@ describe("model selection patches at project scope", () => {
     const plan = planScopedSettingsPatch(checkout, [customized], {
       defaultModelSelection: { instanceId: claude, model: "claude-opus-4-8" },
       sourceControlWriterModelSelection: { instanceId: codex, model: "gpt-5.6-mini" },
+      wikiModelSelection: { instanceId: codex, model: "gpt-6.3-astra" },
+      wikiSimpleModelSelection: { instanceId: codex, model: "mini" },
+      wikiComplexModelSelection: { instanceId: codex, model: "max" },
       reviewGuideModelSelection: { instanceId: codex, model: "gpt-5.6-mini" },
       textGenerationModelSelection: { instanceId: claude, model: "claude-sonnet-4-6" },
     });
     expect(plan.serverWrites[0]?.patch.projectSettingsOverrides?.[projectId]).toEqual({
       defaultModelSelection: { instanceId: claude, model: "claude-opus-4-8" },
       sourceControlWriterModelSelection: { instanceId: codex, model: "gpt-5.6-mini" },
+      wikiModelSelection: { instanceId: codex, model: "gpt-6.3-astra" },
+      wikiSimpleModelSelection: { instanceId: codex, model: "mini" },
+      wikiComplexModelSelection: { instanceId: codex, model: "max" },
       reviewGuideModelSelection: { instanceId: codex, model: "gpt-5.6-mini" },
       textGenerationModelSelection: { instanceId: claude, model: "claude-sonnet-4-6" },
     });

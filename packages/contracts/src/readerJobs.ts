@@ -31,6 +31,8 @@ export const ReaderStartJobInput = Schema.Struct({
   ...workspace,
   kind,
   wikiModel: Schema.optionalKey(ModelSelection),
+  wikiSimpleModel: Schema.optionalKey(ModelSelection),
+  wikiComplexModel: Schema.optionalKey(ModelSelection),
   ai: Schema.optionalKey(Schema.Boolean),
 });
 export type ReaderStartJobInput = typeof ReaderStartJobInput.Type;
@@ -63,22 +65,24 @@ export const ReaderWikiPreflight = Schema.Struct({
   rejected: Schema.Array(Schema.String),
   unknown: Schema.Array(Schema.String),
 });
+const jobModel = Schema.Struct({
+  instanceId: Schema.String,
+  model: Schema.String,
+  options: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        value: Schema.Union([Schema.String, Schema.Boolean]),
+      }),
+    ),
+  ),
+});
+
 export const ReaderJobSnapshot = Schema.Struct({
   jobId: Schema.String,
-  wikiModel: Schema.optionalKey(
-    Schema.Struct({
-      instanceId: Schema.String,
-      model: Schema.String,
-      options: Schema.optionalKey(
-        Schema.Array(
-          Schema.Struct({
-            id: Schema.String,
-            value: Schema.Union([Schema.String, Schema.Boolean]),
-          }),
-        ),
-      ),
-    }),
-  ),
+  wikiModel: Schema.optionalKey(jobModel),
+  wikiSimpleModel: Schema.optionalKey(jobModel),
+  wikiComplexModel: Schema.optionalKey(jobModel),
   ai: Schema.optionalKey(Schema.Boolean),
   projectId: Schema.String,
   kind: Schema.Literals(["wiki-full", "wiki-incremental", "projection"]),

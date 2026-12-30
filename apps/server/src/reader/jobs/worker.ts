@@ -31,6 +31,7 @@ import {
   deriveNodeStatus,
   extractLines,
   parseReaderYaml,
+  wikiModelsForJob,
   type AnchorStatus,
   type ArchitectureModel,
   type CodeAnchor,
@@ -212,16 +213,16 @@ function verifiedSource(root: string, scan: Scan) {
   return { read, check, checkScope: (paths: readonly string[]) => checkScope(root, scan, paths) };
 }
 
-function wikiProtocol(scan: Scan, model: NonNullable<ReaderJobSnapshot["wikiModel"]>) {
+function wikiProtocol(scan: Scan, models: NonNullable<ReturnType<typeof wikiModelsForJob>>) {
   return digest([
     scan.wikiVersion,
     scan.commit,
     scan.sourceStamp,
-    model,
-    wikiRequest("plan", null),
-    wikiRequest("article", null),
-    wikiRequest("article", null, true),
-    wikiRequest("audit", null),
+    models,
+    wikiRequest("plan", "complex", null),
+    wikiRequest("article", "standard", null),
+    wikiRequest("article", "complex", null, true),
+    wikiRequest("audit", "complex", null),
   ]);
 }
 
@@ -231,22 +232,23 @@ function inspectJob(
   fresh?: ReturnType<typeof evidenceCatalog>,
 ) {
   const saved = store.getJob(jobId);
+  const models = saved ? wikiModelsForJob(saved.snapshot) : undefined;
   if (
     !saved ||
     saved.snapshot.kind !== "wiki-full" ||
     saved.snapshot.phase !== "failed" ||
     saved.snapshot.currentStage !== "behavior" ||
-    !saved.snapshot.wikiModel ||
+    !models ||
     saved.snapshot.recovery
   )
     throw new WikiFailure("checkpoint");
   const root = saved.repoRoot;
-  const model = saved.snapshot.wikiModel;
+  const model = models.standard;
   const read = <T>(key: string): T =>
     JSON.parse(String(store.getStage(jobId, "data:" + key)?.result_json));
   const scan = read<Scan>("scan");
   const protocol = store.getStage(jobId, "data:wiki-protocol");
-  if (protocol && protocol.result_json !== JSON.stringify(wikiProtocol(scan, model)))
+  if (protocol && protocol.result_json !== JSON.stringify(wikiProtocol(scan, models)))
     throw new WikiFailure("changed");
   const rev = currentRevision(root);
   const workspace = new ReaderWorkspace(root);
@@ -282,6 +284,7 @@ function inspectJob(
     dirty: scan.dirty,
     legacy: scan.wikiVersion === 4,
     model: [model.model, model.options?.[0]?.value].filter(Boolean).join(" · "),
+    models,
     catalog: fresh
       ? {
           ...catalog,
@@ -560,7 +563,8 @@ async function analyze(
         },
       );
     }
-    if (!snapshot.wikiModel) throw new WikiFailure("model");
+    const models = wikiModelsForJob(snapshot);
+    if (!models) throw new WikiFailure("model");
     const resumeRevision =
       !snapshot.recheck && store.getStage(jobId, "data:resume-revision")
         ? read<RevisionResume>("resume-revision")
@@ -574,7 +578,7 @@ async function analyze(
     )
       return { error: "checkpoint" };
     if (stage !== "intent") {
-      const protocol = wikiProtocol(scan, snapshot.wikiModel);
+      const protocol = wikiProtocol(scan, models);
       const saved = store.getStage(jobId, "data:wiki-protocol");
       if (saved && saved.result_json !== JSON.stringify(protocol)) throw new WikiFailure("changed");
       if (!saved) persist({ "wiki-protocol": protocol });
@@ -745,7 +749,7 @@ async function analyze(
         targets.size !== plan.pages.length)
     )
       return { error: "checkpoint" };
-    const model = snapshot.wikiModel;
+    const model = models.standard;
     const pages = await enrichWiki({
       jobId,
       ...(inspect && { reuse: inspect.lookup }),
@@ -777,6 +781,7 @@ async function analyze(
       dirty: scan.dirty,
       write,
       model: [model.model, model.options?.[0]?.value].filter(Boolean).join(" · "),
+      models,
       startRecheck: (keys) => {
         for (const key of keys) recheck.set(key, null);
       },

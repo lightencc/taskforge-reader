@@ -1,14 +1,7 @@
-import {
-  isProviderAvailable,
-  isProviderTextGenerationCapable,
-  type ModelSelection,
-  type ProjectId,
-  ReaderJobError,
-  resolveProjectProviderInstanceEnabled,
-  type ServerProvider,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import { type ModelSelection, type ProjectId, ReaderJobError } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { resolveWikiModels } from "@t3tools/shared/serverSettings";
+import type { WikiModelTier } from "@taskforge-reader/core";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -19,9 +12,7 @@ import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { wikiSchemas, type WikiRequest } from "./wikiWriting.ts";
 
-type WikiSettings = ServerSettings & {
-  readonly wikiModelSelection?: ModelSelection | null;
-};
+export type WikiModels = Record<WikiModelTier, ModelSelection>;
 
 type WikiGenerator = (input: {
   readonly operation: "generateWiki";
@@ -32,80 +23,10 @@ type WikiGenerator = (input: {
   readonly responseTimeout: "10 minutes";
 }) => Effect.Effect<unknown, Error>;
 
-function wikiModelChoices(
-  settings: WikiSettings,
-  providers: readonly ServerProvider[],
-  projectId: ProjectId | null,
-) {
-  return providers.flatMap((provider) => {
-    const { driver, instanceId } = provider;
-    if (
-      driver !== "codex" ||
-      !provider.enabled ||
-      !provider.installed ||
-      provider.status === "error" ||
-      provider.status === "disabled" ||
-      provider.auth.status === "unauthenticated" ||
-      !isProviderAvailable(provider) ||
-      !isProviderTextGenerationCapable(provider) ||
-      !resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)
-    )
-      return [];
-    return provider.models.flatMap((model) => {
-      if (model.supportsTextGeneration === false) return [];
-      const descriptor = model.capabilities?.optionDescriptors?.find(
-        (d) => d.role === "reasoning" || d.id === "reasoningEffort" || d.id === "thought_level",
-      );
-      const reasoning = descriptor?.type === "select" ? descriptor : undefined;
-      const efforts =
-        reasoning?.options.filter((o) => !reasoning.promptInjectedValues?.includes(o.id)) ?? [];
-      const defaultEffort =
-        efforts.find((o) => o.id === reasoning?.currentValue) ??
-        efforts.find((o) => o.isDefault) ??
-        efforts[0];
-      return [{ instanceId, model, efforts, optionId: reasoning?.id, defaultEffort }];
-    });
-  });
-}
-
-function resolveWikiModel(
-  settings: WikiSettings,
-  providers: readonly ServerProvider[],
-  projectId: ProjectId | null,
-): ModelSelection | null {
-  const choices = wikiModelChoices(settings, providers, projectId);
-  const selected = settings.wikiModelSelection ?? settings.defaultModelSelection;
-  const requested = choices.find(
-    (c) =>
-      c.instanceId === selected?.instanceId &&
-      (c.model.slug === selected.model || c.model.aliases?.includes(selected.model)),
-  );
-
-  const choice =
-    requested ??
-    (settings.wikiModelSelection
-      ? undefined
-      : (choices.find((c) => c.model.isDefault) ?? choices[0]));
-  if (!choice) return null;
-  const id = choice.optionId;
-  const value = requested && selected?.options?.find((o) => o.id === id)?.value;
-  const effort = choice.efforts.find((o) => o.id === value);
-  if (settings.wikiModelSelection && selected?.options?.length && !effort) return null;
-  const current = effort ?? choice.defaultEffort;
-  return {
-    instanceId: choice.instanceId,
-    model: choice.model.slug,
-    ...(id && current && { options: [{ id, value: current.id }] }),
-  };
-}
-
 export class ReaderWikiModel extends Context.Service<
   ReaderWikiModel,
   {
-    select: (
-      project: ProjectId,
-      saved?: ModelSelection,
-    ) => Effect.Effect<ModelSelection, ReaderJobError>;
+    select: (project: ProjectId, saved?: WikiModels) => Effect.Effect<WikiModels, ReaderJobError>;
     write: (model: ModelSelection, request: WikiRequest, signal: AbortSignal) => Promise<unknown>;
   }
 >()("t3/reader/jobs/ReaderWikiModel") {}
@@ -121,24 +42,33 @@ export const layer = Layer.effect(
     const unavailable = new ReaderJobError({ code: "model" });
     const select = Effect.fn("ReaderWikiModel.select")(function* (
       project: ProjectId,
-      saved?: ModelSelection,
+      saved?: WikiModels,
     ) {
       const scoped = resolveProjectSettings(
         yield* settings.getSettings.pipe(Effect.mapError(() => unavailable)),
         project,
       ).settings;
-      const selected = resolveWikiModel(
-        saved ? { ...scoped, wikiModelSelection: saved } : scoped,
+      const selected = resolveWikiModels(
+        saved
+          ? {
+              ...scoped,
+              wikiModelSelection: saved.standard,
+              wikiSimpleModelSelection: saved.simple,
+              wikiComplexModelSelection: saved.complex,
+            }
+          : scoped,
         yield* providers.getProviders,
         project,
       );
       if (!selected) return yield* unavailable;
-      const textGeneration = (yield* registry
-        .getInstance(selected.instanceId)
-        .pipe(Effect.mapError(() => unavailable)))?.textGeneration as
-        | { generateWiki?: WikiGenerator }
-        | undefined;
-      if (!textGeneration?.generateWiki) return yield* unavailable;
+      for (const id of new Set(Object.values(selected).map((model) => model.instanceId))) {
+        const textGeneration = (yield* registry
+          .getInstance(id)
+          .pipe(Effect.mapError(() => unavailable)))?.textGeneration as
+          | { generateWiki?: WikiGenerator }
+          | undefined;
+        if (!textGeneration?.generateWiki) return yield* unavailable;
+      }
       return selected;
     });
     const write = Effect.fn("ReaderWikiModel.write")(function* (

@@ -3,6 +3,8 @@ import { useModel } from "../model/model";
 import { useAtomValue } from "@effect/atom-react";
 import type { ReaderJobSnapshot, ReaderRetryJobInput } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { resolveWikiModels, wikiJobModelFields } from "@t3tools/shared/serverSettings";
 import { msg, useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, BookOpenIcon, CheckIcon, RefreshCwIcon, BotIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -16,7 +18,9 @@ import {
 } from "~/components/ui/dialog";
 import { Button } from "~/components/ui/button";
 import { useNowSecond } from "~/hooks/useNowSecond";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { useEnvironmentProviders } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cancelJob, retryJob, startJob, useJob, type JobProps } from "./jobState";
 
@@ -156,6 +160,80 @@ function Step({ stage, ai }: { stage: Stage; ai?: boolean | undefined }) {
   }
 }
 
+function modelLabel(model: NonNullable<ReaderJobSnapshot["wikiModel"]>) {
+  return [model.instanceId, model.model, model.options?.[0]?.value].filter(Boolean).join(" · ");
+}
+
+function WikiModelLabels({
+  models,
+}: {
+  models: Pick<ReaderJobSnapshot, "wikiModel" | "wikiSimpleModel" | "wikiComplexModel">;
+}) {
+  const gt = useGT();
+  const { wikiModel, wikiSimpleModel, wikiComplexModel } = models;
+  if (!wikiModel) return null;
+  if (!wikiSimpleModel && !wikiComplexModel) return modelLabel(wikiModel);
+  return (
+    <span className="grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
+      <span className="text-muted-foreground">{gt`Simple Wiki tasks`}</span>
+      <span>{modelLabel(wikiSimpleModel ?? wikiModel)}</span>
+      <span className="text-muted-foreground">{gt`Standard Wiki tasks`}</span>
+      <span>{modelLabel(wikiModel)}</span>
+      <span className="text-muted-foreground">{gt`Complex Wiki tasks`}</span>
+      <span>{modelLabel(wikiComplexModel ?? wikiModel)}</span>
+    </span>
+  );
+}
+
+function GenerateWiki({
+  workspace,
+  pending,
+  generate,
+  incremental,
+  existing,
+}: {
+  workspace: JobProps["workspace"];
+  pending: boolean;
+  generate: (selection: ReturnType<typeof wikiJobModelFields>) => void;
+  incremental: boolean;
+  existing: boolean;
+}) {
+  const gt = useGT();
+  const id = workspace.threadRef.environmentId;
+  const settings = useEnvironmentSettings(id);
+  const providers = useEnvironmentProviders().get(id) ?? [];
+  const selected = resolveWikiModels(
+    resolveProjectSettings(settings, workspace.projectId).settings,
+    providers,
+    workspace.projectId,
+  );
+  const models = selected && wikiJobModelFields(selected);
+  return models ? (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 text-sm font-medium">
+        {!models.wikiSimpleModel && !models.wikiComplexModel && (
+          <BotIcon className="size-4 shrink-0" />
+        )}
+        <WikiModelLabels models={models} />
+      </div>
+      <p className="text-sm leading-relaxed text-muted-foreground">
+        {models.wikiSimpleModel || models.wikiComplexModel
+          ? gt`Reader sends code and documentation excerpts to the models shown above to plan, write and review the Wiki. This uses your provider quota. Drafts stay in Reader.`
+          : gt`Reader sends selected code and documentation excerpts to this model to plan, write and review the Wiki. This uses your provider quota. Drafts stay in Reader.`}
+      </p>
+      <Button variant="outline" disabled={pending} onClick={() => generate(models)}>
+        <BotIcon />
+        {incremental ? gt`Incremental update` : existing ? gt`Regenerate Wiki` : gt`Generate Wiki`}
+      </Button>
+    </div>
+  ) : (
+    <p
+      role="alert"
+      className="text-sm text-muted-foreground"
+    >{gt`Check the model and reasoning effort for each Wiki task in Settings → General → Repository reading.`}</p>
+  );
+}
+
 function Summary({ job, compact = false }: { job: ReaderJobSnapshot; compact?: boolean }) {
   const gt = useGT();
   const m = useMessages();
@@ -199,6 +277,11 @@ function Summary({ job, compact = false }: { job: ReaderJobSnapshot; compact?: b
           style={{ width: job.percent + "%" }}
         />
       </span>
+      {!compact && job.wikiModel && (
+        <span className="block text-xs text-muted-foreground">
+          <WikiModelLabels models={job} />
+        </span>
+      )}
       {!compact && current && !complete && (
         <span className="block text-xs text-muted-foreground empty:hidden">
           {active(job) && !current.detail ? (
@@ -253,12 +336,15 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
   };
   const [failed, setFailed] = useState<string>();
   if (!ready || error) return <Unavailable error={error} />;
-  const generate = async (ai: boolean) => {
+  const generate = async (ai: boolean, models?: ReturnType<typeof wikiJobModelFields>) => {
     if (!choice || starting.current || !permitted || (job && active(job))) return;
     starting.current = true;
     setPending(true);
     setFailed(undefined);
-    const result = await start({ environmentId, input: { ...input, kind: choice, ai } });
+    const result = await start({
+      environmentId,
+      input: { ...input, kind: choice, ai, ...(ai ? models : undefined) },
+    });
     starting.current = false;
     setPending(false);
     if (result._tag === "Success") {
@@ -408,11 +494,15 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
                 <p className="text-sm text-muted-foreground">{gt`Scan files and dependencies on this machine. No model calls.`}</p>
               </div>
               <div className="space-y-1.5 border-t pt-4">
-                <Button variant="outline" disabled={pending} onClick={() => void generate(true)}>
-                  <BotIcon />
-                  {gt`Explain with Codex`}
-                </Button>
-                <p className="text-sm text-muted-foreground">{gt`Send selected source and documentation excerpts to Codex to plan, write and review the Wiki. Multiple requests use your model quota.`}</p>
+                {choice && (
+                  <GenerateWiki
+                    workspace={workspace}
+                    pending={pending}
+                    generate={(models) => void generate(true, models)}
+                    incremental={choice === "wiki-incremental"}
+                    existing={!!job}
+                  />
+                )}
               </div>
               {failed && (
                 <p role="alert" className="text-sm text-destructive-foreground">
@@ -467,7 +557,16 @@ function Results({ workspace, job, open }: JobProps & { job: ReaderJobSnapshot }
           {unchanged ? (
             <p>{gt`No files changed. Previous drafts and their review status were kept.`}</p>
           ) : job.ai && assisted ? (
-            <p>{gt`Codex expanded ${{ count: assisted }} pages. Check the citations before confirming.`}</p>
+            <p>
+              {job.wikiModel ? (
+                <>
+                  <WikiModelLabels models={job} />
+                  <span className="block text-muted-foreground">{gt`Check the citations before confirming.`}</span>
+                </>
+              ) : (
+                gt`Codex expanded ${{ count: assisted }} pages. Check the citations before confirming.`
+              )}
+            </p>
           ) : job.ai ? (
             <p className="text-warning-foreground">{gt`No AI text was accepted. The local outline is available. Check the Codex login and source evidence before retrying.`}</p>
           ) : (
