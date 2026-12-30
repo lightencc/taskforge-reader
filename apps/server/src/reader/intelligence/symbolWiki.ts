@@ -199,7 +199,8 @@ export async function symbolWiki(
           else if (/^\s*\(/.test(line.slice(offset + name.length))) kind = 2;
         }
         const rank =
-          (!isTestLikePath(hit.path) ? 32 : 0) +
+          (kind > 0 ? 16 : 0) +
+          (kind > 0 && !isTestLikePath(hit.path) ? 32 : 0) +
           (kind > 0 && language === source.language ? 8 : 0) +
           2 * kind +
           Number(hit.path === position.path);

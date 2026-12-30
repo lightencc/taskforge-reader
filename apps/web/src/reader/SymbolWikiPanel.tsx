@@ -377,8 +377,8 @@ function SymbolPage({
                         : gt`Static syntax graph`}
                     </Badge>
                   </div>
-                  <div className="grid grid-cols-1 gap-3 @2xl/reading:grid-cols-[1fr_auto_minmax(14rem,1.1fr)_auto_1fr] @2xl/reading:items-center">
-                    <div className="space-y-1.5">
+                  <div className="grid grid-cols-1 gap-3 @2xl/reading:grid-cols-[minmax(0,1fr)_auto_minmax(10rem,0.85fr)_auto_minmax(0,1fr)] @2xl/reading:items-center">
+                    <div className="min-w-0 space-y-1.5">
                       <div className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
                         {verifiedIncoming.length > 0
                           ? gt`Callers`
@@ -387,10 +387,13 @@ function SymbolPage({
                       {mapLeftItems.length > 0 ? (
                         <ul className="space-y-1">
                           {mapLeftItems.map((item) => (
-                            <li key={JSON.stringify([item.path, item.startLine, item.column])}>
+                            <li
+                              key={JSON.stringify([item.path, item.startLine, item.column])}
+                              className="min-w-0"
+                            >
                               <button
                                 type="button"
-                                className="w-full rounded-md border border-border/70 bg-background px-2 py-1.5 text-left text-xs transition-colors hover:border-primary/60 hover:text-primary"
+                                className="w-full min-w-0 rounded-md border border-border/70 bg-background px-2 py-1.5 text-left text-xs transition-colors hover:border-primary/60 hover:text-primary"
                                 onClick={() => jump(item)}
                               >
                                 <span className="block truncate font-mono font-medium">
@@ -412,14 +415,14 @@ function SymbolPage({
                     <div className="hidden justify-center text-muted-foreground @2xl/reading:flex">
                       <ArrowRightIcon className="size-4" />
                     </div>
-                    <div className="space-y-1.5 rounded-lg border-2 border-primary/50 bg-background p-3 shadow-xs">
-                      <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 space-y-1.5 rounded-lg border-2 border-primary/50 bg-background p-3 shadow-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <Badge variant="outline">{sources[definition.provenance]}</Badge>
                         <span className="font-mono text-2xs text-muted-foreground">
                           L{definition.startLine}–{definition.endLine}
                         </span>
                       </div>
-                      <div className="font-mono text-sm font-semibold text-foreground">
+                      <div className="truncate font-mono text-sm font-semibold text-foreground">
                         {target.name}
                       </div>
                       <div className="truncate font-mono text-2xs text-muted-foreground">
@@ -429,7 +432,7 @@ function SymbolPage({
                     <div className="hidden justify-center text-muted-foreground @2xl/reading:flex">
                       <ArrowRightIcon className="size-4" />
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="min-w-0 space-y-1.5">
                       <div className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
                         {verifiedOutgoing.length > 0
                           ? gt`Callees`
@@ -447,10 +450,11 @@ function SymbolPage({
                                 item.column,
                                 item.name,
                               ])}
+                              className="min-w-0"
                             >
                               <button
                                 type="button"
-                                className="w-full rounded-md border border-border/70 bg-background px-2 py-1.5 text-left text-xs transition-colors hover:border-primary/60 hover:text-primary"
+                                className="w-full min-w-0 rounded-md border border-border/70 bg-background px-2 py-1.5 text-left text-xs transition-colors hover:border-primary/60 hover:text-primary"
                                 onClick={() => jump(item)}
                               >
                                 <span className="block truncate font-mono font-medium">
