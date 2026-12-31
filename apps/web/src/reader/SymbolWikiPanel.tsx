@@ -31,15 +31,11 @@ import { openReaderContent } from "./cards/readerCards";
 import { invokeCodeRefAsk } from "./codeRefAskHandler";
 import { buildReaderCodeRefContextRecord } from "./readerCodeRefContext";
 import type { ReaderWorkspace } from "./readerContent";
+import { useReaderSidebarStore } from "./readerSidebarStore";
 import type { SymbolTarget } from "./readerSurface";
-import {
-  generateSymbolWikiCommand,
-  openSymbolMap,
-  querySymbol,
-  symbolSurfaceId,
-} from "./SymbolSelection";
+import { generateSymbolWikiCommand, openSymbolMap, querySymbol } from "./SymbolSelection";
 
-type Props = { workspace: ReaderWorkspace; target: SymbolTarget };
+type Props = { workspace: ReaderWorkspace; target: SymbolTarget; embedded?: boolean };
 
 function renderInlineCode(text: string) {
   const parts = text.split(/(`[^`]+`)/g);
@@ -80,7 +76,7 @@ function CopyCodeButton({ text }: { text: string }) {
   );
 }
 
-export function SymbolWikiPanel({ workspace, target }: Props) {
+export function SymbolWikiPanel({ workspace, target, embedded = false }: Props) {
   const gt = useGT();
   const locale = useLocale();
   const messages = useMessages();
@@ -117,6 +113,7 @@ export function SymbolWikiPanel({ workspace, target }: Props) {
       key={JSON.stringify([workspace.projectId, workspace.workspaceRoot, target, locale, attempt])}
       workspace={workspace}
       target={target}
+      embedded={embedded}
       locale={locale}
       live={status.data ?? null}
       retry={retry}
@@ -127,6 +124,7 @@ export function SymbolWikiPanel({ workspace, target }: Props) {
 function SymbolPage({
   workspace,
   target,
+  embedded,
   locale,
   live,
   retry,
@@ -287,15 +285,7 @@ function SymbolPage({
         name: item.name,
         fileHash: article?.definition.fileHash ?? target.fileHash,
       };
-      useRightPanelStore.getState().openReaderSurface(threadRef, {
-        kind: "reader",
-        id: symbolSurfaceId(nextTarget),
-        subkind: "symbol-wiki",
-        title: `${targetLine}:${targetCol} · ${item.name}`,
-        path: targetPath,
-        startLine: targetLine,
-        symbolTarget: nextTarget,
-      });
+      useReaderSidebarStore.getState().openSymbolWiki(nextTarget);
       return;
     }
     jumpToLocation(targetPath, targetLine, targetLine, targetCol, article?.definition.fileHash);
@@ -371,8 +361,12 @@ function SymbolPage({
       <header className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <BookOpenIcon className="size-3.5" />
-            <span>{gt`Symbol Wiki`}</span>
+            {!embedded && (
+              <>
+                <BookOpenIcon className="size-3.5" />
+                <span>{gt`Symbol Wiki`}</span>
+              </>
+            )}
             {article?.degraded && <Badge variant="outline">{gt`Static preview`}</Badge>}
             {article && !article.degraded && article.cached && (
               <Badge variant="outline">{gt`Cached`}</Badge>

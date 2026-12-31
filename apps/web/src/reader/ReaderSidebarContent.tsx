@@ -11,20 +11,23 @@ import {
   RouteIcon,
   WaypointsIcon,
 } from "lucide-react";
-import type { ComponentProps } from "react";
+import { useEffect, useRef, type ComponentProps } from "react";
 import { openCommandPalette } from "../commandPaletteBus";
 import type { DraftId } from "../composerDraftStore";
 import { Button } from "../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
-import { SidebarContent, useSidebarMobile } from "../components/ui/sidebar";
+import { SidebarContent, useSidebar } from "../components/ui/sidebar";
 import { useProject } from "../state/entities";
 import { ReaderSidebarTabs } from "./ReaderSidebarTabs";
+import { SymbolWikiSidebarPanel } from "./SymbolWikiSidebarPanel";
 import { openReaderContent } from "./cards";
 import { ReaderGitNav } from "./git/ReaderGitNav";
 import { JobProgressBadge } from "./jobs";
 import { ReaderNav } from "./model";
+import { CodemapSidebarPanel } from "./paths/CodemapSidebarPanel";
 import type { ReaderNavigationProps } from "./readerContent";
+import { useReaderSidebarStore } from "./readerSidebarStore";
 import { useReaderWorkspace } from "./useReaderWorkspace";
 
 function ReadingPane(props: ReaderNavigationProps) {
@@ -72,7 +75,18 @@ function ReaderSidebarContent({
   reader: { threadRef: ScopedThreadRef | null; draftId: DraftId | null };
 }) {
   const gt = useGT();
-  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const { isMobile, setOpen, setOpenMobile } = useSidebar();
+  const activeTab = useReaderSidebarStore((state) => state.activeTab);
+  const setActiveTab = useReaderSidebarStore((state) => state.setActiveTab);
+  const revealCount = useReaderSidebarStore((state) => state.revealCount);
+  const lastReveal = useRef(revealCount);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Expand the sidebar container when a symbol Wiki or tab reveal is explicitly requested from code views.
+  useEffect(() => {
+    if (revealCount === lastReveal.current) return;
+    lastReveal.current = revealCount;
+    if (isMobile) setOpenMobile(true);
+    else setOpen(true);
+  }, [revealCount, isMobile, setOpen, setOpenMobile]);
   const workspace = useReaderWorkspace(threadRef, draftId ?? threadRef);
   const project = useProject(
     workspace ? scopeProjectRef(workspace.threadRef.environmentId, workspace.projectId) : null,
@@ -176,7 +190,11 @@ function ReaderSidebarContent({
         workspace={workspace}
         repositoryName={name}
         read={ReadingPane}
+        codemap={CodemapSidebarPanel}
+        symbolWiki={SymbolWikiSidebarPanel}
         git={ReaderGitNav}
+        tab={activeTab}
+        onTabChange={(next) => setActiveTab(next)}
         footerNav={footerNav}
         open={openContent}
       >
