@@ -241,7 +241,7 @@ export function renderArticle(
     throw renderError("body", "缺少正文");
   if (topic.kind === "overview" && !article.sections.some((s) => s.diagram))
     throw renderError("diagram", "总览需要系统架构图");
-  for (const section of article.sections) {
+  for (const [si, section] of article.sections.entries()) {
     blocks.push("## " + plain(section.heading));
     for (const paragraph of section.paragraphs)
       if (paragraph.length) blocks.push(paragraph.map(claim).join(""));
@@ -292,7 +292,10 @@ export function renderArticle(
     const d = section.diagram;
     if (!d) continue;
     if (d.nodes.length > 30 || !d.edges.length)
-      throw renderError("diagram", "图需要连线，节点不超过 30 个");
+      throw renderError(
+        "diagram",
+        `第 ${si + 1} 节图需要连线且节点不超过 30 个（当前 nodes=${d.nodes.length}, edges=${d.edges.length}）`,
+      );
     const label = (s: string) =>
       plain(s)
         .replace(/[^\p{L}\p{N} ._()，、／/:=-]/gu, " ")
@@ -319,9 +322,9 @@ export function renderArticle(
           })
           .join(", "),
     ];
-    const nodeNames = d.nodes.map((n) => {
+    const nodeNames = d.nodes.map((n, ni) => {
       const name = label(n);
-      if (!name) throw renderError("diagram", "图中节点缺少名称");
+      if (!name) throw renderError("diagram", `第 ${si + 1} 节图中第 ${ni + 1} 个节点缺少名称`);
       return name;
     });
     const nodes = nodeNames.map((_, i) => "n" + (i + 1));
@@ -335,14 +338,28 @@ export function renderArticle(
         er: id + '["' + name + '"]',
       }[d.type];
     };
+    const allRefs = [
+      ...d.edges.flatMap((e) => [e.from, e.to]),
+      ...(d.type === "flowchart" || d.type === "er" ? d.groups.flatMap((g) => g.nodes) : []),
+    ];
+    const zeroBased =
+      allRefs.length > 0 &&
+      allRefs.includes(0) &&
+      allRefs.every((idx) => Number.isInteger(idx) && idx >= 0 && idx < d.nodes.length);
+    const normalizeIdx = (idx: number) => (zeroBased ? idx + 1 : idx);
     const grouped = new Set<number>();
     if ((d.type === "flowchart" || d.type === "er") && d.groups.length) {
       d.groups.forEach((group, gi) => {
+        if (!group.nodes.length) return;
         const gTitle = label(group.title);
-        if (!gTitle) throw renderError("diagram", "图分组缺少标题");
-        const members = [...new Set(group.nodes)].filter((idx) => {
-          if (idx < 1 || idx > d.nodes.length || grouped.has(idx))
-            throw renderError("diagram", "图分组节点序号无效或重复");
+        if (!gTitle) throw renderError("diagram", `第 ${si + 1} 节图分组 ${gi + 1} 缺少标题`);
+        const members = [...new Set(group.nodes.map(normalizeIdx))].filter((idx) => {
+          if (idx < 1 || idx > d.nodes.length)
+            throw renderError(
+              "diagram",
+              `第 ${si + 1} 节图分组「${gTitle}」节点序号 ${idx} 越界（有效范围 1..${d.nodes.length}）`,
+            );
+          if (grouped.has(idx)) return false;
           grouped.add(idx);
           return true;
         });
@@ -355,11 +372,16 @@ export function renderArticle(
     for (let i = 0; i < d.nodes.length; i++) {
       if (!grouped.has(i + 1)) lines.push(nodeDecl(i));
     }
-    for (const e of d.edges) {
-      const a = nodes[e.from - 1],
-        b = nodes[e.to - 1];
+    for (const [ei, e] of d.edges.entries()) {
+      const from = normalizeIdx(e.from);
+      const to = normalizeIdx(e.to);
+      const a = nodes[from - 1],
+        b = nodes[to - 1];
       if (!a || !b || !e.sources.length)
-        throw renderError("diagram", "连线必须有依据且使用 1 开始的节点序号");
+        throw renderError(
+          "diagram",
+          `第 ${si + 1} 节图第 ${ei + 1} 条连线无效（from=${e.from}, to=${e.to}, sources=${e.sources.length}，有效节点序号 1..${d.nodes.length}）`,
+        );
       const action = label(e.label);
       const dashed = e.style === "dashed";
       // Entity references do not imply a particular cardinality.

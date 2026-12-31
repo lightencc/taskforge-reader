@@ -988,6 +988,58 @@ describe("DAG parallel wiki drafting and auditing", () => {
     expect(
       validatePlan(largePlanWithArch, largePaths, { requireArchitecture: true }).pages[1]?.key,
     ).toBe("architecture");
+
+    const zeroBasedAndOverlap: Article = {
+      ...validArticle(),
+      sections: [
+        {
+          ...validArticle().sections[0]!,
+          diagram: {
+            type: "flowchart",
+            title: "模拟管线",
+            legend: "入口到输出",
+            caption: "节点按层协作。",
+            nodes: ["入口", "计算", "输出"],
+            groups: [
+              { title: "前端", nodes: [0, 1] },
+              { title: "后端", nodes: [1, 2] },
+              { title: "", nodes: [] },
+            ],
+            edges: [
+              { sources: [1], from: 0, to: 1, label: "提交", style: "solid" },
+              { sources: [1], from: 1, to: 2, label: "回传", style: "dashed" },
+            ],
+          },
+        },
+      ],
+    };
+    const normalizedDiagram = renderArticle(
+      plan,
+      plan.pages[0]!,
+      zeroBasedAndOverlap,
+      [anchor],
+      rev,
+      "test-model",
+    );
+    expect(normalizedDiagram.body).toContain('n1 -->|"提交"| n2');
+    expect(normalizedDiagram.body).toContain('n2 -.->|"回传"| n3');
+
+    const badEdgeDiagram: Article = {
+      ...zeroBasedAndOverlap,
+      sections: [
+        {
+          ...zeroBasedAndOverlap.sections[0]!,
+          diagram: {
+            ...zeroBasedAndOverlap.sections[0]!.diagram!,
+            groups: [],
+            edges: [{ sources: [1], from: 1, to: 9, label: "越界", style: "solid" }],
+          },
+        },
+      ],
+    };
+    expect(() =>
+      renderArticle(plan, plan.pages[0]!, badEdgeDiagram, [anchor], rev, "test-model"),
+    ).toThrow("from=1, to=9");
   });
 });
 it("attributes invalid revisions without leaking article text or repeating accepted work", async () => {
