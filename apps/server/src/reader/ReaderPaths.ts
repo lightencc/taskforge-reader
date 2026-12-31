@@ -34,6 +34,7 @@ const storageError = () =>
   });
 const invalidPath = () =>
   new ReaderRpcError({ code: "invalid_path", message: "Invalid Reader tour or code location." });
+const invalidTour = (message: string) => new ReaderRpcError({ code: "invalid_path", message });
 const decodeTour = Schema.decodeUnknownEffect(ReaderTour);
 const encodeWorkspace = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const maxBytes = 1024 * 1024;
@@ -56,20 +57,48 @@ const checkAnchors = Effect.fn("ReaderPaths.checkAnchors")(function* (
   }
 });
 
-function validMap(tour: ReaderTourInput) {
+function codemapValidationError(tour: ReaderTourInput): string | null {
   const map = tour.codemap;
-  if (!map) return true;
-  const ids = new Set(tour.steps.map((step) => step.id));
-  const refs = map.chapters.flatMap((chapter) => chapter.branches.flatMap((branch) => branch.refs));
-  return (
-    tour.steps.length <= 50 &&
-    ids.size === tour.steps.length &&
-    tour.steps.every((step) => step.id && step.anchors.length === 1 && step.summary.trim()) &&
-    refs.length === ids.size &&
-    new Set(refs).size === ids.size &&
-    refs.every((id) => ids.has(id)) &&
-    map.answer.every((item) => item.refs.every((id) => ids.has(id)))
-  );
+  if (!map) return null;
+  if (tour.steps.length > 50) return `Codemap allows at most 50 steps (got ${tour.steps.length}).`;
+  const ids = new Set<string>();
+  for (const step of tour.steps) {
+    if (!step.id) return "Every Codemap step requires a unique non-empty id.";
+    if (ids.has(step.id)) return `Duplicate Codemap step id "${step.id}".`;
+    ids.add(step.id);
+    if (step.anchors.length !== 1)
+      return `Codemap step "${step.id}" must have exactly 1 anchor (got ${step.anchors.length}).`;
+    if (!step.summary.trim()) return `Codemap step "${step.id}" requires a non-empty summary.`;
+  }
+  const seenRefs = new Set<string>();
+  for (const [index, chapter] of map.chapters.entries()) {
+    if (!chapter.branches.some((branch) => branch.refs.length > 0))
+      return `Codemap chapter ${index + 1} must reference at least one step id in branches[].refs.`;
+    for (const branch of chapter.branches) {
+      if (branch.refs.length === 0 && !branch.path.some((segment) => segment.trim().length > 0))
+        return `Codemap chapter ${index + 1} has an empty branch with no path segments or refs.`;
+      for (const ref of branch.refs) {
+        if (!ids.has(ref)) return `Codemap branch references unknown step id "${ref}".`;
+        if (seenRefs.has(ref))
+          return `Codemap step id "${ref}" appears in branches[].refs more than once (must appear once).`;
+        seenRefs.add(ref);
+      }
+    }
+  }
+  for (const id of ids) {
+    if (!seenRefs.has(id))
+      return `Codemap step id "${id}" is missing from chapters[].branches[].refs.`;
+  }
+  for (const item of map.answer) {
+    for (const ref of item.refs) {
+      if (!ids.has(ref)) return `Codemap answer references unknown step id "${ref}".`;
+    }
+  }
+  return null;
+}
+
+function validMap(tour: ReaderTourInput) {
+  return codemapValidationError(tour) === null;
 }
 
 export const makeReaderPaths = Effect.fn("ReaderPaths.make")(function* (
@@ -182,7 +211,8 @@ export const makeReaderPaths = Effect.fn("ReaderPaths.make")(function* (
         message: "No active Reader workspace.",
       });
     for (const step of input.steps) yield* checkAnchors(step.anchors);
-    if (!validMap(input)) return yield* invalidPath();
+    const mapError = codemapValidationError(input);
+    if (mapError) return yield* invalidTour(mapError);
     const commit = input.codemap ? yield* resolveHeadCommit(runner, root) : null;
     const steps = !input.codemap
       ? input.steps
@@ -196,13 +226,18 @@ export const makeReaderPaths = Effect.fn("ReaderPaths.make")(function* (
               startLine: anchor.startLine,
               endLine: anchor.endLine ?? anchor.startLine,
             });
-            if (
-              codeRef.status !== "exact" ||
-              !codeRef.snippet.trim() ||
-              anchor.snippet?.trim() !== codeRef.snippet.trim() ||
-              (anchor.snippetHash !== undefined && anchor.snippetHash !== codeRef.snippetHash)
-            )
-              return yield* invalidPath();
+            if (codeRef.status !== "exact" || !codeRef.snippet.trim())
+              return yield* invalidTour(
+                `Codemap step "${step.id}" anchor ${anchor.path}:${anchor.startLine}-${anchor.endLine ?? anchor.startLine} could not be resolved in current source (status: ${codeRef.status}).`,
+              );
+            if (anchor.snippet?.trim() !== codeRef.snippet.trim())
+              return yield* invalidTour(
+                `Codemap step "${step.id}" snippet does not match ${anchor.path}:${codeRef.startLine}-${codeRef.endLine}. Re-read those exact lines and retry.`,
+              );
+            if (anchor.snippetHash !== undefined && anchor.snippetHash !== codeRef.snippetHash)
+              return yield* invalidTour(
+                `Codemap step "${step.id}" snippetHash does not match ${anchor.path}:${codeRef.startLine}-${codeRef.endLine}.`,
+              );
             return {
               ...step,
               anchors: [

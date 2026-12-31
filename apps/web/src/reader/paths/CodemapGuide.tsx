@@ -76,12 +76,17 @@ function shortLocation(anchor: RoutedStep["anchor"]) {
   return `${base}:${anchor.startLine}`;
 }
 
+function cleanChapterTitle(title: string) {
+  return title.replace(/^\s*\d+(?:\.\d+)*\s*[.:、)\]-]\s*/, "").trim() || title;
+}
+
 export function CodemapGuide({ workspace, tour, map, open, load = resolveReaderCodeRef }: Props) {
   const gt = useGT();
   const { threadRef, workspaceRoot, draftTarget } = workspace;
   const repoName = workspaceRoot.split(/[\\/]/).filter(Boolean).at(-1) || gt`Code maps`;
   const steps = route(tour, map);
   const stepById = new Map(steps.map((step) => [step.id, step]));
+  const knownStepIds = new Set(stepById.keys());
   const stepLabelById = new Map(steps.map((step) => [step.id, step.label]));
   const fileTabs = collectCodemapFileTabs(steps);
 
@@ -91,7 +96,7 @@ export function CodemapGuide({ workspace, tour, map, open, load = resolveReaderC
   const current = stepById.get(selected) ?? steps[0]!;
   const [openChapters, rememberChapters] = useLocalStorage(
     "reader.codemap.chapters:" + key,
-    map.chapters.map((_, index) => index),
+    [],
     chapterIndices,
   );
   const expanded = new Set(openChapters);
@@ -203,9 +208,9 @@ export function CodemapGuide({ workspace, tour, map, open, load = resolveReaderC
         }
         onClick={() => go(id)}
         className={cn(
-          "group my-1 block w-full overflow-hidden cursor-pointer rounded-lg border px-2.5 py-2 text-start text-xs transition-colors",
+          "group my-1 block w-full cursor-pointer rounded-lg border px-2.5 py-2 text-start text-xs transition-colors",
           selectedStep
-            ? "border-codemap/40 bg-codemap-surface shadow-2xs"
+            ? "border-codemap/45 bg-codemap-surface shadow-2xs"
             : "border-border/60 bg-muted/35 hover:border-codemap/25 hover:bg-muted/70",
         )}
       >
@@ -243,30 +248,43 @@ export function CodemapGuide({ workspace, tour, map, open, load = resolveReaderC
 
   const renderTreeNode = (node: CodemapBranchTreeNode, depth: number) => {
     const containsActive = subtreeContainsStep(node, current.id);
-    const indentTree = depth > 0 && depth <= 3;
+    const indentTree = depth > 0 && depth <= 4;
+    const isStepNode = node.stepId !== null && stepById.has(node.stepId);
+    const isOutcomeLeaf = !isStepNode && node.stepIds.length === 0 && node.children.length === 0;
     return (
       <div
         key={node.key}
         className={cn(
           "relative min-w-0",
           indentTree &&
-            "ms-2.5 border-s border-border/75 ps-2.5 before:absolute before:top-2.5 before:left-0 before:h-px before:w-2 before:bg-border/75",
+            "ms-3 border-s border-border/75 ps-3 before:absolute before:top-3 before:left-0 before:h-px before:w-2.5 before:bg-border/75",
         )}
       >
-        <button
-          type="button"
-          disabled={!node.firstStepId}
-          onClick={() => node.firstStepId && go(node.firstStepId)}
-          className={cn(
-            "block w-full cursor-pointer truncate rounded px-1 py-0.5 text-start font-mono text-xs transition-colors hover:bg-muted/70 disabled:cursor-default",
-            depth === 0 ? "font-medium text-foreground/90" : "text-muted-foreground",
-            containsActive && "text-foreground",
-          )}
-        >
-          {node.label}
-        </button>
+        {isStepNode ? (
+          renderStepCard(node.stepId!)
+        ) : isOutcomeLeaf ? (
+          <div className="my-0.5 flex items-start gap-1.5 rounded px-1.5 py-1 font-mono text-2xs leading-snug text-muted-foreground">
+            <span className="mt-0.5 shrink-0 text-border" aria-hidden="true">
+              ↳
+            </span>
+            <span className="min-w-0 flex-1 break-words">{node.label}</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={!node.firstStepId}
+            onClick={() => node.firstStepId && go(node.firstStepId)}
+            className={cn(
+              "my-0.5 block w-full cursor-pointer rounded px-1.5 py-0.5 text-start font-mono text-2xs leading-snug break-words transition-colors hover:bg-muted/70 disabled:cursor-default disabled:hover:bg-transparent",
+              depth === 0 ? "font-medium text-foreground/85" : "text-muted-foreground",
+              containsActive && "text-foreground",
+            )}
+          >
+            {node.label}
+          </button>
+        )}
         {node.stepIds.length > 0 && (
-          <div className={cn(depth < 3 ? "ms-2.5 border-s border-border/75 ps-2.5" : "ps-1")}>
+          <div className={cn(depth < 4 ? "ms-3 border-s border-border/75 ps-3" : "ps-1")}>
             {node.stepIds.map((id) => renderStepCard(id))}
           </div>
         )}
@@ -452,11 +470,12 @@ export function CodemapGuide({ workspace, tour, map, open, load = resolveReaderC
             {map.chapters.map((chapter, index) => {
               const opened = expanded.has(index);
               const guideOpened = openGuides.has(index);
-              const tree = buildCodemapBranchTree(chapter.branches);
+              const tree = buildCodemapBranchTree(chapter.branches, knownStepIds);
               const chapterStepIds = chapter.branches.flatMap((branch) => branch.refs);
+              const chapterKey = chapterStepIds[0] ?? `${index}:${chapter.title}`;
               return (
                 <section
-                  key={chapter.branches[0]!.refs[0]}
+                  key={chapterKey}
                   className="overflow-hidden rounded-xl border border-border/70 bg-card"
                 >
                   <div className="bg-muted/50 px-3.5 py-2.5">
@@ -472,7 +491,7 @@ export function CodemapGuide({ workspace, tour, map, open, load = resolveReaderC
                       }}
                     >
                       <span className="font-mono text-xs text-muted-foreground">{index + 1}</span>
-                      <span className="min-w-0 flex-1">{chapter.title}</span>
+                      <span className="min-w-0 flex-1">{cleanChapterTitle(chapter.title)}</span>
                       {!opened && current.chapter === index && (
                         <span className="rounded bg-codemap-surface px-1.5 py-0.5 font-mono text-2xs font-semibold text-codemap-foreground">
                           {current.label}

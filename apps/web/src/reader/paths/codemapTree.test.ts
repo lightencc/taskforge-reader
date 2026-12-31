@@ -52,6 +52,51 @@ describe("codemapTree", () => {
     expect(subtreeContainsStep(root.children[0]!, "s4")).toBe(false);
   });
 
+  it("interleaves inline step nodes with edge labels and outcome-only leaves", () => {
+    const knownStepIds = new Set(["s1a", "s1b", "s1c", "s1d"]);
+    const tree = buildCodemapBranchTree(
+      [
+        { path: ["s1a"], refs: ["s1a"] },
+        { path: ["s1a", "each package calls Handle()", "s1b"], refs: ["s1b"] },
+        { path: ["s1c"], refs: ["s1c"] },
+        { path: ["s1c", "match route", "s1d"], refs: ["s1d"] },
+        { path: ["s1c", "match route", "s1d", "true -> proxy to Node"], refs: [] },
+        { path: ["s1c", "match route", "s1d", "false -> Go handler"], refs: [] },
+      ],
+      knownStepIds,
+    );
+
+    expect(tree.nodes.map((n) => n.stepId)).toEqual(["s1a", "s1c"]);
+    const s1a = tree.nodes[0]!;
+    expect(s1a.stepIds).toEqual([]);
+    expect(s1a.children[0]?.label).toBe("each package calls Handle()");
+    expect(s1a.children[0]?.stepId).toBeNull();
+    expect(s1a.children[0]?.children[0]?.stepId).toBe("s1b");
+    expect(subtreeContainsStep(s1a, "s1b")).toBe(true);
+
+    const s1d = tree.nodes[1]!.children[0]!.children[0]!;
+    expect(s1d.stepId).toBe("s1d");
+    expect(s1d.children.map((c) => [c.label, c.firstStepId])).toEqual([
+      ["true -> proxy to Node", null],
+      ["false -> Go handler", null],
+    ]);
+
+    // Shorthand continuation branches starting from an existing step ID graft onto that step node.
+    const grafted = buildCodemapBranchTree(
+      [
+        { path: ["s1a", "dispatch", "s1b"], refs: ["s1a", "s1b"] },
+        { path: ["s1b", "branch A", "s1c"], refs: ["s1c"] },
+        { path: ["s1b", "branch B -> return 0"], refs: [] },
+      ],
+      knownStepIds,
+    );
+    expect(grafted.nodes).toHaveLength(1);
+    const graftedS1b = grafted.nodes[0]!.children[0]!.children[0]!;
+    expect(graftedS1b.stepId).toBe("s1b");
+    expect(graftedS1b.children.map((c) => c.label)).toEqual(["branch A", "branch B -> return 0"]);
+    expect(graftedS1b.children[0]?.children[0]?.stepId).toBe("s1c");
+  });
+
   it("deduplicates codemap file tabs and disambiguates duplicate basenames", () => {
     const tabs = collectCodemapFileTabs([
       { id: "a", anchor: { path: "apps/desktop/src/index.ts" } },

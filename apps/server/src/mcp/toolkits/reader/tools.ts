@@ -133,8 +133,15 @@ const ReaderListNotesTool = Tool.make("reader_list_notes", {
   .annotate(Tool.OpenWorld, false);
 
 const ReaderStartTourTool = Tool.make("reader_start_tour", {
-  description:
-    "Start a guided reading tour in this thread. Give ordered steps with workspace-relative code anchors (1-based lines) and optional questions. For a Codemap add codemap.question, scope, answer (text and step refs), chapters with branches (path is an ordered list of hierarchical call/execution path segments whose shared prefixes render as an interactive call tree, and refs contains step IDs at that branch). Give the decisive answer first. Use up to 50 ordered steps with unique id, title, summary explaining what to notice, transition from the previous step, and one anchor with an exact short snippet from current source. Include each ID in exactly one branch, independently of reading order. Never infer a negative from one missing call. Codemaps are temporary. Plan or approval-required mode keeps ordinary tours temporary. Otherwise saves a new .reader/tours/<tourId>.yaml.",
+  description: [
+    "Start a guided reading tour in this thread. Give ordered steps with workspace-relative code anchors (1-based lines) and optional questions.",
+    "For a Codemap add codemap.question, scope, a brief 1-paragraph overview answer (2-4 sentences highlighting only the core arc with key [stepId] refs inline so chapters stay visible above the fold), and 3-5 logically ordered chapters (no leading numbers in chapter titles) with branches.",
+    "In branches[].path, build an interleaved step-and-edge tree: put step IDs directly in path when a step leads to child steps or outcome leaves (e.g. ['s1c', 'match route', 's1d'] with refs: ['s1d'], and outcome-only leaves like ['s1c', 'match route', 's1d', 'true -> proxy to Node'] with refs: []), using short labels without prose sentences or fake shared roots.",
+    "Give a concise title distinct from codemap.question, lead with the decisive answer, and keep copy self-contained without referencing prior chat turns.",
+    "Use up to 50 steps in logical reading order with unique id, title, concise 1-2 sentence summary, transition from the previous step, and exactly one anchor covering the decisive lines (typically 2-8 lines when surrounding lines hold the branch/call, not just an #include or signature) with an exact snippet from current source.",
+    "Include each step ID in branches[].refs exactly once across the map (outcome-only leaf branches may use refs: []). Never infer a negative from one missing call or module.",
+    "Codemaps are temporary. Plan or approval-required mode keeps ordinary tours temporary. Otherwise saves a new .reader/tours/<tourId>.yaml.",
+  ].join(" "),
   parameters: ReaderTourInput,
   success: ReaderTourResult,
   failure: OrchestratorMcpFailure,

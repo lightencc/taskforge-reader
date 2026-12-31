@@ -49,6 +49,7 @@ export const ReaderPathEdit = Schema.Struct({
 export type ReaderPathEdit = typeof ReaderPathEdit.Type;
 
 const refs = Schema.Array(TrimmedNonEmptyString).check(Schema.isMinLength(1));
+const branchRefs = Schema.Array(TrimmedNonEmptyString);
 const codemap = Schema.Struct({
   question: TrimmedNonEmptyString,
   scope: TrimmedNonEmptyString,
@@ -61,7 +62,7 @@ const codemap = Schema.Struct({
       summary: TrimmedNonEmptyString,
       details: TrimmedNonEmptyString,
       branches: Schema.Array(
-        Schema.Struct({ path: Schema.Array(TrimmedNonEmptyString), refs }),
+        Schema.Struct({ path: Schema.Array(TrimmedNonEmptyString), refs: branchRefs }),
       ).check(Schema.isMinLength(1)),
     }),
   ).check(Schema.isMinLength(1)),
