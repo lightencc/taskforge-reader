@@ -1,4 +1,3 @@
-import { maskLiterals } from "@taskforge-reader/analyzer";
 import type {
   ReaderCodeEvidence,
   ReaderCodeQuery,
@@ -8,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import { declaration, tokenAt, type IndexedSource } from "./declarations.ts";
 import { languageService } from "./languages.ts";
-import { digest, isTestLikePath, languageOf, revisionLookup } from "./snapshot.ts";
+import { digest, revisionLookup } from "./snapshot.ts";
 import { makeEvidence, type Candidate, type IndexStore } from "./store.ts";
 
 type Position = NonNullable<ReaderCodeQuery["at"]>;
@@ -23,7 +22,7 @@ type Navigation = (
 ) => Promise<SemanticResult>;
 type Explanation = NonNullable<ReaderSymbolWiki["explanation"]>;
 type Result = Omit<ReaderCodeResult, "status" | "nextOffset">;
-const explanationVersion = { model: "local-rules-v2", prompt: "direct-sites-v2", schema: 2 };
+const explanationVersion = { model: "local-rules-v1", prompt: "direct-sites-v1", schema: 1 };
 
 function checkedEvidence(store: IndexStore, hit: Candidate, originOverride?: IndexedSource) {
   const source =
@@ -48,33 +47,23 @@ function explain(
   const previous = cache.get(key);
   if (previous) return previous;
   const facts: Explanation["facts"][number][] = [];
-  const caps: Record<Explanation["facts"][number]["kind"], number> = {
-    documentation: 2,
-    calls: 6,
-    returns: 3,
-    member: 10,
-    caller: 1,
-  };
   for (const item of sites) {
     const kind =
       item.relation === "return"
         ? "returns"
         : item.relation === "documentation"
           ? "documentation"
-          : item.relation === "member"
-            ? "member"
-            : "calls";
+          : "calls";
     if (
       facts.some(
         (fact) =>
           fact.kind === kind &&
-          ((fact.evidence.startLine === item.startLine && fact.evidence.column === item.column) ||
-            (kind === "calls" && fact.evidence.name === item.name)),
+          fact.evidence.startLine === item.startLine &&
+          fact.evidence.column === item.column,
       )
     )
       continue;
-    if (facts.filter((fact) => fact.kind === kind).length < caps[kind])
-      facts.push({ kind, evidence: item });
+    if (facts.filter((fact) => fact.kind === kind).length < 3) facts.push({ kind, evidence: item });
   }
   for (const item of evidence) {
     if (item.relation === "incomingCalls" && item.confidence === "semantic" && item.name) {
@@ -111,8 +100,11 @@ export async function symbolWiki(
   };
   if (!at || !origin) return { ...unavailable, symbolIssue: "unindexed" };
   const root = snapshot.workspaceRoot;
-  if (!input.symbol || input.symbol.fileHash !== digest(origin.text) || !tokenAt(origin, at, name))
-    return { ...unavailable, symbolIssue: "changed" };
+  const hashMatches =
+    input.symbol &&
+    (input.symbol.fileHash === digest(origin.text) ||
+      (origin.utf8TextHash !== undefined && input.symbol.fileHash === origin.utf8TextHash));
+  if (!hashMatches || !tokenAt(origin, at, name)) return { ...unavailable, symbolIssue: "changed" };
   const details = input.symbol.phase === "details";
   let position = at;
   let source: IndexedSource = origin;
@@ -139,11 +131,10 @@ export async function symbolWiki(
     }
   }
   const evidence: ReaderCodeEvidence[] = [];
-  function collect(hits: Candidate[], relation: string, max?: number) {
-    const limit = max ?? (relation === "candidate" ? 18 : 12);
+  function collect(hits: Candidate[], relation: string) {
     const count = evidence.length;
     for (const hit of hits) {
-      if (evidence.length - count >= limit) break;
+      if (evidence.length - count >= 6) break;
       const item = checkedEvidence(
         store,
         {
@@ -169,59 +160,14 @@ export async function symbolWiki(
         evidence.push(item);
     }
   }
-  function candidates() {
-    const matches = new Map<string, { hit: Candidate; rank: number }>();
-    const masked = new Map<string, string[]>();
-    for (const operation of ["definition", "incomingCalls", "references"] as const) {
-      for (const hit of store.query(operation, name, 0, 120)) {
-        if (
-          hit.name !== name ||
-          (hit.path === position.path &&
-            hit.line === position.line &&
-            hit.column === position.column)
-        )
-          continue;
-        const key = JSON.stringify([hit.path, hit.line, hit.column]);
-        if (matches.has(key)) continue;
-        const language = languageOf(hit.path);
-        let kind = operation === "definition" ? 3 : operation === "incomingCalls" ? 2 : 1;
-        if (operation === "references") {
-          let lines = masked.get(hit.path);
-          if (!lines) {
-            lines = maskLiterals(store.source(hit.path)?.text ?? "").split(/\r?\n/);
-            masked.set(hit.path, lines);
-          }
-          const line = lines[hit.line - 1] ?? "";
-          const offset = hit.column - 1;
-          if (!line.startsWith(name, offset)) kind = 0;
-          else if (language === "go" && /^\s*func\s+(?:\([^)]*\)\s*)?$/.test(line.slice(0, offset)))
-            kind = 3;
-          else if (/^\s*\(/.test(line.slice(offset + name.length))) kind = 2;
-        }
-        const rank =
-          (kind > 0 ? 16 : 0) +
-          (kind > 0 && !isTestLikePath(hit.path) ? 32 : 0) +
-          (kind > 0 && language === source.language ? 8 : 0) +
-          2 * kind +
-          Number(hit.path === position.path);
-        matches.set(key, { hit, rank });
-      }
-    }
-    const sorted = Array.from(matches.values()).sort((a, b) => b.rank - a.rank);
-    // Spread candidates across files first (max 2 per file) so one noisy file doesn't hide other callers.
-    const perFile = new Map<string, number>();
-    const primary: Candidate[] = [];
-    const overflow: Candidate[] = [];
-    for (const { hit } of sorted) {
-      const seen = perFile.get(hit.path) ?? 0;
-      perFile.set(hit.path, seen + 1);
-      if (seen < 2) primary.push(hit);
-      else overflow.push(hit);
-    }
-    return [...primary, ...overflow];
-  }
   if (!parsed && !resolved) {
-    if (details) collect(candidates(), "candidate", 6);
+    if (details) {
+      collect(
+        store.query("definition", name, 0, 12).filter((hit) => hit.name === name),
+        "candidate",
+      );
+      collect(store.query("references", name, 0, 12), "candidate");
+    }
     return { ...unavailable, symbolIssue: "unresolved", semantic, evidence };
   }
   const lines = source.text.split(/\r\n?|\n/);
@@ -281,11 +227,26 @@ export async function symbolWiki(
       const result = await navigate(operation, position);
       if (semantic !== "used") semantic = result.state;
       if (result.state === "used") collect(result.candidates, operation);
-      else if (operation === "references") collect(candidates(), "candidate");
-      else if (
-        operation === "incomingCalls" &&
-        !evidence.some((item) => item.relation === "candidate")
-      ) {
+      else if (operation === "references") {
+        collect(
+          store
+            .query("references", name, 0, 60)
+            .map((hit) => {
+              const line = checkedEvidence(store, hit, originOverride)?.preview ?? "";
+              const call = line.includes(name + "(") && !line.startsWith("//");
+              return { hit, rank: Number(call) * 2 + Number(hit.path === position.path) };
+            })
+            .toSorted((a, b) => b.rank - a.rank)
+            .map(({ hit }) => hit)
+            .filter(
+              (hit) =>
+                hit.path !== position.path ||
+                hit.line !== position.line ||
+                hit.column !== position.column,
+            ),
+          "candidate",
+        );
+      } else if (operation === "incomingCalls") {
         collect(
           store.query(operation, name, 0, 12).filter((hit) => hit.name === name),
           "candidate",

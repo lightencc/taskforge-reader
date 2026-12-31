@@ -18,6 +18,7 @@ import {
   digest,
   dirtyPaths,
   inspectSource,
+  inspectSourceOnDemand,
   inventory,
   manifestRevision,
   readManifestText,
@@ -38,7 +39,7 @@ import {
   type Candidate,
 } from "./store.ts";
 import { symbolWiki, type SemanticResult } from "./symbolWiki.ts";
-import { genericSyntaxMarks, syntaxMarks } from "./syntax.ts";
+import { syntaxMarks } from "./syntax.ts";
 
 const refreshMs = 20_000;
 const idleMs = 120_000;
@@ -363,7 +364,6 @@ export class CodeIntelligence {
           if (inspected.text !== undefined && (workspace.force || source.hash !== old?.hash)) {
             store.put(source, inspected.text);
             if (isTypeScriptFamily(source.language)) store.marks(syntaxMarks(path, inspected.text));
-            else store.marks(genericSyntaxMarks(path, inspected.text, source.language));
             changed = true;
           } else if (old?.fingerprint !== source.fingerprint) {
             store.touch(source);
@@ -882,7 +882,7 @@ export class CodeIntelligence {
       if (input.operation === "symbolWiki") {
         let onDemandOrigin: (Source & { text: string }) | undefined;
         if (!origin && input.at) {
-          const inspected = await inspectSource(root, input.at.path).catch(() => null);
+          const inspected = await inspectSourceOnDemand(root, input.at.path).catch(() => null);
           if (inspected?.text !== undefined) {
             onDemandOrigin = { ...inspected.source, text: inspected.text };
           }
@@ -912,11 +912,10 @@ export class CodeIntelligence {
           input.symbol?.phase === "details",
           signal,
         );
-        const onDemandValid = !onDemandOrigin || (await matches(root, onDemandOrigin));
         signal.throwIfAborted();
         if (workspace.status.state !== "ready" || workspace.status.snapshot !== snapshot)
           return { ...emptyResult, status: workspace.status };
-        if (!valid || !onDemandValid) {
+        if (!valid) {
           if (this.observed?.root === root) this.stopObserving();
           assign(workspace, { state: "stale", issue: "changed" });
           return { ...emptyResult, status: workspace.status };

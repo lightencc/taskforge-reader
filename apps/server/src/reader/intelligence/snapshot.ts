@@ -308,15 +308,42 @@ export async function dirtyPaths(
   return dirty;
 }
 
+export function decodeSourceBytes(bytes: Buffer): { text: string; utf8: boolean } | null {
+  if (bytes.includes(0)) return null;
+  try {
+    return {
+      text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
+      utf8: true,
+    };
+  } catch {
+    // Legacy C/C++ and enterprise repos frequently store comments in GB18030/GBK or ISO-8859-1.
+  }
+  for (const encoding of ["gb18030", "windows-1252"] as const) {
+    try {
+      return {
+        text: new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(bytes),
+        utf8: false,
+      };
+    } catch {
+      continue;
+    }
+  }
+  return {
+    text: new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(bytes),
+    utf8: false,
+  };
+}
+
 export interface Source {
   path: string;
   language: string;
   hash: string;
   fingerprint: string;
   bytes: number;
+  utf8TextHash?: string;
 }
 
-async function fileInfo(root: string, file: string) {
+async function fileInfo(root: string, file: string, byteLimit = maxFileBytes) {
   if (!allowedSourcePath(file)) return null;
   const location = NodePath.join(root, file);
   const info = await NodeFSP.lstat(location, { bigint: true });
@@ -324,7 +351,7 @@ async function fileInfo(root: string, file: string) {
     NodePath.relative(root, location).split("\\").join("/") !== file ||
     !info.isFile() ||
     info.nlink !== 1n ||
-    info.size > maxFileBytes ||
+    info.size > byteLimit ||
     (await NodeFSP.realpath(location)) !== location
   )
     return null;
@@ -350,14 +377,25 @@ export async function inspectSource(root: string, file: string, previous?: Sourc
   return language ? inspectFile(root, file, language, previous) : null;
 }
 
+export async function inspectSourceOnDemand(root: string, file: string, byteLimit = 1024 * 1024) {
+  const language = languageOf(file) ?? "plaintext";
+  return inspectFile(root, file, language, undefined, byteLimit);
+}
+
 export async function readManifestText(root: string, file: string) {
   if (!buildFiles.test(NodePath.basename(file))) return null;
   const inspected = await inspectFile(root, file, "manifest").catch(() => null);
   return inspected?.text ?? null;
 }
 
-async function inspectFile(root: string, file: string, language: string, previous?: Source) {
-  const checked = await fileInfo(root, file);
+async function inspectFile(
+  root: string,
+  file: string,
+  language: string,
+  previous?: Source,
+  byteLimit = maxFileBytes,
+) {
+  const checked = await fileInfo(root, file, byteLimit);
   if (!checked) return null;
   const { location, info } = checked;
   const fingerprint = fingerprintOf(info);
@@ -381,28 +419,33 @@ async function inspectFile(root: string, file: string, language: string, previou
       (await NodeFSP.realpath(location)) !== location
     )
       return null;
-    if (bytes.includes(0)) return null;
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-    } catch {
-      return null;
-    }
-    if (!allowedSourceText(text)) return null;
+    const decoded = decodeSourceBytes(bytes);
+    if (!decoded) return null;
+    if (!allowedSourceText(decoded.text, byteLimit, decoded.utf8)) return null;
+    const utf8TextHash = decoded.utf8
+      ? undefined
+      : digest(new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(bytes));
     return {
-      source: { path: file, language, hash: digest(bytes), fingerprint, bytes: bytes.length },
-      text,
+      source: {
+        path: file,
+        language,
+        hash: digest(bytes),
+        fingerprint,
+        bytes: bytes.length,
+        ...(utf8TextHash ? { utf8TextHash } : {}),
+      },
+      text: decoded.text,
     };
   } finally {
     await handle.close();
   }
 }
 
-function allowedSourceText(text: string) {
+function allowedSourceText(text: string, byteLimit = maxFileBytes, strictUtf8 = true) {
   return (
     !text.includes("\0") &&
-    !text.includes("\ufffd") &&
-    Buffer.byteLength(text, "utf8") <= maxFileBytes &&
+    (!strictUtf8 || !text.includes("\ufffd")) &&
+    Buffer.byteLength(text, "utf8") <= byteLimit * 2 &&
     !/-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:ghp_|github_pat_|sk_live_)[a-zA-Z0-9_]{20,}/.test(
       text,
     )

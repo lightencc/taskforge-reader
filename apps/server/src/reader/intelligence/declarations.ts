@@ -1,7 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The optional isolated parser receives one indexed source over stdin.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
-import { maskLiterals } from "@taskforge-reader/analyzer";
 import ts from "typescript";
 import type { ReaderCodePosition } from "@t3tools/contracts";
 import { executable, familyOf } from "./languages.ts";
@@ -13,17 +12,27 @@ type Site = {
   end: number;
   column: number;
   name: string;
-  relation: "callSite" | "return" | "documentation" | "member";
+  relation: "callSite" | "return" | "documentation";
 };
 export type Declaration = {
   start: number;
   end: number;
+  kind?: string;
   signature: string;
   code: string;
   parameters: string | null;
   returns: string | null;
   sites: Site[];
   overloaded?: boolean;
+};
+
+export type FileDeclarationSummary = {
+  readonly name: string;
+  readonly kind: string;
+  readonly line: number;
+  readonly column: number;
+  readonly endLine: number;
+  readonly signature: string;
 };
 
 export function tokenAt(source: IndexedSource, at: typeof ReaderCodePosition.Type, name: string) {
@@ -99,7 +108,7 @@ function typescriptDeclaration(source: IndexedSource, at: typeof ReaderCodePosit
   const sites: Site[] = [];
   function site(node: ts.Node, relation: Site["relation"], name: string) {
     const { line, character } = position(node.getStart(file));
-    if (sites.length < 24)
+    if (sites.length < 16)
       sites.push({
         line: line + 1,
         end: position(node.end - 1).line + 1,
@@ -109,7 +118,7 @@ function typescriptDeclaration(source: IndexedSource, at: typeof ReaderCodePosit
       });
   }
   const visit = (child: ts.Node) => {
-    if (ts.isFunctionLike(child) || ts.isClassLike(child) || sites.length >= 24) return;
+    if (ts.isFunctionLike(child) || ts.isClassLike(child) || sites.length >= 16) return;
     if (ts.isReturnStatement(child)) site(child, "return", child.expression?.getText(file) ?? "");
     if (ts.isCallExpression(child) || ts.isNewExpression(child)) {
       site(child.expression, "callSite", child.expression.getText(file));
@@ -121,36 +130,6 @@ function typescriptDeclaration(source: IndexedSource, at: typeof ReaderCodePosit
   if (body) {
     if (!ts.isBlock(body)) site(body, "return", body.getText(file));
     visit(body);
-  } else if (ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)) {
-    for (const member of node.members) {
-      if (sites.length >= 24) break;
-      if (ts.isConstructorDeclaration(member)) {
-        const params = source.text.slice(member.parameters.pos, member.parameters.end).trim();
-        site(member, "member", `constructor(${params})`);
-      } else if (
-        ts.isMethodDeclaration(member) ||
-        ts.isMethodSignature(member) ||
-        ts.isGetAccessorDeclaration(member) ||
-        ts.isSetAccessorDeclaration(member)
-      ) {
-        const memberName = member.name.getText(file);
-        const params = source.text.slice(member.parameters.pos, member.parameters.end).trim();
-        const ret = member.type ? `: ${member.type.getText(file)}` : "";
-        const prefix = ts.isGetAccessorDeclaration(member)
-          ? "get "
-          : ts.isSetAccessorDeclaration(member)
-            ? "set "
-            : "";
-        site(member, "member", `${prefix}${memberName}(${params})${ret}`);
-      } else if (
-        (ts.isPropertyDeclaration(member) || ts.isPropertySignature(member)) &&
-        member.name
-      ) {
-        const memberName = member.name.getText(file);
-        const typeText = member.type ? `: ${member.type.getText(file)}` : "";
-        site(member, "member", `${memberName}${typeText}`);
-      }
-    }
   }
   const overloaded =
     !!callable &&
@@ -165,8 +144,26 @@ function typescriptDeclaration(source: IndexedSource, at: typeof ReaderCodePosit
         ? true
         : undefined,
     );
+  const tsKind = ts.isFunctionDeclaration(node)
+    ? "function"
+    : ts.isMethodDeclaration(node) || ts.isMethodSignature(node)
+      ? "method"
+      : ts.isGetAccessor(node) || ts.isSetAccessor(node)
+        ? "accessor"
+        : ts.isClassDeclaration(node)
+          ? "class"
+          : ts.isInterfaceDeclaration(node)
+            ? "interface"
+            : ts.isTypeAliasDeclaration(node)
+              ? "type"
+              : ts.isEnumDeclaration(node)
+                ? "enum"
+                : callable
+                  ? "function"
+                  : "variable";
   return {
     overloaded,
+    kind: tsKind,
     start: position(start).line + 1,
     end: position(node.end - 1).line + 1,
     signature: source.text.slice(start, stop).trimEnd(),
@@ -245,253 +242,431 @@ def find(n):
 print(json.dumps(find(name)))
 `;
 
-const genericSkipCalls = new Set([
+const NON_DECL_KEYWORDS = new Set([
   "if",
+  "else",
   "for",
   "while",
   "switch",
   "case",
   "catch",
   "return",
-  "func",
-  "fun",
-  "fn",
-  "def",
-  "class",
-  "struct",
-  "enum",
-  "interface",
-  "type",
-  "trait",
+  "sizeof",
+  "typeof",
   "new",
-  "make",
-  "len",
-  "cap",
-  "append",
   "delete",
-  "close",
-  "copy",
-  "guard",
-  "when",
+  "throw",
+  "await",
+  "yield",
   "match",
   "select",
   "defer",
   "go",
-  "with",
+  "assert",
 ]);
 
-function matchGenericDecl(language: string, line: string, colOffset: number) {
-  const patterns: RegExp[] =
-    language === "go"
-      ? [
-          /^(\s*func\s+(?:\([^)]*\)\s*)?)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
-          /^(\s*(?:type|const|var)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
-        ]
-      : language === "python"
-        ? [/^(\s*(?:async\s+)?(?:def|class)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)/u]
-        : language === "rust"
-          ? [
-              /^(\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:fn|struct|enum|trait|type|const|static)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
-            ]
-          : language === "swift"
-            ? [
-                /^(\s*(?:(?:public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|convenience|required|indirect|@[\w.]+(?:\([^)]*\))?)\s+)*(?:func|class|struct|enum|protocol|actor|typealias)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
-              ]
-            : language === "kotlin"
-              ? [
-                  /^(\s*(?:(?:public|private|protected|internal|open|final|abstract|sealed|data|value|enum|inner|inline|suspend|override|operator|infix|tailrec|external|companion|@[\w.]+(?:\([^)]*\))?)\s+)*(?:fun|class|interface|object|typealias)\s+(?:<[^>]+>\s*)?(?:[\w.<>?]+\.)?)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
-                ]
-              : language === "java" || language === "csharp"
-                ? [
-                    /^(\s*(?:(?:public|private|protected|internal|static|final|abstract|sealed|virtual|override|async|synchronized|readonly|partial)\s+)*(?:class|interface|enum|record|struct)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
-                    /^(\s*(?:(?:public|private|protected|internal|static|final|abstract|sealed|virtual|override|async|synchronized|readonly)\s+)*(?:[\w.<>?[\],\s]+?)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)(?=\s*\()/u,
-                  ]
-                : language === "c" || language === "cpp"
-                  ? [
-                      /^(\s*(?:(?:static|inline|extern|virtual|constexpr|explicit|friend)\s+)*(?:struct|class|enum|namespace)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)/u,
-                      /^(\s*(?:(?:static|inline|extern|virtual|constexpr|explicit|friend)\s+)*(?:[\w:*&<>\s]+?)\s+)([\p{ID_Start}_][\p{ID_Continue}]*)(?=\s*\()/u,
-                    ]
-                  : [];
-  for (const pattern of patterns) {
-    const match = pattern.exec(line);
-    if (match && match[1]!.length === colOffset) {
-      return { prefix: match[1]!, name: match[2]! };
+function leadingCommentStart(lines: readonly string[], declLineIndex: number): number {
+  let start = declLineIndex;
+  let i = declLineIndex - 1;
+  while (i >= 0) {
+    const trimmed = lines[i]!.trim();
+    if (!trimmed) break;
+    if (
+      trimmed.startsWith("//") ||
+      trimmed.startsWith("#") ||
+      trimmed.startsWith("///") ||
+      trimmed.startsWith("*") ||
+      trimmed.startsWith("/*") ||
+      trimmed.endsWith("*/")
+    ) {
+      start = i;
+      i -= 1;
+      continue;
+    }
+    break;
+  }
+  return start;
+}
+
+function findBalancedBraceEnd(lines: readonly string[], startIndex: number): number | null {
+  let depth = 0;
+  let opened = false;
+  let inBlockComment = false;
+  const maxScan = Math.min(lines.length, startIndex + 250);
+  for (let i = startIndex; i < maxScan; i += 1) {
+    const line = lines[i]!;
+    let quote: string | null = null;
+    for (let j = 0; j < line.length; j += 1) {
+      const ch = line[j]!;
+      const next = line[j + 1];
+      if (inBlockComment) {
+        if (ch === "*" && next === "/") {
+          inBlockComment = false;
+          j += 1;
+        }
+        continue;
+      }
+      if (quote) {
+        if (ch === "\\" && quote !== "`") {
+          j += 1;
+        } else if (ch === quote) {
+          quote = null;
+        }
+        continue;
+      }
+      if (ch === "/" && next === "/") break;
+      if (ch === "/" && next === "*") {
+        inBlockComment = true;
+        j += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch;
+        continue;
+      }
+      if (ch === "{") {
+        depth += 1;
+        opened = true;
+      } else if (ch === "}") {
+        depth -= 1;
+        if (opened && depth === 0) return i;
+      }
+    }
+    // Single-line declaration terminated by semicolon before any brace (e.g. header prototype)
+    if (!opened && line.trimEnd().endsWith(";")) return i;
+  }
+  return opened ? Math.min(lines.length - 1, startIndex + 40) : null;
+}
+
+function findPythonBlockEnd(lines: readonly string[], startIndex: number): number {
+  const baseIndent = lines[startIndex]!.match(/^(\s*)/)?.[1]?.length ?? 0;
+  let end = startIndex;
+  const maxScan = Math.min(lines.length, startIndex + 200);
+  let sawColon = lines[startIndex]!.includes(":");
+  for (let i = startIndex + 1; i < maxScan; i += 1) {
+    const line = lines[i]!;
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (!sawColon) {
+      end = i;
+      if (trimmed.includes(":")) sawColon = true;
+      continue;
+    }
+    const indent = line.match(/^(\s*)/)?.[1]?.length ?? 0;
+    if (indent <= baseIndent && !trimmed.startsWith("#")) break;
+    end = i;
+  }
+  return end;
+}
+
+function extractBalancedParens(text: string, openIndex: number): string | null {
+  if (text[openIndex] !== "(") return null;
+  let depth = 0;
+  for (let i = openIndex; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === "(") depth += 1;
+    else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) return text.slice(openIndex + 1, i).trim();
     }
   }
   return null;
 }
 
-function findBalancedParen(text: string, openIndex: number): number {
-  let depth = 0;
-  for (let i = openIndex; i < text.length; i++) {
-    if (text[i] === "(") depth++;
-    else if (text[i] === ")") {
-      depth--;
-      if (depth === 0) return i;
+function detectHeaderDecl(
+  lines: readonly string[],
+  lineIndex: number,
+  language: string,
+): { name: string; column: number; kind: string; headerStart: number; headerEnd: number } | null {
+  const rawLine = lines[lineIndex]!;
+  const trimmed = rawLine.trim();
+  if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#") || trimmed.startsWith("*"))
+    return null;
+
+  // Go: func (r *Recv) Name(...) or func Name(...) or type Name struct/interface/...
+  if (language === "go") {
+    const fn = rawLine.match(/^\s*func\s+(?:\([^)]*\)\s+)?([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*\(/);
+    if (fn?.[1]) {
+      const col = rawLine.indexOf(fn[1], rawLine.indexOf("func") + 4) + 1;
+      return {
+        name: fn[1],
+        column: col,
+        kind: /^\s*func\s+\(/.test(rawLine) ? "method" : "func",
+        headerStart: lineIndex,
+        headerEnd: lineIndex,
+      };
+    }
+    const tp = rawLine.match(/^\s*type\s+([A-Za-z_]\w*)\s+(struct|interface|\S+)/);
+    if (tp?.[1]) {
+      const kind = tp[2] === "struct" ? "struct" : tp[2] === "interface" ? "interface" : "type";
+      return {
+        name: tp[1],
+        column: rawLine.indexOf(tp[1], rawLine.indexOf("type") + 4) + 1,
+        kind,
+        headerStart: lineIndex,
+        headerEnd: lineIndex,
+      };
+    }
+    const cv = rawLine.match(/^(const|var)\s+([A-Za-z_]\w*)\b/);
+    if (cv?.[2]) {
+      return {
+        name: cv[2],
+        column: rawLine.indexOf(cv[2], rawLine.indexOf(cv[1]!) + cv[1]!.length) + 1,
+        kind: cv[1]!,
+        headerStart: lineIndex,
+        headerEnd: lineIndex,
+      };
     }
   }
-  return -1;
+
+  // Python: def / async def / class
+  if (language === "python") {
+    const py = rawLine.match(/^\s*(?:async\s+)?(def|class)\s+([A-Za-z_]\w*)\b/);
+    if (py?.[2]) {
+      return {
+        name: py[2],
+        column: rawLine.indexOf(py[2], rawLine.indexOf(py[1]!) + py[1]!.length) + 1,
+        kind: py[1] === "class" ? "class" : /^\s+/.test(rawLine) ? "method" : "function",
+        headerStart: lineIndex,
+        headerEnd: lineIndex,
+      };
+    }
+  }
+
+  // Rust: fn / struct / enum / trait / type / const
+  if (language === "rust") {
+    const rs = rawLine.match(
+      /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?(?:extern\s+"[^"]*"\s+)?(fn|struct|enum|trait|type)\s+([A-Za-z_]\w*)\b/,
+    );
+    if (rs?.[2]) {
+      return {
+        name: rs[2],
+        column: rawLine.indexOf(rs[2], rawLine.indexOf(rs[1]!) + rs[1]!.length) + 1,
+        kind: rs[1]!,
+        headerStart: lineIndex,
+        headerEnd: lineIndex,
+      };
+    }
+  }
+
+  // Generic keyword declarations (Java, Kotlin, C#, Swift, Ruby, PHP, C++, JS/TS)
+  const kw = rawLine.match(
+    /^\s*(?:export\s+)?(?:default\s+)?(?:public|private|protected|internal|static|final|abstract|override|virtual|inline|constexpr|extern|async|open|sealed|data|suspend|\s)*(class|struct|interface|enum|namespace|trait|protocol|func|fun|function|def|type)\s+(?:[A-Za-z_]\w*::)*([A-Za-z_]\w*)\b/,
+  );
+  if (kw?.[2] && !NON_DECL_KEYWORDS.has(kw[2])) {
+    const idx = rawLine.lastIndexOf(kw[2]);
+    return {
+      name: kw[2],
+      column: idx + 1,
+      kind: kw[1] === "fun" ? "function" : kw[1]!,
+      headerStart: lineIndex,
+      headerEnd: lineIndex,
+    };
+  }
+
+  // C/C++ / Java / C# method or function definition (including split return type on previous line):
+  // e.g. `bool\nCheckDataInfo::CaliSlopeAndIntercept(std::list<SliceInfo*>& sliceInfoList)`
+  const qualified = rawLine.match(/^\s*(?:[\w:<>,*&\s]+?\s+)?([A-Za-z_]\w*)::([~A-Za-z_]\w*)\s*\(/);
+  if (qualified?.[2] && !NON_DECL_KEYWORDS.has(qualified[2])) {
+    const token = qualified[2].replace(/^~/, "");
+    const col = rawLine.indexOf(token, rawLine.indexOf("::") + 2) + 1;
+    let headerStart = lineIndex;
+    if (
+      lineIndex > 0 &&
+      /^\s*(?:template\s*<[^>]*>|(?:static|inline|virtual|const|constexpr|explicit|extern|unsigned|signed|struct|class)\s+)*[\w:<>,*&]+\s*$/.test(
+        lines[lineIndex - 1]!,
+      )
+    ) {
+      headerStart = lineIndex - 1;
+    }
+    return {
+      name: token,
+      column: col,
+      kind: "method",
+      headerStart,
+      headerEnd: lineIndex,
+    };
+  }
+
+  // C/C++/Java/C# top-level function signature with return type and opening paren
+  const cFunc = rawLine.match(
+    /^\s*(?:(?:static|inline|virtual|const|constexpr|extern|public|private|protected|internal|override|async|synchronized|unsigned|signed)\s+)*[A-Za-z_][\w:<>,*\s&]*?\s+([A-Za-z_]\w*)\s*\(/,
+  );
+  if (cFunc?.[1] && !NON_DECL_KEYWORDS.has(cFunc[1]) && !rawLine.includes("=")) {
+    const col = rawLine.lastIndexOf(cFunc[1], rawLine.indexOf("(")) + 1;
+    // Verify it looks like a definition (brace or closing paren on this or next few lines)
+    const lookahead = lines.slice(lineIndex, Math.min(lines.length, lineIndex + 5)).join("\n");
+    if (lookahead.includes("{") && !/^\s*(?:return|if|for|while|switch|else)\b/.test(rawLine)) {
+      return {
+        name: cFunc[1],
+        column: col,
+        kind: "function",
+        headerStart: lineIndex,
+        headerEnd: lineIndex,
+      };
+    }
+  }
+
+  return null;
 }
 
-function genericDeclaration(
+export function fallbackDeclaration(
   source: IndexedSource,
   at: typeof ReaderCodePosition.Type,
+  expectedName?: string,
 ): Declaration | undefined {
   const lines = source.text.split(/\r\n?|\n/);
-  const maskedLines = maskLiterals(source.text).split(/\r\n?|\n/);
-  const startIdx = at.line - 1;
-  const line = lines[startIdx];
-  const maskedLine = maskedLines[startIdx];
-  if (line === undefined || maskedLine === undefined) return undefined;
-  const matched = matchGenericDecl(source.language, maskedLine, at.column - 1);
-  if (!matched) return undefined;
-
-  const isPython = source.language === "python";
-  const isTypeContainer = /\b(?:class|struct|interface|enum|protocol|actor|trait|object)\b/.test(
-    matched.prefix,
-  );
-  let endIdx = startIdx;
-  if (isPython) {
-    const baseIndent = /^(\s*)/.exec(line)![1]!.length;
-    for (let i = startIdx + 1; i < lines.length; i++) {
-      const candidate = lines[i]!;
-      if (!candidate.trim()) continue;
-      const indent = /^(\s*)/.exec(candidate)![1]!.length;
-      if (indent <= baseIndent) break;
-      endIdx = i;
+  const lineIndex = at.line - 1;
+  if (lineIndex < 0 || lineIndex >= lines.length) return undefined;
+  const header = detectHeaderDecl(lines, lineIndex, source.language);
+  if (!header) return undefined;
+  if (expectedName && header.name !== expectedName) return undefined;
+  const commentStart = leadingCommentStart(lines, header.headerStart);
+  const bodyEnd =
+    source.language === "python"
+      ? findPythonBlockEnd(lines, header.headerEnd)
+      : (findBalancedBraceEnd(lines, header.headerEnd) ?? header.headerEnd);
+  const headerText = lines
+    .slice(header.headerStart, Math.min(bodyEnd + 1, header.headerEnd + 5))
+    .join("\n");
+  const bracePos = headerText.indexOf("{");
+  const signature = (
+    bracePos >= 0 ? headerText.slice(0, bracePos) : (headerText.split("\n")[0] ?? "")
+  ).trimEnd();
+  const parenStart = signature.indexOf("(", Math.max(0, signature.indexOf(header.name)));
+  const parameters = parenStart >= 0 ? extractBalancedParens(signature, parenStart) : null;
+  let returns: string | null = null;
+  if (source.language === "go" && parenStart >= 0 && parameters !== null) {
+    const afterParams = signature.slice(parenStart + parameters.length + 2).trim();
+    returns = afterParams || null;
+  } else if (source.language === "rust" && signature.includes("->")) {
+    returns = signature.split("->").slice(1).join("->").trim() || null;
+  } else if (source.language === "python" && signature.includes("->")) {
+    returns = signature.split("->").slice(1).join("->").replace(/:\s*$/, "").trim() || null;
+  } else if (header.headerStart < header.headerEnd) {
+    returns = lines[header.headerStart]!.trim() || null;
+  }
+  const code = lines
+    .slice(commentStart, bodyEnd + 1)
+    .join("\n")
+    .slice(0, 8000)
+    .replace(/[\uD800-\uDBFF]$/u, "");
+  const sites: Site[] = [];
+  if (commentStart < header.headerStart) {
+    const docText = lines
+      .slice(commentStart, header.headerStart)
+      .map((line) =>
+        line
+          .trim()
+          .replace(/^\/\/+\s?|^#\s?|^\/\*+\s?|\*\/$|\*\s?/g, "")
+          .trim(),
+      )
+      .filter(Boolean)
+      .join(" ");
+    if (docText) {
+      sites.push({
+        line: commentStart + 1,
+        end: header.headerStart,
+        column: 1,
+        relation: "documentation",
+        name: docText.slice(0, 600),
+      });
     }
-  } else {
-    let depth = 0;
-    let opened = false;
-    for (let i = startIdx; i < Math.min(lines.length, startIdx + 400); i++) {
-      const masked = maskedLines[i]!;
-      for (const ch of masked) {
-        if (ch === "{") {
-          depth++;
-          opened = true;
-        } else if (ch === "}") {
-          depth--;
-          if (opened && depth === 0) {
-            endIdx = i;
-            break;
+  }
+  return {
+    start: commentStart + 1,
+    end: bodyEnd + 1,
+    kind: header.kind,
+    signature: signature.slice(0, 2000),
+    code,
+    parameters: parameters !== null ? parameters.slice(0, 1200) : null,
+    returns: returns ? returns.slice(0, 600) : null,
+    sites,
+  };
+}
+
+export function listFileDeclarations(source: IndexedSource): FileDeclarationSummary[] {
+  const results: FileDeclarationSummary[] = [];
+  if (isTypeScriptFamily(source.language)) {
+    const file = ts.createSourceFile(source.path, source.text, ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node) => {
+      if (results.length >= 120) return;
+      if (
+        (ts.isFunctionDeclaration(node) ||
+          ts.isClassDeclaration(node) ||
+          ts.isInterfaceDeclaration(node) ||
+          ts.isTypeAliasDeclaration(node) ||
+          ts.isEnumDeclaration(node) ||
+          ts.isMethodDeclaration(node)) &&
+        node.name &&
+        ts.isIdentifier(node.name)
+      ) {
+        const startPos = file.getLineAndCharacterOfPosition(node.name.getStart(file));
+        const endPos = file.getLineAndCharacterOfPosition(node.end - 1);
+        const firstLine = source.text.split(/\r\n?|\n/)[startPos.line]?.trim() ?? node.name.text;
+        results.push({
+          name: node.name.text,
+          kind: ts.isFunctionDeclaration(node)
+            ? "function"
+            : ts.isMethodDeclaration(node)
+              ? "method"
+              : ts.isClassDeclaration(node)
+                ? "class"
+                : ts.isInterfaceDeclaration(node)
+                  ? "interface"
+                  : ts.isTypeAliasDeclaration(node)
+                    ? "type"
+                    : "enum",
+          line: startPos.line + 1,
+          column: startPos.character + 1,
+          endLine: endPos.line + 1,
+          signature: firstLine.slice(0, 200),
+        });
+      } else if (ts.isVariableStatement(node)) {
+        for (const decl of node.declarationList.declarations) {
+          if (ts.isIdentifier(decl.name) && results.length < 120) {
+            const startPos = file.getLineAndCharacterOfPosition(decl.name.getStart(file));
+            const endPos = file.getLineAndCharacterOfPosition(decl.end - 1);
+            const firstLine =
+              source.text.split(/\r\n?|\n/)[startPos.line]?.trim() ?? decl.name.text;
+            const callable =
+              decl.initializer &&
+              (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer));
+            results.push({
+              name: decl.name.text,
+              kind: callable ? "function" : "variable",
+              line: startPos.line + 1,
+              column: startPos.character + 1,
+              endLine: endPos.line + 1,
+              signature: firstLine.slice(0, 200),
+            });
           }
         }
       }
-      if (opened && depth === 0) break;
-      if (!opened && i > startIdx + 6) break;
-      endIdx = i;
-    }
+      ts.forEachChild(node, visit);
+    };
+    ts.forEachChild(file, visit);
+    return results;
   }
 
-  const rawBlock = lines.slice(startIdx, endIdx + 1).join("\n");
-  const sigEnd = isPython
-    ? rawBlock.indexOf(":")
-    : rawBlock.indexOf("{") >= 0
-      ? rawBlock.indexOf("{")
-      : rawBlock.indexOf("\n");
-  const signature = (sigEnd >= 0 ? rawBlock.slice(0, sigEnd) : rawBlock).trimEnd();
-  const afterNameOffset = matched.prefix.length + matched.name.length;
-  const afterName = signature.slice(afterNameOffset);
-  let parameters: string | null = null;
-  let returns: string | null = null;
-  const parenStart = afterName.indexOf("(");
-  if (!isTypeContainer && parenStart >= 0 && parenStart <= 16) {
-    const parenEnd = findBalancedParen(afterName, parenStart);
-    if (parenEnd > parenStart) {
-      parameters = afterName.slice(parenStart + 1, parenEnd).trim();
-      const tail = afterName
-        .slice(parenEnd + 1)
-        .replace(/^\s*(?:->|:)\s*/, "")
-        .replace(/\s*(?:throws|async|where\b.*)\s*$/i, "")
-        .trim();
-      if (tail) returns = tail;
-    }
-  }
-
-  const sites: Site[] = [];
-  const docLines: string[] = [];
-  let docStart = startIdx;
-  for (let i = startIdx - 1; i >= Math.max(0, startIdx - 10); i--) {
-    const trimmed = lines[i]!.trim();
-    if (/^(?:\/\/\/?|#)\s*/.test(trimmed)) {
-      docLines.unshift(trimmed.replace(/^(?:\/\/\/?|#)\s*/, ""));
-      docStart = i;
-    } else {
-      break;
-    }
-  }
-  if (docLines.length > 0) {
-    sites.push({
-      line: docStart + 1,
-      end: startIdx,
-      column: 1,
-      relation: "documentation",
-      name: docLines.join(" ").slice(0, 600),
+  const lines = source.text.split(/\r\n?|\n/);
+  for (let i = 0; i < lines.length && results.length < 120; i += 1) {
+    const header = detectHeaderDecl(lines, i, source.language);
+    if (!header) continue;
+    const endIdx =
+      source.language === "python"
+        ? findPythonBlockEnd(lines, header.headerEnd)
+        : (findBalancedBraceEnd(lines, header.headerEnd) ?? header.headerEnd);
+    results.push({
+      name: header.name,
+      kind: header.kind,
+      line: header.headerEnd + 1,
+      column: header.column,
+      endLine: endIdx + 1,
+      signature: lines[header.headerEnd]!.trim().slice(0, 200),
     });
   }
-
-  if (isTypeContainer) {
-    for (let i = startIdx + 1; i <= endIdx && sites.length < 16; i++) {
-      const trimmed = lines[i]!.trim();
-      const masked = maskedLines[i]!.trim();
-      if (!trimmed || trimmed === "{" || trimmed === "}") continue;
-      if (
-        /^(?:(?:public|private|internal|protected|open|static|override|async|suspend|pub|func|fun|fn|def|var|let|val)\b|[A-Z][\w]*\s+[\w*[\].]+)/.test(
-          masked,
-        )
-      ) {
-        sites.push({
-          line: i + 1,
-          end: i + 1,
-          column: Math.max(1, lines[i]!.indexOf(trimmed) + 1),
-          relation: "member",
-          name: trimmed.replace(/\s*\{.*$/, "").slice(0, 200),
-        });
-      }
-    }
-  } else {
-    for (let i = startIdx + 1; i <= endIdx && sites.length < 24; i++) {
-      const rawLine = lines[i]!;
-      const masked = maskedLines[i]!;
-      const retMatch = /\breturn\b(.*)$/.exec(masked);
-      if (retMatch) {
-        const rawRet = /\breturn\b(.*)$/.exec(rawLine);
-        const expr = (rawRet?.[1] ?? "").replace(/;\s*$/, "").trim();
-        sites.push({
-          line: i + 1,
-          end: i + 1,
-          column: retMatch.index + 1,
-          relation: "return",
-          name: expr.slice(0, 600),
-        });
-      }
-      for (const call of masked.matchAll(
-        /(?:[\p{ID_Start}_][\p{ID_Continue}]*\.)?([\p{ID_Start}_][\p{ID_Continue}]*)\s*\(/gu,
-      )) {
-        if (sites.length >= 24) break;
-        const callee = call[1]!;
-        if (genericSkipCalls.has(callee)) continue;
-        const full = call[0].slice(0, call[0].lastIndexOf("(")).trim();
-        sites.push({
-          line: i + 1,
-          end: i + 1,
-          column: call.index + 1,
-          relation: "callSite",
-          name: full.slice(0, 200),
-        });
-      }
-    }
-  }
-
-  return {
-    start: startIdx + 1,
-    end: endIdx + 1,
-    signature,
-    code: rawBlock.slice(0, 8000),
-    parameters,
-    returns,
-    sites,
-  };
+  return results;
 }
 
 export async function declaration(
@@ -537,5 +712,5 @@ export async function declaration(
     });
     if (parsed) return parsed;
   }
-  return genericDeclaration(source, at);
+  return fallbackDeclaration(source, at);
 }

@@ -137,6 +137,77 @@ export type ReaderCodeEvidence = typeof ReaderCodeEvidence.Type;
 const reason = Schema.optionalKey(
   Schema.Literals(["pending", "unavailable", "snapshot", "invalid", "empty", "range"]),
 );
+export const ReaderSymbolWikiParam = Schema.Struct({
+  name: Schema.String,
+  description: Schema.String,
+});
+export type ReaderSymbolWikiParam = typeof ReaderSymbolWikiParam.Type;
+
+export const ReaderSymbolWikiReturn = Schema.Struct({
+  type: Schema.String,
+  description: Schema.String,
+});
+export type ReaderSymbolWikiReturn = typeof ReaderSymbolWikiReturn.Type;
+
+export const ReaderSymbolWikiSeeAlso = Schema.Struct({
+  name: Schema.String,
+  description: Schema.String,
+  path: Schema.optionalKey(filePath),
+  line: Schema.optionalKey(PositiveInt),
+  column: Schema.optionalKey(PositiveInt),
+});
+export type ReaderSymbolWikiSeeAlso = typeof ReaderSymbolWikiSeeAlso.Type;
+
+export const ReaderSymbolWikiExample = Schema.Struct({
+  description: Schema.String,
+  code: Schema.NullOr(Schema.String),
+  language: Schema.optionalKey(Schema.String),
+});
+export type ReaderSymbolWikiExample = typeof ReaderSymbolWikiExample.Type;
+
+export const ReaderSymbolWikiInput = Schema.Struct({
+  ...ReaderAtlasInput.fields,
+  path: filePath,
+  line: PositiveInt,
+  column: PositiveInt,
+  name: query,
+  selectionStartLine: Schema.optionalKey(PositiveInt),
+  selectionEndLine: Schema.optionalKey(PositiveInt),
+  selectedText: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(8000))),
+  fileHash: Schema.optionalKey(snapshotId),
+  locale: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(32))),
+  force: Schema.optionalKey(Schema.Boolean),
+});
+export type ReaderSymbolWikiInput = typeof ReaderSymbolWikiInput.Type;
+
+export const ReaderSymbolWikiArticle = Schema.Struct({
+  symbolName: Schema.String,
+  symbolKind: Schema.String,
+  language: Schema.String,
+  summary: Schema.String,
+  definition: Schema.Struct({
+    path: filePath,
+    startLine: PositiveInt,
+    endLine: PositiveInt,
+    column: PositiveInt,
+    code: Schema.String,
+    language: Schema.String,
+    fileHash: Schema.optionalKey(Schema.String),
+  }),
+  params: Schema.Array(ReaderSymbolWikiParam),
+  returns: Schema.Array(ReaderSymbolWikiReturn),
+  sideEffects: Schema.NullOr(Schema.String),
+  exampleUsages: Schema.NullOr(ReaderSymbolWikiExample),
+  notes: Schema.Array(Schema.String),
+  seeAlso: Schema.Array(ReaderSymbolWikiSeeAlso),
+  model: Schema.optionalKey(Schema.String),
+  generatedAt: Schema.String,
+  cached: Schema.Boolean,
+  degraded: Schema.optionalKey(Schema.Boolean),
+  degradedReason: Schema.optionalKey(Schema.String),
+});
+export type ReaderSymbolWikiArticle = typeof ReaderSymbolWikiArticle.Type;
+
 export const ReaderSymbolWiki = Schema.Struct({
   identity: snapshotId,
   position: ReaderCodePosition,

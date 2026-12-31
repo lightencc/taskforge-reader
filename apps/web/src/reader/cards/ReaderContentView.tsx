@@ -127,7 +127,7 @@ export function ReaderContentView({
       return <ProjectionView workspace={workspace} content={content} open={open} />;
     case "codemaps":
       return content.target ? (
-        <SymbolWikiPanel workspace={workspace} target={content.target} map />
+        <SymbolWikiPanel workspace={workspace} target={content.target} />
       ) : (
         <CodemapHome
           workspace={workspace}

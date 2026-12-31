@@ -66,6 +66,7 @@ export const READER_WS_METHODS = {
   codeIndexStatus: "reader.codeIndexStatus",
   codeIndexAction: "reader.codeIndexAction",
   queryWorkspaceCode: "reader.queryWorkspaceCode",
+  generateSymbolWiki: "reader.generateSymbolWiki",
   publishMemory: "reader.publishMemory",
   getModel: "reader.getModel",
   getModelNode: "reader.getModelNode",
@@ -329,6 +330,11 @@ export const ReaderRpcGroup = RpcGroup.make(
     success: Code.ReaderCodeResult,
     error: ReaderRpcFailure,
   }),
+  Rpc.make(READER_WS_METHODS.generateSymbolWiki, {
+    payload: Code.ReaderSymbolWikiInput,
+    success: Code.ReaderSymbolWikiArticle,
+    error: ReaderRpcFailure,
+  }),
   Rpc.make(READER_WS_METHODS.getAtlas, {
     payload: Atlas.ReaderAtlasInput,
     success: Schema.Struct({ atlas: Atlas.ReaderAtlas, shared: Schema.Array(Atlas.ReaderMemory) }),
@@ -453,6 +459,7 @@ export const READER_WRITE_SCOPES = {
   [READER_WS_METHODS.saveCodemap]: AuthFilesystemWriteScope,
   [READER_WS_METHODS.saveTour]: AuthFilesystemWriteScope,
   [READER_WS_METHODS.codeIndexAction]: AuthOrchestrationOperateScope,
+  [READER_WS_METHODS.generateSymbolWiki]: AuthOrchestrationOperateScope,
   ...READER_JOB_SCOPES,
   ...Notes.READER_NOTE_WRITE_SCOPES,
 } as const;

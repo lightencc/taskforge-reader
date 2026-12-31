@@ -29,6 +29,7 @@ export function CodeRefSelectionPopover({
   threadRef,
   onAskSelection,
   openSymbol,
+  symbolName,
   dismiss,
 }: {
   surface: ReaderSurface;
@@ -37,7 +38,8 @@ export function CodeRefSelectionPopover({
   lines: readonly string[];
   target: ComposerThreadTarget;
   threadRef: ScopedThreadRef;
-  openSymbol?: (action: "wiki" | "map") => void;
+  openSymbol?: ((action: "wiki" | "map") => void) | undefined;
+  symbolName?: string | undefined;
   onAskSelection?: CodeRefAskHandler | undefined;
   dismiss: () => void;
 }) {
@@ -103,6 +105,11 @@ export function CodeRefSelectionPopover({
       <span className="me-1 font-mono text-muted-foreground">
         {startLine === endLine ? `L${startLine}` : `L${startLine}–${endLine}`}
       </span>
+      {symbolName && (
+        <code className="me-1 max-w-36 truncate rounded bg-muted px-1 py-0.5 font-mono text-foreground">
+          {symbolName}
+        </code>
+      )}
       <Button size="xs" onClick={(event) => ask(event, false)}>{gt`Ask AI`}</Button>
       {openSymbol ? (
         <SymbolButtons open={openSymbol} />

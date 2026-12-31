@@ -4,6 +4,7 @@ import {
   type ReaderCodeIndexAction,
   type ReaderCodeQuery,
   type ReaderCodeRead,
+  type ReaderSymbolWikiInput,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -15,6 +16,7 @@ import * as ThreadManagementService from "../../orchestration-v2/ThreadManagemen
 import * as ProjectService from "../../project/ProjectService.ts";
 import { checkAtlasWorkspace } from "../ReaderAtlas.ts";
 import { CodeIntelligence } from "./engine.ts";
+import { makeSymbolWikiGenerator } from "./symbolWikiArticle.ts";
 
 const unavailable = () =>
   new ReaderRpcError({
@@ -39,6 +41,7 @@ export const makeCodeIntelligence = Effect.fn("ReaderService.makeCodeIntelligenc
     Effect.sync(() => new CodeIntelligence(path.join(home, "code-index"))),
     (value) => Effect.promise(() => value.close()).pipe(Effect.ignoreCause),
   );
+  const generateLiveSymbolWiki = yield* makeSymbolWikiGenerator(index);
   const rootFor = Effect.fnUntraced(function* (
     projectId: ReaderAtlasInput["projectId"],
     threadId?: ThreadId,
@@ -115,6 +118,12 @@ export const makeCodeIntelligence = Effect.fn("ReaderService.makeCodeIntelligenc
         try: (signal) => index.query(root, input.query, signal),
         catch: storage,
       });
+    }),
+    generateSymbolWiki: Effect.fn("ReaderService.generateSymbolWiki")(function* (
+      input: ReaderSymbolWikiInput,
+    ) {
+      const { root } = yield* target(input);
+      return yield* generateLiveSymbolWiki(root, input);
     }),
     readThreadCode: Effect.fn("ReaderService.readThreadCode")(function* (
       threadId: ThreadId,
