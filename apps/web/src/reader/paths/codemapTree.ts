@@ -6,6 +6,7 @@ export interface CodemapBranchInput {
 export interface CodemapBranchTreeNode {
   readonly key: string;
   readonly label: string;
+  readonly stepId: string | null;
   readonly stepIds: string[];
   readonly children: CodemapBranchTreeNode[];
   readonly firstStepId: string | null;
@@ -19,6 +20,7 @@ export interface CodemapBranchTree {
 interface MutableNode {
   readonly key: string;
   readonly label: string;
+  readonly stepId: string | null;
   readonly stepIds: string[];
   readonly children: MutableNode[];
   readonly childByLabel: Map<string, MutableNode>;
@@ -27,10 +29,14 @@ interface MutableNode {
 function finalizeNode(node: MutableNode): CodemapBranchTreeNode {
   const children = node.children.map(finalizeNode);
   const firstStepId =
-    node.stepIds[0] ?? children.find((child) => child.firstStepId !== null)?.firstStepId ?? null;
+    node.stepId ??
+    node.stepIds[0] ??
+    children.find((child) => child.firstStepId !== null)?.firstStepId ??
+    null;
   return {
     key: node.key,
     label: node.label,
+    stepId: node.stepId,
     stepIds: node.stepIds,
     children,
     firstStepId,
@@ -40,11 +46,17 @@ function finalizeNode(node: MutableNode): CodemapBranchTreeNode {
 /**
  * Merges shared branch path prefixes into a hierarchical call/execution tree
  * while preserving the original order of branches and step references.
+ * Path segments matching a known step ID become inline step nodes whose child
+ * edges, steps, and outcome leaves nest directly beneath the step card.
  */
-export function buildCodemapBranchTree(branches: readonly CodemapBranchInput[]): CodemapBranchTree {
+export function buildCodemapBranchTree(
+  branches: readonly CodemapBranchInput[],
+  knownStepIds?: ReadonlySet<string>,
+): CodemapBranchTree {
   const rootStepIds: string[] = [];
   const rootNodes: MutableNode[] = [];
   const rootByLabel = new Map<string, MutableNode>();
+  const nodeByStepId = new Map<string, MutableNode>();
 
   for (const branch of branches) {
     const segments = branch.path.map((segment) => segment.trim()).filter(Boolean);
@@ -57,27 +69,57 @@ export function buildCodemapBranchTree(branches: readonly CodemapBranchInput[]):
     let lookup = rootByLabel;
     let current: MutableNode | undefined;
     let prefix = "";
+    const inlineStepIds = new Set<string>();
+    let startIndex = 0;
 
-    for (const segment of segments) {
+    // Graft continuation branches that start from an already-placed step node (e.g. ["3b", "branch", ...])
+    // directly under that step instead of duplicating the step card at root.
+    const firstSegment = segments[0]!;
+    const existingAnchor = knownStepIds?.has(firstSegment)
+      ? nodeByStepId.get(firstSegment)
+      : undefined;
+    if (existingAnchor) {
+      current = existingAnchor;
+      siblings = existingAnchor.children;
+      lookup = existingAnchor.childByLabel;
+      prefix = existingAnchor.key;
+      inlineStepIds.add(firstSegment);
+      startIndex = 1;
+    }
+
+    for (let i = startIndex; i < segments.length; i++) {
+      const segment = segments[i]!;
       prefix = prefix ? `${prefix}\u0000${segment}` : segment;
+      const matchedStepId = knownStepIds?.has(segment) ? segment : null;
+      if (matchedStepId) inlineStepIds.add(matchedStepId);
       let existing = lookup.get(segment);
       if (!existing) {
         existing = {
           key: prefix,
           label: segment,
+          stepId: matchedStepId,
           stepIds: [],
           children: [],
           childByLabel: new Map(),
         };
         siblings.push(existing);
         lookup.set(segment, existing);
+        if (matchedStepId && !nodeByStepId.has(matchedStepId)) {
+          nodeByStepId.set(matchedStepId, existing);
+        }
       }
       current = existing;
       siblings = existing.children;
       lookup = existing.childByLabel;
     }
 
-    if (current) current.stepIds.push(...branch.refs);
+    if (current) {
+      for (const ref of branch.refs) {
+        if (!inlineStepIds.has(ref) && !current.stepIds.includes(ref)) {
+          current.stepIds.push(ref);
+        }
+      }
+    }
   }
 
   return {
@@ -175,6 +217,6 @@ export function parseAnswerSegments(
 }
 
 export function subtreeContainsStep(node: CodemapBranchTreeNode, stepId: string): boolean {
-  if (node.stepIds.includes(stepId)) return true;
+  if (node.stepId === stepId || node.stepIds.includes(stepId)) return true;
   return node.children.some((child) => subtreeContainsStep(child, stepId));
 }

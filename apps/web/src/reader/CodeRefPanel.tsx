@@ -515,6 +515,7 @@ function CodeRange({
   const wordWrap = useClientSettings((settings) => settings.wordWrap);
   const theme = useDiffThemeName(resolvedTheme);
   const revealed = useRef<HTMLElement | null>(null);
+  const revealedGuide = useRef<HTMLElement | null>(null);
   const painted = useRef<Range | null>(null);
   const revealedColumn = useRef<HTMLElement | null>(null);
   function openLineRangeSymbol(action: "wiki" | "map") {
@@ -565,7 +566,13 @@ function CodeRange({
           />
         )}
       >
-        <Virtualizer className="file-preview-virtualizer min-h-0 flex-1 overflow-auto">
+        <Virtualizer
+          className={
+            guide
+              ? "file-preview-virtualizer min-h-0 flex-1 overflow-auto pb-28"
+              : "file-preview-virtualizer min-h-0 flex-1 overflow-auto"
+          }
+        >
           <File
             file={{ name: surface.path ?? "", contents }}
             options={{
@@ -589,6 +596,7 @@ function CodeRange({
                 }
                 if (phase === "unmount") {
                   revealed.current = null;
+                  revealedGuide.current = null;
                   revealedColumn.current = null;
                   return;
                 }
@@ -627,23 +635,66 @@ function CodeRange({
                   }
                 }
                 const scroller = host.closest<HTMLElement>(".file-preview-virtualizer");
-                if (
-                  !scroller ||
-                  revealed.current === host ||
-                  !(instance instanceof VirtualizedFile)
-                )
+                if (!scroller || !(instance instanceof VirtualizedFile)) return;
+                if (revealed.current === host) {
+                  if (guide && !focus && revealedGuide.current !== host) {
+                    const row = host.shadowRoot?.querySelector<HTMLElement>(
+                      `[data-line="${start}"]`,
+                    );
+                    const banner = scroller.querySelector<HTMLElement>("[data-codemap-guide]");
+                    if (row && banner) {
+                      const bannerRect = banner.getBoundingClientRect();
+                      const viewport = scroller.getBoundingClientRect();
+                      if (bannerRect.height > 0 && viewport.height > 0) {
+                        const clearance = 16;
+                        const floatingReserve = 120;
+                        if (
+                          bannerRect.top < viewport.top + clearance ||
+                          bannerRect.bottom > viewport.bottom - floatingReserve
+                        ) {
+                          scroller.scrollTop += bannerRect.top - viewport.top - clearance;
+                        }
+                        revealedGuide.current = host;
+                      }
+                    }
+                  }
                   return;
+                }
                 const line = focus?.line ?? start;
                 if (!scroller.clientHeight || !instance.getLinePosition(line)) return;
                 host.style.minHeight = `${Math.ceil(instance.height)}px`;
                 // Recompute the target as virtual rows acquire their wrapped heights.
                 instance.scrollToLine(line, "center", (result) => {
-                  if (result !== "settled" || !painted.current || !host.isConnected) return;
-                  const token = painted.current.getBoundingClientRect();
-                  const viewport = scroller.getBoundingClientRect();
-                  if (token.top < viewport.top || token.bottom > viewport.bottom)
-                    scroller.scrollTop +=
-                      token.top - viewport.top - (viewport.height - token.height) / 2;
+                  if (result !== "settled" || !host.isConnected) return;
+                  if (painted.current) {
+                    const token = painted.current.getBoundingClientRect();
+                    const viewport = scroller.getBoundingClientRect();
+                    if (token.top < viewport.top || token.bottom > viewport.bottom)
+                      scroller.scrollTop +=
+                        token.top - viewport.top - (viewport.height - token.height) / 2;
+                    return;
+                  }
+                  if (guide && !focus && revealedGuide.current !== host) {
+                    const row = host.shadowRoot?.querySelector<HTMLElement>(
+                      `[data-line="${start}"]`,
+                    );
+                    const banner = scroller.querySelector<HTMLElement>("[data-codemap-guide]");
+                    if (row && banner) {
+                      const bannerRect = banner.getBoundingClientRect();
+                      const viewport = scroller.getBoundingClientRect();
+                      if (bannerRect.height > 0 && viewport.height > 0) {
+                        const clearance = 16;
+                        const floatingReserve = 120;
+                        if (
+                          bannerRect.top < viewport.top + clearance ||
+                          bannerRect.bottom > viewport.bottom - floatingReserve
+                        ) {
+                          scroller.scrollTop += bannerRect.top - viewport.top - clearance;
+                        }
+                        revealedGuide.current = host;
+                      }
+                    }
+                  }
                 });
                 revealed.current = host;
               },
