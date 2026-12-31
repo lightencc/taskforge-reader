@@ -16,6 +16,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
 import { cn } from "../../lib/utils";
 import {
   type ModelProps,
@@ -79,7 +80,12 @@ function NavTree({
   const gt = useGT();
   const m = useMessages();
   const [collapsed, setCollapsed] = useState(
-    () => new Set<string>(maximized ? [] : ["node:architecture", "flow", "data"]),
+    () =>
+      new Set<string>(
+        maximized || model.nodes.some((n) => n.wikiOrder !== undefined)
+          ? []
+          : ["node:architecture", "flow", "data"],
+      ),
   );
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"draft" | "stale" | null>(null);
@@ -105,7 +111,13 @@ function NavTree({
   const children = new Map<string, ReaderModelRow[]>();
   for (const node of matching) {
     const parent = node.parentId ? lookup.get(node.parentId) : null;
-    if (!parent || groups[node.kind] !== groups[parent.kind]) continue;
+    if (
+      !parent ||
+      (node.wikiOrder === undefined
+        ? parent.wikiOrder !== undefined || groups[node.kind] !== groups[parent.kind]
+        : parent.wikiOrder === undefined)
+    )
+      continue;
     const list = children.get(parent.id) ?? [];
     list.push(node);
     children.set(parent.id, list);
@@ -125,8 +137,15 @@ function NavTree({
         rows.push({ key: key + ":" + i, depth: depth + 1, title: i + 1 + ". " + title, ref }),
       );
   }
+  for (const node of matching) {
+    if (
+      node.wikiOrder !== undefined &&
+      (!node.parentId || lookup.get(node.parentId)?.wikiOrder === undefined)
+    )
+      addNode(node, 0);
+  }
   for (const section of Object.keys(sections) as Section[]) {
-    const nodes = matching.filter((n) => groups[n.kind] === section);
+    const nodes = matching.filter((n) => n.wikiOrder === undefined && groups[n.kind] === section);
     const diagrams = section === "architecture" && hasMatrix && !filter && !needle;
     if (!nodes.length && !diagrams) continue;
     rows.push({ key: section, depth: 0, title: m(sections[section]), fold: true });
@@ -142,7 +161,8 @@ function NavTree({
       });
     for (const node of nodes) {
       const parent = node.parentId ? lookup.get(node.parentId) : null;
-      if (!parent || groups[parent.kind] !== section) addNode(node, 1);
+      if (!parent || parent.wikiOrder !== undefined || groups[parent.kind] !== section)
+        addNode(node, 1);
     }
   }
   if (hasHotspots && !filter && !needle)
@@ -160,16 +180,21 @@ function NavTree({
   const size = maximized ? 56 : 32;
   return (
     <>
-      <header className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2 text-xs">
+      <header className="@container flex flex-wrap items-center gap-x-1 gap-y-0.5 px-2 text-xs">
         <h3 className="shrink-0 font-semibold">{gt`Contents`}</h3>
         {model.branch && (
-          <span
-            aria-label={model.branch}
-            className="flex min-w-0 flex-1 basis-10 items-center gap-1 text-muted-foreground"
+          <SharedTooltipTrigger
+            label={model.branch}
+            render={
+              <span
+                aria-label={model.branch}
+                className="flex min-w-0 flex-1 basis-6 items-center gap-1 text-2xs text-muted-foreground"
+              />
+            }
           >
-            <GitBranchIcon className="size-3 shrink-0 text-muted-foreground" />
+            <GitBranchIcon className="hidden size-3 shrink-0 @[13rem]:block" />
             <span className="truncate">{model.branch}</span>
-          </span>
+          </SharedTooltipTrigger>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {reviewing > 0 && (
@@ -241,9 +266,13 @@ function NavTree({
       {rows.length === 0 ? (
         needle || filter ? (
           <p className="px-3 text-xs text-muted-foreground">{gt`No matching pages.`}</p>
-        ) : null
+        ) : (
+          <p className="px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+            {gt`No Wiki pages yet. Explore the system map or generate a Wiki.`}
+          </p>
+        )
       ) : (
-        <div className="min-h-24 flex-1 overflow-hidden">
+        <div className="min-h-24 flex-1 overflow-hidden contain-size">
           <LegendList<Row>
             className="h-full min-h-0 overflow-x-hidden overscroll-y-contain"
             recycleItems={false}
@@ -256,15 +285,23 @@ function NavTree({
               const { node, ref, key, fold } = item;
               const selected = !!node && node.id === activeId;
               const Icon = collapsed.has(key) ? ChevronRightIcon : ChevronDownIcon;
+              const indent = 4 + Math.min(6, item.depth) * 16;
               return (
                 <div
                   className={cn(
-                    "flex items-center gap-1 rounded-md pr-2 hover:bg-accent",
+                    "relative flex items-center gap-1 rounded-md pr-2",
                     maximized && !ref && "bg-muted/50",
-                    selected && "bg-accent font-medium text-accent-foreground",
+                    selected ? "bg-info/10 font-medium text-info-foreground" : "hover:bg-accent",
                   )}
-                  style={{ height: size, paddingLeft: 8 + Math.min(6, item.depth) * 14 }}
+                  style={{ height: size, paddingLeft: indent }}
                 >
+                  {item.depth > 0 && (
+                    <span
+                      aria-hidden
+                      className="absolute inset-y-0 border-l border-sidebar-border"
+                      style={{ left: indent - 6 }}
+                    />
+                  )}
                   {fold && ref ? (
                     <Button
                       size="icon-micro"
@@ -280,15 +317,25 @@ function NavTree({
                     type="button"
                     aria-expanded={fold && !ref ? !collapsed.has(key) : undefined}
                     aria-current={selected ? "page" : undefined}
-
-                    className="flex h-full min-w-0 flex-1 items-center gap-2 text-left text-sm"
+                    className={cn(
+                      "flex h-full min-w-0 flex-1 items-center gap-2 text-left text-sm",
+                      !fold && "pl-6",
+                    )}
                     onClick={() => (ref ? open(ref) : toggle(key))}
                   >
-                    {!ref ? <Icon className="size-3 shrink-0 text-muted-foreground" /> : null}
+                    {!ref ? <Icon className="size-4 shrink-0 text-muted-foreground" /> : null}
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className={item.depth === 0 ? "truncate font-semibold" : "truncate"}>
+                      <SharedTooltipTrigger
+                        label={item.title}
+                        side="right"
+                        render={
+                          <span
+                            className={item.depth === 0 ? "truncate font-semibold" : "truncate"}
+                          />
+                        }
+                      >
                         {item.title}
-                      </span>
+                      </SharedTooltipTrigger>
                       {node && maximized ? (
                         <span className="truncate text-xs text-muted-foreground">
                           {node.summary}
@@ -322,7 +369,7 @@ export function ReaderNav({ workspace, open, maximized }: ModelProps & { maximiz
   const [reading] = useReading(scopedThreadKey(workspace.threadRef));
   const active = reading?.stack[reading.index];
   return (
-    <section className="flex min-h-52 flex-1 flex-col gap-2 py-2">
+    <section className="flex flex-1 flex-col gap-2 py-2">
       {error ? (
         <div className="flex items-center gap-1 px-3">
           <p

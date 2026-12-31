@@ -722,7 +722,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.equal(systemPrompt.preset, "claude_code");
     assert.include(systemPrompt.append ?? "", "Use `delegate_task`");
     assert.include(systemPrompt.append ?? "", "call `t3_background_wait`");
-    assert.notInclude(systemPrompt.append ?? "", "## T3 Code devices");
+    assert.notInclude(systemPrompt.append ?? "", "## TaskForge Reader devices");
     const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
     assert.equal(logged.hasMcpServers, true);
     assert.notInclude(JSON.stringify(logged), "secret-claude-token");
@@ -782,15 +782,15 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
 
   it("leaves the device and browser blocks out without that access or without T3 tools", () => {
     const withoutAccess = append({ mcp: true, deviceToolsAvailable: false });
-    assert.notInclude(withoutAccess, "## T3 Code devices");
-    assert.notInclude(withoutAccess, "## T3 Code browser");
+    assert.notInclude(withoutAccess, "## TaskForge Reader devices");
+    assert.notInclude(withoutAccess, "## TaskForge Reader browser");
     const withoutMcp = append({
       mcp: false,
       deviceToolsAvailable: true,
       browserToolsAvailable: true,
     });
-    assert.notInclude(withoutMcp, "## T3 Code devices");
-    assert.notInclude(withoutMcp, "## T3 Code browser");
+    assert.notInclude(withoutMcp, "## TaskForge Reader devices");
+    assert.notInclude(withoutMcp, "## TaskForge Reader browser");
   });
 
   it("gives native subagents browser and device blocks only with the corresponding access", async () => {
@@ -3242,7 +3242,7 @@ describe("ClaudeAdapterV2 native session identity", () => {
     }),
   );
 
-  it.effect("resumes an imported native session on its first T3 turn", () =>
+  it.effect("resumes an imported native session on its first TaskForge Reader turn", () =>
     Effect.gen(function* () {
       const openedQueries = yield* openTurnWithOrdinal(1, false, "imported-native-session");
       assert.equal(openedQueries.length, 1);
@@ -6682,7 +6682,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
     );
 
-    it.effect("shows what T3 Code's own tool asks without naming a server", () =>
+    it.effect("shows what TaskForge Reader's own tool asks without naming a server", () =>
       Effect.gen(function* () {
         const { harness, elicit, awaitCard } = yield* startElicitationTurn();
         const sessions = yield* McpProviderSessions.McpProviderSessions;
@@ -6708,9 +6708,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         assert.notProperty(cards().at(-1), "appName");
 
         // Asked by a server T3 Code did not register: its name is shown, as for any server.
-        yield* elicit({ ...own, serverName: "deploys", displayName: "T3 Code" });
+        yield* elicit({ ...own, serverName: "deploys", displayName: "TaskForge Reader" });
         yield* awaitCard(2);
-        assert.deepInclude(cards().at(-1), { prompt: message, appName: "T3 Code" });
+        assert.deepInclude(cards().at(-1), { prompt: message, appName: "TaskForge Reader" });
         assert.notProperty(cards().at(-1), "pushHooks");
 
         // Under T3 Code's name, but nothing T3 Code asked this thread.
@@ -6721,7 +6721,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
     );
 
-    it.effect("asks the person every time T3 Code's own tool asks", () =>
+    it.effect("asks the person every time TaskForge Reader's own tool asks", () =>
       Effect.gen(function* () {
         const { harness, elicit, awaitCard } = yield* startElicitationTurn();
         const sessions = yield* McpProviderSessions.McpProviderSessions;

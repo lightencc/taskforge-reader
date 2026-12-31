@@ -28,10 +28,29 @@ const pending = (id: string): ReaderJobStage => ({
   detail: null,
   error: null,
 });
+export function wikiModelsForJob(
+  job: Pick<ReaderJobSnapshot, "wikiModel" | "wikiSimpleModel" | "wikiComplexModel">,
+) {
+  if (!job.wikiModel) return undefined;
+  return {
+    simple: job.wikiSimpleModel ?? job.wikiModel,
+    standard: job.wikiModel,
+    complex: job.wikiComplexModel ?? job.wikiModel,
+  };
+}
 export function createReaderJob(
   input: Pick<
     ReaderJobSnapshot,
-    "jobId" | "projectId" | "kind" | "startedAt" | "scope" | "ai" | "wikiModel" | "recovery"
+    | "jobId"
+    | "projectId"
+    | "kind"
+    | "startedAt"
+    | "scope"
+    | "ai"
+    | "wikiModel"
+    | "wikiSimpleModel"
+    | "wikiComplexModel"
+    | "recovery"
   >,
 ): ReaderJobSnapshot {
   const stages = Object.keys(weights[input.kind]).map(pending);

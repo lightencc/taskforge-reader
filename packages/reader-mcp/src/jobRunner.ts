@@ -144,7 +144,14 @@ export class ReaderJobRunner {
   startJob(
     input: Pick<
       ReaderJobSnapshot,
-      "projectId" | "kind" | "scope" | "ai" | "wikiModel" | "recovery"
+      | "projectId"
+      | "kind"
+      | "scope"
+      | "ai"
+      | "wikiModel"
+      | "wikiSimpleModel"
+      | "wikiComplexModel"
+      | "recovery"
     > &
       Pick<SavedJob, "repoRoot"> & {
         stageWeights?: Record<string, number>;
@@ -159,6 +166,8 @@ export class ReaderJobRunner {
       ...(input.recovery && { recovery: input.recovery }),
       ...(input.scope && { scope: input.scope }),
       ...(input.wikiModel && { wikiModel: input.wikiModel }),
+      ...(input.wikiSimpleModel && { wikiSimpleModel: input.wikiSimpleModel }),
+      ...(input.wikiComplexModel && { wikiComplexModel: input.wikiComplexModel }),
       ...(input.ai ? { ai: true } : {}),
     });
     if (Object.values(input.stageWeights ?? {}).some((w) => !Number.isFinite(w) || w <= 0))

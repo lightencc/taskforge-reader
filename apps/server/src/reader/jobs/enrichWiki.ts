@@ -1,9 +1,20 @@
 // oxlint-disable effecttsgo/node-builtin-import -- isolated CLI worker, outside the server Effect runtime.
 import * as NodeCrypto from "node:crypto";
-import type { AnchorRevision, ReaderNode, WikiPageDraft } from "@taskforge-reader/core";
+import type {
+  AnchorRevision,
+  ReaderNode,
+  WikiJobModel,
+  WikiModelTier,
+  WikiPageDraft,
+} from "@taskforge-reader/core";
 import { checkWikiQuality } from "@taskforge-reader/core";
 import * as Schema from "effect/Schema";
-import { formatArticleValidationError, renderArticle, validatePlan } from "./wikiArticle.ts";
+import {
+  ArticleRenderError,
+  formatArticleValidationError,
+  renderArticle,
+  validatePlan,
+} from "./wikiArticle.ts";
 import { gatherEvidence, safeWikiText, type evidenceCatalog } from "./wikiEvidence.ts";
 import {
   wikiRequest,
@@ -16,6 +27,7 @@ import {
 
 export const decodePlan = Schema.decodeUnknownSync(wikiSchemas.plan);
 const decodeArticle = Schema.decodeUnknownSync(wikiSchemas.article);
+const isRenderError = Schema.is(ArticleRenderError);
 const parseAudit = Schema.decodeUnknownSync(wikiSchemas.audit, { onExcessProperty: "error" });
 function decodeAudit(value: unknown) {
   try {
@@ -40,6 +52,7 @@ export type WikiDiagnostic =
       requestFingerprint: string;
       attempt: number;
       reason: string;
+      renderIssue?: ArticleRenderError["issue"];
       error?: "validation:audit";
     }
   | {
@@ -55,7 +68,7 @@ type Catalog = ReturnType<typeof evidenceCatalog>;
 type AuditResult = typeof wikiSchemas.audit.Type;
 
 export const WIKI_CHECKPOINT_VERSION = 2 as const;
-export const DEFAULT_WIKI_CONCURRENCY = 6 as const;
+export const DEFAULT_WIKI_CONCURRENCY = 12 as const;
 export const MAX_WIKI_CONCURRENCY = 16 as const;
 
 export type WikiProgressPhase = "writing" | "book-audit" | "group-audit" | "revising";
@@ -110,14 +123,14 @@ export async function planWiki(catalog: Catalog, previous: WikiPlan | undefined,
   let correction = "";
   for (let attempt = 0; attempt < 3; attempt++) {
     const result = await write(
-      wikiRequest("plan", {
+      wikiRequest("plan", "complex", {
         ...catalog.index,
         previous: previous?.pages.map(({ key, title, parent }) => ({ key, title, parent })) ?? [],
         correction,
       }),
     );
     try {
-      return validatePlan(decodePlan(result), catalog.paths);
+      return validatePlan(decodePlan(result), catalog.paths, { requireArchitecture: true });
     } catch (error) {
       correction = error instanceof Error ? error.message.slice(0, 360) : "请检查目录";
     }
@@ -188,12 +201,30 @@ function auditPercent(
   return 99;
 }
 
+export type RevisionResume = {
+  round: number;
+  done: number;
+  total: number;
+  failedPage?: string;
+  renderIssue?: string;
+};
+const renderRepairs = {
+  text: "每个标题、摘要、事实和表格单元格都使用非空单行纯文本，删除换行、链接、脚注和 Markdown 标题。",
+  table: "重新逐行比对表头与单元格数量，每行严格等列且非空；不适合表格的事实改写为有依据的段落。",
+  source: "逐项对照本次来源列表，从 1 开始编号。每条事实和连线都要有存在的来源，删除无依据的断言。",
+  diagram: "按节点顺序从 1 重新编号，核对每条边的起终点与依据、分组唯一性，保留总览必需的架构图。",
+  code: "只保留有依据的短代码段，去掉围栏和凭据；无法安全展示时改用有依据的正文。",
+  body: "补写非空正文段落，直接解释机制与可观察结果，每条事实绑定有效来源。",
+  related: "关联页面只使用目录内已存在的键，逐项核对关联理由，去除无效条目。",
+} satisfies Record<ArticleRenderError["issue"], string>;
+
 interface WikiInput {
   plan: WikiPlan;
   catalog: Catalog;
   rev: AnchorRevision;
   dirty: Record<string, string>;
   model: string;
+  models?: Record<WikiModelTier, WikiJobModel>;
   previous: readonly ReaderNode[];
   protectedIds?: ReadonlySet<string>;
   reuse?: (
@@ -203,6 +234,9 @@ interface WikiInput {
   targets: Set<string>;
   jobId?: string;
   legacy?: boolean;
+  resumeRevision?: RevisionResume;
+  readFailure?: (checkpoint: string) => WikiDiagnostic | undefined;
+  reserveRepair?: (checkpoint: string, fingerprint: string) => void;
   cacheOnly?: boolean;
   recheck?: readonly string[];
   concurrency?: number;
@@ -216,10 +250,27 @@ interface WikiInput {
 
 type PageInputs = Pick<
   WikiInput,
-  "plan" | "catalog" | "rev" | "dirty" | "model" | "jobId" | "legacy"
+  "plan" | "catalog" | "rev" | "dirty" | "model" | "models" | "jobId" | "legacy"
 >;
+function sameWikiModel(a: WikiJobModel, b: WikiJobModel) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 function preparePages(input: PageInputs, completed: Map<string, ReaderNode>) {
   const { plan, catalog, rev, dirty } = input;
+  const models = input.models;
+  const tiered = Boolean(
+    models &&
+    (!sameWikiModel(models.simple, models.standard) ||
+      !sameWikiModel(models.complex, models.standard)),
+  );
+  function modelLabel(tier: WikiModelTier) {
+    if (!models) return input.model;
+    const model = models[tier];
+    return [model.model, model.options?.[0]?.value].filter(Boolean).join(" · ");
+  }
+  function checkpointModel(tier: WikiModelTier) {
+    return tiered && models ? models[tier] : modelLabel(tier);
+  }
   const children = (key: string) =>
     plan.pages.filter(
       (p) => p.parent === key || (key === "overview" && !p.parent && p.key !== key),
@@ -232,22 +283,31 @@ function preparePages(input: PageInputs, completed: Map<string, ReaderNode>) {
     const { anchors, sources } = evidence.get(key) ?? gatherEvidence(catalog, current, rev, dirty);
     evidence.set(key, { anchors, sources });
     if (!sources.length) throw new WikiFailure("evidence:" + key);
-    const summaries = children(key)
+    const topicChildren = children(key);
+    const tier: WikiModelTier =
+      topicChildren.length ||
+      ["overview", "architecture", "flow", "state-machine"].includes(current.kind)
+        ? "complex"
+        : current.files.length <= 3
+          ? "simple"
+          : "standard";
+    const summaries = topicChildren
       .map((p) => ({ key: p.key, summary: completed.get(p.key)?.summary }))
       .filter((p) => p.summary);
-    return { anchors, sources, summaries };
+    return { anchors, sources, summaries, tier };
   }
 
   function validate(
     raw: unknown,
     current: Topic,
     anchors: ReturnType<typeof gatherEvidence>["anchors"],
+    tier: WikiModelTier = "standard",
     stage?: (code: string) => void,
   ) {
     const key = current.key;
     const article = decodeArticle(raw);
     stage?.("render");
-    const page = renderArticle(plan, current, article, anchors, rev, input.model);
+    const page = renderArticle(plan, current, article, anchors, rev, modelLabel(tier));
     stage?.("quality");
     const checked = checkWikiQuality([page], {
       requiredLayers: [],
@@ -277,7 +337,7 @@ function preparePages(input: PageInputs, completed: Map<string, ReaderNode>) {
       version,
       kind: "page",
       planHash,
-      model: input.model,
+      model: checkpointModel(prepared.tier),
       rev: rev.commit,
       topic,
       anchors: prepared.anchors,
@@ -285,7 +345,16 @@ function preparePages(input: PageInputs, completed: Map<string, ReaderNode>) {
       summaries: prepared.summaries,
     });
   }
-  return { version, planHash, evidence, topicInputs, validate, pageFingerprint, children } as const;
+  return {
+    version,
+    planHash,
+    evidence,
+    topicInputs,
+    validate,
+    pageFingerprint,
+    checkpointModel,
+    children,
+  } as const;
 }
 
 export function preflightWiki(
@@ -306,7 +375,12 @@ export function preflightWiki(
     const saved = input.readCheckpoint<Checkpoint>("page:" + topic.key);
     if (!validCheckpoint(saved, fingerprint, version)) return "invalid";
     try {
-      const { page, article } = validate(saved.value.article, topic, prepared.anchors);
+      const { page, article } = validate(
+        saved.value.article,
+        topic,
+        prepared.anchors,
+        (saved.value.attempts ?? 1) > 1 ? "complex" : prepared.tier,
+      );
       if (
         fingerprintOf(page) !== fingerprintOf(saved.value.page) ||
         !(
@@ -381,8 +455,17 @@ export async function enrichWiki(input: WikiInput) {
   const articles = new Map<string, Article>();
   const attempts = new Map<string, number>();
 
-  const { version, planHash, evidence, topicInputs, validate, pageFingerprint, children } =
-    preparePages(input, completed);
+  const {
+    version,
+    planHash,
+    evidence,
+    topicInputs,
+    validate,
+    pageFingerprint,
+    checkpointModel,
+    children,
+  } = preparePages(input, completed);
+  const resume = input.resumeRevision;
   const requestedConcurrency =
     typeof input.concurrency === "number" && Number.isFinite(input.concurrency)
       ? input.concurrency
@@ -426,6 +509,19 @@ export async function enrichWiki(input: WikiInput) {
     return results;
   }
 
+  const pageByKey = new Map(pages.map((p) => [p.key, p]));
+  const depthMemo = new Map<string, number>();
+  const distanceToRoot = (key: string, seen = new Set<string>()): number => {
+    const cached = depthMemo.get(key);
+    if (cached !== undefined) return cached;
+    if (key === "overview" || seen.has(key)) return 0;
+    seen.add(key);
+    const parent = pageByKey.get(key)?.parent;
+    const dist = parent ? 1 + distanceToRoot(parent, seen) : 1;
+    depthMemo.set(key, dist);
+    return dist;
+  };
+
   async function runDynamicDag(
     topicList: readonly Topic[],
     concurrency: number,
@@ -453,13 +549,19 @@ export async function enrichWiki(input: WikiInput) {
           resolve();
           return;
         }
-        for (const topic of topicList) {
-          if (inFlight.size >= concurrency || firstErrorOrder !== -1) break;
-          if (!remaining.has(topic.key)) continue;
-          const waitingOnChild = children(topic.key).some(
-            (child) => targetSet.has(child.key) && !done.has(child.key),
-          );
-          if (waitingOnChild) continue;
+        const slots = concurrency - inFlight.size;
+        if (slots <= 0) return;
+        const ready = topicList.filter(
+          (topic) =>
+            remaining.has(topic.key) &&
+            !children(topic.key).some((child) => targetSet.has(child.key) && !done.has(child.key)),
+        );
+        const candidates =
+          ready.length > slots
+            ? [...ready].sort((a, b) => distanceToRoot(b.key) - distanceToRoot(a.key))
+            : ready;
+        for (const topic of candidates.slice(0, slots)) {
+          if (firstErrorOrder !== -1) break;
           remaining.delete(topic.key);
           inFlight.add(topic.key);
           Promise.resolve()
@@ -530,7 +632,11 @@ export async function enrichWiki(input: WikiInput) {
     extra = false,
   ) {
     try {
-      const { article, page } = validate(saved.value.article, topic, prepared.anchors);
+      const tier: WikiModelTier =
+        extra || checkpoint.startsWith("revision:") || (saved.value.attempts ?? 1) > 1
+          ? "complex"
+          : prepared.tier;
+      const { article, page } = validate(saved.value.article, topic, prepared.anchors, tier);
       if (fingerprintOf(page) !== fingerprintOf(saved.value.page))
         throw new WikiFailure("checkpoint");
       const count = saved.value.attempts;
@@ -560,14 +666,53 @@ export async function enrichWiki(input: WikiInput) {
   ): Promise<Checkpoint> {
     const { key } = current;
     const { anchors, sources, summaries } = prepared;
-    const limit = extra || input.reuse ? (attempts.get(key) ?? 0) + 1 : 3;
+    const repair =
+      input.resumeRevision?.failedPage === key &&
+      checkpoint === "revision:" + input.resumeRevision.round + ":" + key;
+    const previous = repair ? input.readFailure?.(checkpoint) : undefined;
+    if (repair) {
+      if (
+        !previous ||
+        !("requestFingerprint" in previous) ||
+        previous.version !== version ||
+        previous.inputFingerprint !== inputFingerprint ||
+        previous.checkpoint !== checkpoint ||
+        previous.reason !== "render" ||
+        previous.attempt !== 3 ||
+        typeof previous.requestFingerprint !== "string" ||
+        !/^[a-f0-9]{64}$/.test(previous.requestFingerprint) ||
+        (previous.renderIssue !== undefined &&
+          (typeof previous.renderIssue !== "string" ||
+            !Object.hasOwn(renderRepairs, previous.renderIssue) ||
+            (input.resumeRevision?.renderIssue &&
+              previous.renderIssue !== input.resumeRevision.renderIssue))) ||
+        !input.reserveRepair
+      )
+        throw new WikiFailure("checkpoint-input:" + key);
+      const hint = previous.renderIssue
+        ? renderRepairs[previous.renderIssue]
+        : "旧记录仅指明渲染失败，具体字段未知。逐节重新构造正文，核对单行文本、表格列数、来源编号、图节点与关联页面；非必需且不能验证的结构改为有依据的段落，保留必需图表。";
+      correction +=
+        "\n上次修订未能渲染。保留上述审校目标，依据原始材料重新组织本页，不要照抄旧结构。" + hint;
+    }
+    const limit = repair
+      ? Math.min(3, (attempts.get(key) ?? 0) + 1)
+      : extra || input.reuse
+        ? (attempts.get(key) ?? 0) + 1
+        : 3;
     let reason: string | undefined;
+    let renderIssue: ArticleRenderError["issue"] | undefined;
     while ((attempts.get(key) ?? 0) < limit) {
       if (shouldStop?.()) throw siblingAborted;
+      const tier: WikiModelTier =
+        extra || checkpoint.startsWith("revision:") || attempts.has(key)
+          ? "complex"
+          : prepared.tier;
       const attempt = (attempts.get(key) ?? 0) + 1;
       attempts.set(key, attempt);
       const request = wikiRequest(
         "article",
+        tier,
         {
           system,
           glossary,
@@ -580,27 +725,38 @@ export async function enrichWiki(input: WikiInput) {
         },
         !current.parent,
       );
+      if (previous && "requestFingerprint" in previous) {
+        const hash = fingerprintOf(request);
+        if (hash === previous.requestFingerprint) throw new WikiFailure("checkpoint-input:" + key);
+        input.reserveRepair!(checkpoint, hash);
+      }
       const result = await write(request);
       reason = replyIssue(result);
       try {
-        const { article, page } = validate(result, current, anchors, (code) => {
+        const { article, page } = validate(result, current, anchors, tier, (code) => {
           reason = code;
         });
         return { page, article, attempts: attempt };
       } catch (error) {
+        renderIssue = isRenderError(error) ? error.issue : undefined;
         input.diagnostic?.({
           checkpoint,
+          ...(renderIssue && { renderIssue }),
           version,
           inputFingerprint,
           requestFingerprint: fingerprintOf(request),
           attempt,
           reason,
         });
-        const formatted = formatArticleValidationError(result, error);
-        correction = formatted;
+        correction =
+          renderIssue && checkpoint.startsWith("revision:")
+            ? correction + "\n" + renderRepairs[renderIssue]
+            : formatArticleValidationError(result, error);
       }
     }
-    throw new WikiFailure("validation:" + key + (reason ? ":" + reason : ""));
+    throw new WikiFailure(
+      "validation:" + key + (reason ? ":" + reason : "") + (renderIssue ? ":" + renderIssue : ""),
+    );
   }
 
   function applyCheckpoint(value: Checkpoint) {
@@ -613,11 +769,13 @@ export async function enrichWiki(input: WikiInput) {
   async function auditWiki(
     key: string,
     fingerprint: string,
+    tier: WikiModelTier,
     data: unknown,
     allowed: ReadonlySet<string>,
     extra: boolean,
     shouldStop?: () => boolean,
   ): Promise<AuditResult> {
+    const roundIndex = Number(key.split(":")[2]);
     const saved = input.readCheckpoint<AuditResult>(key);
     const validateAudit = (value: unknown) => {
       const audit = decodeAudit(value);
@@ -633,11 +791,14 @@ export async function enrichWiki(input: WikiInput) {
         throw new WikiFailure("validation:audit");
       }
     }
-    if ((input.cacheOnly || input.recheck) && (!extra || !input.recheck)) {
+    if (
+      (resume && roundIndex <= resume.round) ||
+      ((input.cacheOnly || input.recheck) && (!extra || !input.recheck))
+    ) {
       checkpointDiagnostic(key, fingerprint, saved);
       throw new WikiFailure("checkpoint");
     }
-    const request = wikiRequest("audit", data);
+    const request = wikiRequest("audit", tier, data);
     const limit = extra || input.reuse ? 1 : 3;
     for (let attempt = 1; attempt <= limit; attempt++) {
       if (shouldStop?.()) throw siblingAborted;
@@ -687,7 +848,7 @@ export async function enrichWiki(input: WikiInput) {
       } else if (shouldRestore(saved, fingerprint, topic)) {
         value = restore(saved, checkpointKey, topic, prepared);
       } else {
-        if (input.cacheOnly || input.recheck) {
+        if (resume || input.cacheOnly || input.recheck) {
           checkpointDiagnostic(checkpointKey, fingerprint, saved);
           throw new WikiFailure("checkpoint-input:" + topic.key);
         }
@@ -754,7 +915,7 @@ export async function enrichWiki(input: WikiInput) {
       kind: "book-audit",
       round,
       planHash,
-      model: input.model,
+      model: checkpointModel("complex"),
       book: bookSnapshot,
       ...((version === 2 || extra) && { pages: [...generated.values()] }),
       editable,
@@ -770,6 +931,7 @@ export async function enrichWiki(input: WikiInput) {
     const audit = await auditWiki(
       bookKey,
       bookFingerprint,
+      "complex",
       { system, glossary, book: bookSnapshot, editable },
       new Set(editable),
       extra,
@@ -803,7 +965,7 @@ export async function enrichWiki(input: WikiInput) {
         round,
         groupIndex,
         planHash,
-        model: input.model,
+        model: checkpointModel("simple"),
         group,
         ...((version === 2 || extra) && { pages: groupTopics.map((t) => generated.get(t.key)) }),
       });
@@ -840,6 +1002,7 @@ export async function enrichWiki(input: WikiInput) {
         const review = await auditWiki(
           spec.groupKey,
           spec.groupFingerprint,
+          "simple",
           { group: spec.group },
           spec.allowed,
           extra,
@@ -867,6 +1030,19 @@ export async function enrichWiki(input: WikiInput) {
 
     const fixes = Map.groupBy(issues, (item) => item.key);
     revised = topics.filter((t) => fixes.has(t.key));
+    let savedTopics: Set<Topic> | undefined;
+    if (resume && round <= resume.round) {
+      const required = round < resume.round ? revised.length : resume.done;
+      savedTopics = new Set(
+        revised.filter((t) => input.readCheckpoint("revision:" + round + ":" + t.key)),
+      );
+      if (
+        !revised.length ||
+        savedTopics.size < required ||
+        (round === resume.round && revised.length !== resume.total)
+      )
+        throw new WikiFailure("checkpoint");
+    }
     if (round === finalRound && input.recheck) {
       const keys = input.recheck;
       if (
@@ -912,7 +1088,7 @@ export async function enrichWiki(input: WikiInput) {
     }
     let revisedDone = 0;
     let revisingFailed = false;
-    await runDynamicDag(revised, maxConcurrency, async (topic) => {
+    const revise = async (topic: Topic) => {
       try {
         if (input.protectedIds?.has(topic.key) && (extra || round === finalRound))
           throw new WikiFailure("validation:audit");
@@ -926,7 +1102,7 @@ export async function enrichWiki(input: WikiInput) {
           kind: "revision",
           round,
           planHash,
-          model: input.model,
+          model: checkpointModel("complex"),
           rev: rev.commit,
           topic,
           anchors: prepared.anchors,
@@ -950,7 +1126,10 @@ export async function enrichWiki(input: WikiInput) {
         if (shouldRestore(savedRevision, revisionFingerprint, topic)) {
           updated = restore(savedRevision, revisionKey, topic, prepared, round === finalRound);
         } else {
-          if ((input.cacheOnly || input.recheck) && (round !== finalRound || !input.recheck)) {
+          if (
+            (resume && (savedRevision || round < resume.round)) ||
+            ((input.cacheOnly || input.recheck) && (round !== finalRound || !input.recheck))
+          ) {
             checkpointDiagnostic(revisionKey, revisionFingerprint, savedRevision);
             throw new WikiFailure("checkpoint-input:" + topic.key);
           }
@@ -985,7 +1164,23 @@ export async function enrichWiki(input: WikiInput) {
         if (error !== siblingAborted) revisingFailed = true;
         throw error;
       }
-    });
+    };
+    // Validate the saved prefix before scheduling any missing revisions.
+    if (savedTopics) {
+      await runDynamicDag([...savedTopics], maxConcurrency, revise);
+      const pending = revised.filter((t) => !savedTopics.has(t));
+      if (resume?.round === round && resume.failedPage) {
+        const target = revised.find((t) => t.key === resume.failedPage);
+        if (!target) throw new WikiFailure("checkpoint");
+        if (!savedTopics.has(target)) {
+          if (children(target.key).some((t) => pending.includes(t)))
+            throw new WikiFailure("checkpoint");
+          await revise(target);
+          pending.splice(pending.indexOf(target), 1);
+        }
+      }
+      await runDynamicDag(pending, maxConcurrency, revise);
+    } else await runDynamicDag(revised, maxConcurrency, revise);
   }
   throw new WikiFailure("validation:audit");
 }

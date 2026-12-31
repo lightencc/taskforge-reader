@@ -1,3 +1,4 @@
+import { CodemapGuide } from "./CodemapGuide";
 import { useAtomValue } from "@effect/atom-react";
 import type { ReaderContentRef, ReaderPathAnchor, ReaderPathEntry } from "@t3tools/contracts";
 import { useGT } from "gt-react";
@@ -112,18 +113,30 @@ function Tour({ workspace, open, tourId }: Navigation & { tourId: string }) {
   const gt = useGT();
   const { environmentId, threadId } = workspace.threadRef;
   const { data, error } = useEnvironmentQuery(
-    readingTour({ environmentId, input: { threadId, tourId } }),
+    readingTour({ environmentId, input: { threadId, projectId: workspace.projectId, tourId } }),
   );
   const [index, setIndex] = useState(0);
   const { data: model } = useModel(workspace);
-  if (!data) return <p role={error ? "alert" : "status"}>{error ?? gt`Loading…`}</p>;
+  if (!data && error)
+    return (
+      <div className="space-y-3 p-5 text-sm">
+        <p role="alert">{error}</p>
+        <p>{gt`Temporary maps expire when the server restarts. You can generate a new map from the original message.`}</p>
+        <Button size="sm" variant="outline" onClick={() => open({ kind: "codemaps" })}>
+          {gt`Code maps`}
+        </Button>
+      </div>
+    );
+  if (!data) return <p role="status">{gt`Loading…`}</p>;
+  if (data.codemap)
+    return <CodemapGuide tour={data} map={data.codemap} workspace={workspace} open={open} />;
   const step = data.steps[Math.min(index, data.steps.length - 1)]!;
   const page = model && findNode(model, step.nodeId);
   const stepTitle = displayName(step.title, page?.title ?? gt`Reading step`);
   const goal = displayName(data.goal, "");
   const last = index >= data.steps.length - 1;
   return (
-    <>
+    <section className="mx-auto w-full max-w-4xl space-y-4 px-5 py-6 text-sm wrap-anywhere select-text">
       <header className="space-y-2">
         <h2 className="text-xl font-semibold">{displayName(data.title, gt`Guided tour`)}</h2>
         {goal ? <p className="leading-relaxed text-muted-foreground">{goal}</p> : null}
@@ -184,7 +197,7 @@ function Tour({ workspace, open, tourId }: Navigation & { tourId: string }) {
           <p className="text-xs text-muted-foreground">{gt`End of tour. You can revisit earlier steps or ask about this one.`}</p>
         ) : null}
       </article>
-    </>
+    </section>
   );
 }
 
@@ -355,13 +368,11 @@ export function ReaderPathView({
   content,
   open,
 }: Navigation & { content: Extract<ReaderContentRef, { kind: "path" | "tour" }> }) {
+  if (content.kind === "tour")
+    return <Tour key={content.tourId} workspace={workspace} open={open} tourId={content.tourId} />;
   return (
     <section className="mx-auto w-full max-w-4xl space-y-4 px-5 py-6 text-sm wrap-anywhere select-text">
-      {content.kind === "tour" ? (
-        <Tour key={content.tourId} workspace={workspace} open={open} tourId={content.tourId} />
-      ) : (
-        <Path workspace={workspace} open={open} />
-      )}
+      <Path workspace={workspace} open={open} />
     </section>
   );
 }

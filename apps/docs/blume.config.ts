@@ -30,16 +30,22 @@ function sidebarFromReadme() {
 }
 
 export default defineConfig({
-  title: "T3 Code Docs",
+  title: "TaskForge Reader Docs",
   description:
-    "How to install, use, and run T3 Code, the open-source control plane for coding agents.",
-  logo: { image: "/logo.svg", text: "Code", href: "https://t3.codes" },
+    "How to install, use, and run TaskForge Reader, the open-source control plane for coding agents.",
+  logo: {
+    image: "/logo.svg",
+    text: "TaskForge Reader",
+    href: "https://github.com/lightencc/taskforge-reader",
+  },
   github: { owner: "pingdotgg", repo: "t3code", dir: "apps/docs" },
   theme: { mode: "dark", toggle: false },
   content: { root: DOCS_ROOT },
   navigation: {
     sidebar: sidebarFromReadme(),
-    actions: [{ href: "https://t3.codes/download", label: "Download" }],
+    actions: [
+      { href: "https://github.com/lightencc/taskforge-reader/releases", label: "Download" },
+    ],
     // The footer lists GitHub as a text link, like t3.codes.
     repo: false,
   },
@@ -47,9 +53,9 @@ export default defineConfig({
   footer: {
     copyright: `© ${new Date().getFullYear()} T3 Tools Inc · MIT licensed`,
     links: [
-      { label: "GitHub", href: "https://github.com/pingdotgg/t3code" },
+      { label: "GitHub", href: "https://github.com/lightencc/taskforge-reader" },
       { label: "Discord", href: "https://discord.gg/jn4EGJjrvv" },
-      { label: "Download", href: "https://t3.codes/download" },
+      { label: "Download", href: "https://github.com/lightencc/taskforge-reader/releases" },
       {
         label: "iOS app",
         href: "https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824",

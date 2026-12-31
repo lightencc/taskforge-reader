@@ -1,6 +1,6 @@
 {
   "8ef010f33ff874d2": "TaskForge Reader failed to start",
-  "2fe8d83a3a82f6c5": "This TaskForge Reader home is unavailable",
+  "2fe8d83a3a82f6c5": "Este TaskForge Reader home não está disponível",
   "dc7694ee14598270": "Digite a URL raiz de um servidor de desenvolvimento do TaskForge Reader ativo neste dispositivo, na sua rede local ou na sua tailnet.",
   "be9c862bf6362cf6": "Digite o caminho completo de uma pasta de compilação com index.html.",
   "2fcf62b16083c240": "Não foi possível salvar a preferência da interface",
@@ -40,42 +40,41 @@
     ["logDir"]
   ],
   "4f12f349194f1c68": "O backend do WSL continua indisponível",
-  "1f0546c43b56fda7": "O T3 Code vai usar o backend do Windows nesta execução e tentar o WSL de novo na próxima vez que o app iniciar.",
+  "7827ccaf06d10d97": "O TaskForge Reader vai usar o backend do Windows nesta execução e tentar o WSL de novo na próxima vez que o app iniciar.",
   "1d2cdba7f33a334f": "O backend do WSL não pôde iniciar",
-  "c3833e8fb4e7d79b": "Usando o backend do Windows para que o T3 Code possa abrir. Reative o backend do WSL em Configurações > Compartilhamento e acesso quando a distro do WSL for corrigida.",
-  "eb7a98801da6a8d7": "Este T3 home não está disponível",
-  "f2fcf18e12c0e62e": "Outro servidor do T3 Code, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `t3 update`. Se o inicializador mais antigo não conseguir atualizar, execute `t3 service uninstall` e, se quiser, reinstale com `t3 service install` a partir de uma CLI atual. Use `npx t3@latest` se o `t3` estiver ausente ou desatualizado e passe `--base-dir` com o T3 home do serviço em cada comando. Depois, reabra o T3 Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução.",
-  "f8a451b31416092a": [
-    "O serviço em segundo plano do T3 Code está usando este T3 home (PID ",
+  "808fe25e15de479c": "Usando o backend do Windows para que o TaskForge Reader possa abrir. Reative o backend do WSL em Configurações > Compartilhamento e acesso quando a distro do WSL for corrigida.",
+  "8f6aa6dab3e07d15": "Outro servidor do TaskForge Reader, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `t3 update`. Se o inicializador mais antigo não conseguir atualizar, execute `t3 service uninstall` e, se quiser, reinstale com `t3 service install` a partir de uma CLI atual. Use `npx t3@latest` se o `t3` estiver ausente ou desatualizado e passe `--base-dir` com o TaskForge Reader home do serviço em cada comando. Depois, reabra o TaskForge Reader. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução.",
+  "a8be3cab75a6f6d3": [
+    "O serviço em segundo plano do TaskForge Reader está usando este TaskForge Reader home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
     ", versão ",
     ["version"],
-    "). Pare-o com `t3 service uninstall`, passando `--base-dir` com este T3 home, e reabra o T3 Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+    "). Pare-o com `t3 service uninstall`, passando `--base-dir` com este TaskForge Reader home, e reabra o TaskForge Reader. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
   ],
-  "d330689bf4d09b3c": [
-    "O serviço em segundo plano do T3 Code está usando este T3 home (PID ",
+  "088cfb0903850c22": [
+    "O serviço em segundo plano do TaskForge Reader está usando este TaskForge Reader home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
-    "). Pare-o com `t3 service uninstall`, passando `--base-dir` com este T3 home, e reabra o T3 Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+    "). Pare-o com `t3 service uninstall`, passando `--base-dir` com este TaskForge Reader home, e reabra o TaskForge Reader. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
   ],
-  "57a607f86f2e172e": [
-    "Outro servidor do T3 Code (por exemplo, `t3 serve` ou um iniciado por SSH) está usando este T3 home (PID ",
+  "65937408deaa533c": [
+    "Outro servidor do TaskForge Reader (por exemplo, `t3 serve` ou um iniciado por SSH) está usando este TaskForge Reader home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
     ", versão ",
     ["version"],
-    "). Se um app do T3 Code em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o T3 Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+    "). Se um app do TaskForge Reader em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o TaskForge Reader. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
   ],
-  "ced465c680b76749": [
-    "Outro servidor do T3 Code (por exemplo, `t3 serve` ou um iniciado por SSH) está usando este T3 home (PID ",
+  "b0bc3e26628dd8c5": [
+    "Outro servidor do TaskForge Reader (por exemplo, `t3 serve` ou um iniciado por SSH) está usando este TaskForge Reader home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
-    "). Se um app do T3 Code em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o T3 Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+    "). Se um app do TaskForge Reader em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o TaskForge Reader. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
   ],
   "90ccaf218f2b1927": "Configurar Gravação de Tela",
   "bec9cd92b8557fb9": "Configurar Acessibilidade",

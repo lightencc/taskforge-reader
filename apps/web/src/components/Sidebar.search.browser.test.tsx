@@ -62,6 +62,7 @@ async function openSearchApp(history: ReadonlyArray<string> = []) {
   await vi.waitFor(() => {
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`);
   });
+  await screen.getByRole("tab", { name: "Threads" }).click();
   return {
     app: stack.move(),
     router,
@@ -161,7 +162,7 @@ it("widens the header icon buttons' touch targets without covering each other", 
   await using _touch = { [Symbol.asyncDispose]: () => touch(false) };
   const { app } = await openSearchApp();
   await using _app = app;
-  const projectsLocator = page.getByRole("combobox", { name: "Projects" });
+  const projectsLocator = page.getByRole("combobox", { name: /^Projects\b/ });
   await expect.element(projectsLocator).toBeVisible();
   const projects = projectsLocator.element();
   const newThread = page.getByRole("button", { name: "New thread" }).element();

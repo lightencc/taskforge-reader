@@ -8,6 +8,7 @@ import type {
 } from "@t3tools/contracts";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
+import type * as Schema from "effect/Schema";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
 import type { ChangeProducer, ThreadTitleForkSource } from "./textGenerationPrompts.ts";
@@ -121,7 +122,20 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface WikiGenerationInput<S extends Schema.Top = Schema.Top> {
+  readonly operation?: "generateWiki" | undefined;
+  readonly cwd: string;
+  readonly prompt: string;
+  readonly outputSchema: S;
+  readonly modelSelection: ModelSelection;
+  readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}
+
 export interface ProviderTextGeneration {
+  readonly generateWiki?: <S extends Schema.Top>(
+    input: WikiGenerationInput<S>,
+  ) => Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

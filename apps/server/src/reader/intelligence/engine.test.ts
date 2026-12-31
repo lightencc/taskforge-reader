@@ -637,6 +637,108 @@ test("reports text fallback after an empty LSP response and stops at the cursor 
   }
 });
 
+test.each(["go", "ts"])(
+  "ranks %s declarations and calls above repeated text before truncating",
+  async (ext) => {
+    const { temp, root, git, directory } = await setup();
+    const engine = new CodeIntelligence(directory);
+    const signal = new AbortController().signal;
+    const go = ext === "go";
+    const path = go ? "server-go/cmd/alma-server/main.go" : "electron/headless/cli.test.ts";
+    const source = go
+      ? "package main\n" +
+        "\n".repeat(70) +
+        '// parseArgs() parseArgs()\nconst name = "parseArgs()"\nfunc main() {\n  parseArgs()\n  parseArgs()\n}\n' +
+        "\n".repeat(250) +
+        "func parseArgs() {}\n"
+      : "\n".repeat(7) +
+        "               parseArgs();\n" +
+        "// parseArgs()\n".repeat(9) +
+        "const label='parseArgs()';\n" +
+        "parseArgs();\n".repeat(8);
+    const ts =
+      "\n".repeat(31) + "export function parseArgs(input: string): string { return input; }";
+    const def = "electron/headless/cli.ts";
+    vi.stubEnv("T3_READER_TYPESCRIPT_LSP", undefined);
+    vi.stubEnv("T3_READER_GO_LSP", undefined);
+    vi.stubEnv("T3_READER_TREE_SITTER_PYTHON", undefined);
+    try {
+      for (const [file, text] of [
+        [path, source],
+        [def, ts],
+      ] as const) {
+        await NodeFSP.mkdir(NodePath.dirname(NodePath.join(root, file)), { recursive: true });
+        await NodeFSP.writeFile(NodePath.join(root, file), text);
+      }
+      git("add", path, def);
+      engine.status(root);
+      await engine.settle();
+      const result = await engine.query(
+        root,
+        {
+          operation: "symbolWiki",
+          query: "parseArgs",
+          at: { path, line: go ? 75 : 8, column: go ? 3 : 16 },
+          symbol: { phase: "details", fileHash: digest(source) },
+        },
+        signal,
+      );
+      const hits = result.evidence;
+      expect(result.symbolIssue).toBe("unresolved");
+      expect(hits.every((h) => h.relation === "candidate")).toBe(true);
+      expect(hits.length).toBeLessThanOrEqual(6);
+      expect(new Set(hits.map((h) => [h.path, h.startLine, h.column].join(":"))).size).toBe(
+        hits.length,
+      );
+      expect(hits[0]).toMatchObject({ path: go ? path : def, startLine: go ? 328 : 32 });
+      expect(hits[1]).toMatchObject({ path, startLine: go ? 76 : 19 });
+    } finally {
+      vi.unstubAllEnvs();
+      await engine.close();
+      await NodeFSP.rm(temp, { recursive: true, force: true });
+    }
+  },
+);
+
+test("keeps Go and TypeScript parseArgs matches unverified and prefers the selected language", async () => {
+  const { temp, root, git, directory } = await setup();
+  const engine = new CodeIntelligence(directory);
+  const signal = new AbortController().signal;
+  const go = "package main\nfunc main() { parseArgs() }\nfunc parseArgs() {}\n";
+  const ts = "export function parseArgs(input: string): string { return input; }";
+  try {
+    await NodeFSP.writeFile(NodePath.join(root, "a.ts"), ts);
+    await NodeFSP.writeFile(NodePath.join(root, "z.go"), go);
+    git("add", "a.ts", "z.go");
+    engine.status(root);
+    await engine.settle();
+    const inspect = (path: string, text: string, line: number, column: number) =>
+      engine.query(
+        root,
+        {
+          operation: "symbolWiki",
+          query: "parseArgs",
+          at: { path, line, column },
+          symbol: { fileHash: digest(text), phase: "details" },
+        },
+        signal,
+      );
+    const result = await inspect("z.go", go, 2, 15);
+    expect(result.symbolIssue).toBe("unresolved");
+    expect(result.evidence[0]?.path).toBe("z.go");
+    expect(result.evidence.every((item) => item.relation === "candidate")).toBe(true);
+    expect(result.evidence.some((item) => item.path === "a.ts")).toBe(true);
+    expect((await inspect("a.ts", ts, 1, 17)).wiki).toMatchObject({
+      parameters: "input: string",
+      returns: "string",
+      definition: { path: "a.ts", startLine: 1 },
+    });
+  } finally {
+    await engine.close();
+    await NodeFSP.rm(temp, { recursive: true, force: true });
+  }
+});
+
 test("resolves declarations by UTF-16 position without folding overloads, homonyms or text matches", async () => {
   const { temp, root, git, directory } = await setup();
   const engine = new CodeIntelligence(directory);
@@ -1443,6 +1545,67 @@ test("isolates concurrent same-name queries across linked worktrees and discards
     expect(resumed.wiki?.explanation?.key).toBeDefined();
     expect(resumed.wiki?.explanation?.key).not.toBe(two?.wiki?.explanation?.key);
     expect((await engine.query(root, input, signal)).wiki?.identity).toBe(one?.wiki?.identity);
+  } finally {
+    vi.unstubAllEnvs();
+    await engine.close();
+    await NodeFSP.rm(temp, { recursive: true, force: true });
+  }
+});
+
+test("resolves Go declarations, extracts TS class members, and ranks production callers above tests", async () => {
+  const { temp, root, git, directory } = await setup();
+  const engine = new CodeIntelligence(directory);
+  const signal = new AbortController().signal;
+  vi.stubEnv("T3_READER_TYPESCRIPT_LSP", undefined);
+  vi.stubEnv("T3_READER_GO_LSP", undefined);
+  vi.stubEnv("T3_READER_TREE_SITTER_PYTHON", undefined);
+  const go =
+    '// isTruthyEnv checks truthy flags.\nfunc isTruthyEnv(v string) bool {\n  return strings.TrimSpace(v) == "1"\n}\n';
+  const tsClass =
+    "/** Manages sleeping sessions. */\nexport class HerdrSleep {\n  sleep(id: string): boolean { return Boolean(id); }\n  wake(id: string): void {}\n}\n";
+  const prodCaller =
+    "import { HerdrSleep } from './sleep';\nexport function run() { return new HerdrSleep(); }\n";
+  const testCaller =
+    "import { HerdrSleep } from './sleep';\nnew HerdrSleep();\nnew HerdrSleep();\nnew HerdrSleep();\nnew HerdrSleep();\nnew HerdrSleep();\nnew HerdrSleep();\n";
+  try {
+    await NodeFSP.writeFile(NodePath.join(root, "main.go"), go);
+    await NodeFSP.writeFile(NodePath.join(root, "sleep.ts"), tsClass);
+    await NodeFSP.writeFile(NodePath.join(root, "runtime.ts"), prodCaller);
+    await NodeFSP.writeFile(NodePath.join(root, "sleep.test.ts"), testCaller);
+    git("add", "main.go", "sleep.ts", "runtime.ts", "sleep.test.ts");
+    engine.status(root);
+    await engine.settle();
+
+    const goWiki = await engine.query(
+      root,
+      {
+        operation: "symbolWiki",
+        query: "isTruthyEnv",
+        at: { path: "main.go", line: 2, column: 6 },
+        symbol: { fileHash: digest(go), phase: "details" },
+      },
+      signal,
+    );
+    expect(goWiki.wiki).toMatchObject({
+      parameters: "v string",
+      returns: "bool",
+      definition: { path: "main.go", startLine: 2, endLine: 4 },
+    });
+    expect(goWiki.wiki?.explanation?.facts.some((f) => f.kind === "documentation")).toBe(true);
+    expect(goWiki.wiki?.explanation?.facts.some((f) => f.kind === "calls")).toBe(true);
+
+    const classWiki = await engine.query(
+      root,
+      {
+        operation: "symbolWiki",
+        query: "HerdrSleep",
+        at: { path: "sleep.ts", line: 2, column: 14 },
+        symbol: { fileHash: digest(tsClass), phase: "details" },
+      },
+      signal,
+    );
+    expect(classWiki.wiki?.explanation?.facts.some((f) => f.kind === "member")).toBe(true);
+    expect(classWiki.evidence[0]?.path).toBe("runtime.ts");
   } finally {
     vi.unstubAllEnvs();
     await engine.close();

@@ -16,7 +16,7 @@ export function scanSnippet(
 ): string {
   const lang = language.toLowerCase();
   const jsLike = ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"].includes(lang);
-  const slash = jsLike || ["rs", "go", "java", "c", "cpp"].includes(lang);
+  const slash = jsLike || ["rs", "go", "java", "c", "cpp", "swift", "kt"].includes(lang);
   const hash = ["ps1", "py", "sh", "yaml", "yml", "toml"].includes(lang);
   const regexPrefix =
     /(?:^|[[(,=:!?&|;{}~+\-*%^<>]|\b(?:return|case|throw|in|of|typeof|void|delete|await|yield|else|do))$/;
@@ -39,8 +39,22 @@ export function scanSnippet(
             ? "-->"
             : null;
     if (end) {
-      const close = snippet.indexOf(end, i + (end === "-->" ? 4 : 2));
-      i = close < 0 ? snippet.length : close + end.length;
+      if (lang === "swift" || lang === "kt") {
+        let depth = 1;
+        i += 2;
+        while (depth && i < snippet.length) {
+          if (snippet.startsWith("/*", i)) depth++;
+          else if (snippet.startsWith("*/", i)) depth--;
+          else {
+            i++;
+            continue;
+          }
+          i += 2;
+        }
+      } else {
+        const close = snippet.indexOf(end, i + (end === "-->" ? 4 : 2));
+        i = close < 0 ? snippet.length : close + end.length;
+      }
       space = true;
       continue;
     }
@@ -106,7 +120,7 @@ export function scanSnippet(
       (c === String.fromCharCode(96) && lang !== "ps1")
     ) {
       const delimiter =
-        (lang === "py" || lang === "toml" || lang === "java") && snippet.startsWith(c.repeat(3), i)
+        ["py", "toml", "java", "swift", "kt"].includes(lang) && snippet.startsWith(c.repeat(3), i)
           ? c.repeat(3)
           : c;
       i += delimiter.length;

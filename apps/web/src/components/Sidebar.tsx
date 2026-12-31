@@ -260,6 +260,7 @@ import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "../reader/ReaderSidebarContent";
+import { closeReading } from "../reader/cards/readerCards";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -1151,29 +1152,81 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
 
+  const [manualScopeOverride, setManualScopeOverride] = useState<{
+    readonly repositoryKey: string | null;
+    readonly keys: readonly string[];
+  } | null>(null);
+  const scopeGroups = pickableProjectGroups(projectGroups);
+  const isSearchingThreads = threadSearchQuery.trim().length > 0;
+  const threads = useQuietThreadShells(isSearchingThreads);
+  const activeRepositoryProjectRef = (() => {
+    if (routeThreadRef !== null) {
+      const activeThread = threads.find(
+        (candidate) =>
+          candidate.environmentId === routeThreadRef.environmentId &&
+          candidate.id === routeThreadRef.threadId,
+      );
+      if (activeThread) {
+        return {
+          environmentId: activeThread.environmentId,
+          projectId: activeThread.projectId,
+        };
+      }
+    }
+    if (routeDraftThread) {
+      return {
+        environmentId: routeDraftThread.environmentId,
+        projectId: routeDraftThread.projectId,
+      };
+    }
+    return null;
+  })();
+  const activeRepositoryScopeKey =
+    activeRepositoryProjectRef === null
+      ? null
+      : (scopeGroups.find((group) =>
+          group.memberProjectRefs.some(
+            (ref) =>
+              ref.environmentId === activeRepositoryProjectRef.environmentId &&
+              ref.projectId === activeRepositoryProjectRef.projectId,
+          ),
+        )?.projectKey ?? null);
+
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
   const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
     clearSelection();
+    setManualScopeOverride({ repositoryKey: activeRepositoryScopeKey, keys });
     setPersistedProjectScopeKeys(keys);
     scrollSidebarToTop(sidebarContentRef.current);
   });
+  // Auto-scope the session list to the active repository until the user picks another scope
+  // for this repository; switching repositories returns to auto-scoping automatically.
+  if (
+    manualScopeOverride !== null &&
+    manualScopeOverride.repositoryKey !== activeRepositoryScopeKey
+  ) {
+    setManualScopeOverride(null);
+  }
+  const effectiveScopeInputKeys =
+    manualScopeOverride !== null && manualScopeOverride.repositoryKey === activeRepositoryScopeKey
+      ? manualScopeOverride.keys
+      : activeRepositoryScopeKey !== null
+        ? [activeRepositoryScopeKey]
+        : persistedProjectScopeKeys;
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
-  const scopeGroups = pickableProjectGroups(projectGroups);
   const {
     projectScopeKeys: chosenProjectScopeKeys,
     projectGroups: chosenProjectGroups,
     scopedProjectKeys: chosenScopeProjectKeys,
   } = resolveSidebarProjectScope({
     groups: projectGroups,
-    keys: persistedProjectScopeKeys,
+    keys: effectiveScopeInputKeys,
     settings: projectGroupingSettings,
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
-  const isSearchingThreads = threadSearchQuery.trim().length > 0;
-  const threads = useQuietThreadShells(isSearchingThreads);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1231,6 +1284,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // scope. Route changes arrive from history, links and the palette, and only this
   // component holds the project groups that decide a widening, so no single
   // navigation handler can make the write.
+  if (revealWidensScope && manualScopeOverride !== null) {
+    setManualScopeOverride(null);
+  }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a route reveal's widened project scope back to the persisted sidebar scope and clears selection
   useEffect(() => {
     if (!revealWidensScope) return;
@@ -1558,6 +1614,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   })();
 
   const navigateToThread = (threadRef: ScopedThreadRef, state?: HistoryState) => {
+    closeReading(threadRef);
     if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
       clearSelection();
     }
@@ -1606,6 +1663,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const navigateToDraft = (draftId: DraftId) => {
+    const draft = useComposerDraftStore.getState().getDraftSession(draftId);
+    if (draft) closeReading(scopeThreadRef(draft.environmentId, draft.threadId));
     clearSelection();
     if (isMobile) {
       setOpenMobile(false);

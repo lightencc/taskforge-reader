@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import type { WikiModelTier } from "@taskforge-reader/core";
 import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
 import framework from "../../../../../.agents/skills/reader-wiki/references/framework.json" with { type: "json" };
 
@@ -78,16 +79,18 @@ export const wikiSchemas = {
 export type WikiPlan = typeof wikiSchemas.plan.Type;
 export type Topic = typeof topic.Type;
 export type Article = typeof wikiSchemas.article.Type;
-export type WikiRequest = { task: keyof typeof wikiSchemas; prompt: string };
+export type WikiRequest = { task: keyof typeof wikiSchemas; tier: WikiModelTier; prompt: string };
 export type WriteWiki = (request: WikiRequest) => Promise<unknown>;
 
 export function wikiRequest(
   task: WikiRequest["task"],
+  tier: WikiModelTier,
   data: unknown,
   chapter = false,
 ): WikiRequest {
   return {
     task,
+    tier,
     prompt: [
       ...framework.common,
       ...framework[task],

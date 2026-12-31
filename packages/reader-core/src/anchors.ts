@@ -1,4 +1,4 @@
-import { normalizeCodeSnippet } from "./normalize.ts";
+import { hashNormalizedSnippet, normalizeCodeSnippet } from "./normalize.ts";
 import { hashNormalizedText, scanSnippet } from "./scanSnippet.ts";
 import type { CodeAnchor, LineRange, SymbolSpan, AnchorResolutionResult } from "./types.ts";
 
@@ -27,6 +27,12 @@ export function resolveCodeAnchor(
   if (context.content === null) return lost("File is missing");
   const path = context.resolvedPath ?? anchor.path;
   const lang = context.language ?? path.split(".").at(-1);
+  // Older Swift and Kotlin anchors included inline comments in the digest.
+  const expectedHash =
+    (lang === "swift" || lang === "kt") &&
+    hashNormalizedSnippet(anchor.snippet) === anchor.snippetHash
+      ? hashNormalizedSnippet(anchor.snippet, lang)
+      : anchor.snippetHash;
   const lines = context.content.split(/\r?\n/);
   const valid = ([s, e]: LineRange) =>
     Number.isSafeInteger(s) && Number.isSafeInteger(e) && s >= 1 && e >= s;
@@ -67,7 +73,7 @@ export function resolveCodeAnchor(
   const matches = (range: LineRange) => {
     if (range[1] > lines.length) return false;
     const value = windowText(range);
-    return value !== null && hashNormalizedText(value) === anchor.snippetHash;
+    return value !== null && hashNormalizedText(value) === expectedHash;
   };
   const resolved = (
     status: "exact" | "moved" | "changed",
@@ -94,12 +100,12 @@ export function resolveCodeAnchor(
   if (span && matches(search)) return resolved("moved", search, sym, "Symbol matches");
   const height = anchor.range[1] - anchor.range[0] + 1;
   let needle = normalizeCodeSnippet(anchor.snippet, lang);
-  if (!needle || hashNormalizedText(needle) !== anchor.snippetHash) {
+  if (!needle || hashNormalizedText(needle) !== expectedHash) {
     // Stored display snippets may be truncated. Recover the complete needle from its digest.
     needle = "";
     for (let first = search[0]; first + height - 1 <= search[1]; first++) {
       const text = windowText([first, first + height - 1]);
-      if (text && hashNormalizedText(text) === anchor.snippetHash) {
+      if (text && hashNormalizedText(text) === expectedHash) {
         needle = text;
         break;
       }

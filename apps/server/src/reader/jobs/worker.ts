@@ -21,6 +21,8 @@ import {
   scanRepository,
   supportsDependencies,
   wikiArchitecture,
+  wikiIntent,
+  wikiStructure,
   type WikiImport,
   type ScannedFile,
 } from "@taskforge-reader/analyzer";
@@ -29,6 +31,7 @@ import {
   deriveNodeStatus,
   extractLines,
   parseReaderYaml,
+  wikiModelsForJob,
   type AnchorStatus,
   type ArchitectureModel,
   type CodeAnchor,
@@ -41,6 +44,7 @@ import { validatePlan } from "./wikiArticle.ts";
 import { evidenceCatalog, gatherEvidence, safeWikiText } from "./wikiEvidence.ts";
 import { wikiRequest, type WikiPlan, type WikiRequest, type WriteWiki } from "./wikiWriting.ts";
 import {
+  type RevisionResume,
   type VersionedCheckpoint,
   type WikiProgressEvent,
   DEFAULT_WIKI_CONCURRENCY,
@@ -110,7 +114,11 @@ function send(
     | WikiProgressEvent
     | { phase: "anchors"; done: number; total: number; percent: number },
 ) {
-  process.stdout.write(JSON.stringify(message) + "\n");
+  process.stdout.write(
+    JSON.stringify(message)
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029") + "\n",
+  );
 }
 
 type ManagedDrafts = Record<
@@ -205,16 +213,16 @@ function verifiedSource(root: string, scan: Scan) {
   return { read, check, checkScope: (paths: readonly string[]) => checkScope(root, scan, paths) };
 }
 
-function wikiProtocol(scan: Scan, model: NonNullable<ReaderJobSnapshot["wikiModel"]>) {
+function wikiProtocol(scan: Scan, models: NonNullable<ReturnType<typeof wikiModelsForJob>>) {
   return digest([
     scan.wikiVersion,
     scan.commit,
     scan.sourceStamp,
-    model,
-    wikiRequest("plan", null),
-    wikiRequest("article", null),
-    wikiRequest("article", null, true),
-    wikiRequest("audit", null),
+    models,
+    wikiRequest("plan", "complex", null),
+    wikiRequest("article", "standard", null),
+    wikiRequest("article", "complex", null, true),
+    wikiRequest("audit", "complex", null),
   ]);
 }
 
@@ -224,22 +232,23 @@ function inspectJob(
   fresh?: ReturnType<typeof evidenceCatalog>,
 ) {
   const saved = store.getJob(jobId);
+  const models = saved ? wikiModelsForJob(saved.snapshot) : undefined;
   if (
     !saved ||
     saved.snapshot.kind !== "wiki-full" ||
     saved.snapshot.phase !== "failed" ||
     saved.snapshot.currentStage !== "behavior" ||
-    !saved.snapshot.wikiModel ||
+    !models ||
     saved.snapshot.recovery
   )
     throw new WikiFailure("checkpoint");
   const root = saved.repoRoot;
-  const model = saved.snapshot.wikiModel;
+  const model = models.standard;
   const read = <T>(key: string): T =>
     JSON.parse(String(store.getStage(jobId, "data:" + key)?.result_json));
   const scan = read<Scan>("scan");
   const protocol = store.getStage(jobId, "data:wiki-protocol");
-  if (protocol && protocol.result_json !== JSON.stringify(wikiProtocol(scan, model)))
+  if (protocol && protocol.result_json !== JSON.stringify(wikiProtocol(scan, models)))
     throw new WikiFailure("changed");
   const rev = currentRevision(root);
   const workspace = new ReaderWorkspace(root);
@@ -275,6 +284,7 @@ function inspectJob(
     dirty: scan.dirty,
     legacy: scan.wikiVersion === 4,
     model: [model.model, model.options?.[0]?.value].filter(Boolean).join(" · "),
+    models,
     catalog: fresh
       ? {
           ...catalog,
@@ -526,9 +536,49 @@ async function analyze(
     );
   };
   if (stage === "intent" || stage === "structure" || stage === "behavior" || stage === "redraft") {
-    if (!snapshot.wikiModel) throw new WikiFailure("model");
+    if (!snapshot.ai) {
+      const input = { files: scan.files, dirty: scan.dirty, rev, read: currentSource };
+      const intent =
+        incremental || stage === "intent" ? wikiIntent(input) : read<WikiPageDraft[]>("intent");
+      if (stage === "intent") return finish(intent, { detail: String(intent.length) });
+      const { architecture, fileImports } = read<Dependencies>("dependencies");
+      const structure =
+        stage === "behavior"
+          ? read<WikiPageDraft[]>("structure")
+          : wikiStructure(input, architecture, fileImports, intent);
+      if (stage === "structure") return finish(structure, { detail: String(structure.length) });
+      const drafts = [...structure, ...intent].filter(allowed);
+      const inputs = Object.fromEntries(drafts.map((page) => [page.id, digest(page)]));
+      const pages = drafts.filter(
+        (page) => !incremental || managed[page.id]?.input !== inputs[page.id],
+      );
+      checkSources();
+      return finish(
+        pages,
+        { detail: "0/" + pages.length },
+        {
+          inputs,
+          protectedSnapshot,
+          candidates: digest([jobId, scan.commit, pages]),
+        },
+      );
+    }
+    const models = wikiModelsForJob(snapshot);
+    if (!models) throw new WikiFailure("model");
+    const resumeRevision =
+      !snapshot.recheck && store.getStage(jobId, "data:resume-revision")
+        ? read<RevisionResume>("resume-revision")
+        : undefined;
+    if (
+      resumeRevision &&
+      (scan.wikiVersion !== 5 ||
+        !scan.sourceStamp ||
+        !store.getStage(jobId, "data:wiki-protocol") ||
+        !/^[1-9]\d*$/.test(String(store.getStage(jobId, "data:cost")?.result_json)))
+    )
+      return { error: "checkpoint" };
     if (stage !== "intent") {
-      const protocol = wikiProtocol(scan, snapshot.wikiModel);
+      const protocol = wikiProtocol(scan, models);
       const saved = store.getStage(jobId, "data:wiki-protocol");
       if (saved && saved.result_json !== JSON.stringify(protocol)) throw new WikiFailure("changed");
       if (!saved) persist({ "wiki-protocol": protocol });
@@ -560,11 +610,16 @@ async function analyze(
     if (stage === "intent")
       return finish({ files: catalog.paths.length }, { detail: String(catalog.paths.length) });
     const cached = (id: string, key: string) => store.getStage(id, "data:" + key)?.result_json;
+    if (resumeRevision?.failedPage) {
+      const key = "revision:" + resumeRevision.round + ":" + resumeRevision.failedPage;
+      if (cached(jobId, key) !== undefined && cached(jobId, "render-repair:" + key) === undefined)
+        throw new WikiFailure("checkpoint");
+    }
     const before =
       scan.previous && cached(scan.previous, "plan")
         ? read<WikiPlan>("plan", scan.previous)
         : undefined;
-    if ((snapshot.cacheOnly || snapshot.recheck) && !cached(jobId, "plan"))
+    if ((resumeRevision || snapshot.cacheOnly || snapshot.recheck) && !cached(jobId, "plan"))
       return { error: "checkpoint" };
     const recovery = snapshot.recovery;
     if (recovery) {
@@ -694,10 +749,25 @@ async function analyze(
         targets.size !== plan.pages.length)
     )
       return { error: "checkpoint" };
-    const model = snapshot.wikiModel;
+    const model = models.standard;
     const pages = await enrichWiki({
       jobId,
       ...(inspect && { reuse: inspect.lookup }),
+      ...(resumeRevision && { resumeRevision }),
+      readFailure: (key) => {
+        try {
+          const value = JSON.parse(String(cached(jobId, "wiki-diagnostic:" + key)));
+          return value && typeof value === "object" ? value : undefined;
+        } catch {
+          return undefined;
+        }
+      },
+      reserveRepair: (key, hash) => {
+        const marker = "render-repair:" + key;
+        if (cached(jobId, marker) !== undefined)
+          throw new WikiFailure("checkpoint-input:" + key.split(":")[2]);
+        persist({ [marker]: hash });
+      },
       legacy: scan.wikiVersion === 4 && !!snapshot.cacheOnly,
       cacheOnly: !!snapshot.cacheOnly,
       ...(snapshot.recheck && snapshot.review && { recheck: snapshot.review.keys }),
@@ -711,6 +781,7 @@ async function analyze(
       dirty: scan.dirty,
       write,
       model: [model.model, model.options?.[0]?.value].filter(Boolean).join(" · "),
+      models,
       startRecheck: (keys) => {
         for (const key of keys) recheck.set(key, null);
       },
@@ -721,10 +792,13 @@ async function analyze(
           if (raw !== undefined)
             recheck.set(key, NodeCrypto.createHash("sha256").update(String(raw)).digest("hex"));
         }
-        if (!raw) return undefined;
+        if (raw === undefined) return undefined;
         try {
-          return JSON.parse(String(raw)) as VersionedCheckpoint<T>;
+          const value = JSON.parse(String(raw)) as VersionedCheckpoint<T>;
+          if (resumeRevision && !value) throw new WikiFailure("checkpoint");
+          return value;
         } catch {
+          if (resumeRevision) throw new WikiFailure("checkpoint");
           return undefined;
         }
       },
@@ -735,7 +809,10 @@ async function analyze(
       diagnostic: (value) => {
         const prefix =
           "requestFingerprint" in value ? "wiki-diagnostic:" : "wiki-checkpoint-diagnostic:";
-        persist({ [prefix + value.checkpoint]: value });
+        const key = prefix + value.checkpoint;
+        if (resumeRevision && cached(jobId, key) !== undefined)
+          persist({ [key + ":" + sequence]: value });
+        else persist({ [key]: value });
       },
       progress: (event) => send(event),
     });
@@ -877,6 +954,7 @@ async function analyze(
     requiredSections: [],
   });
   for (const page of pages) {
+    if (!snapshot.ai) continue;
     const statuses = checks.resolutions[page.id];
     if (
       !page.audit ||

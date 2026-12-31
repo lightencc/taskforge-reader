@@ -222,7 +222,7 @@ export const ReaderSymbolWiki = Schema.Struct({
       key: snapshotId,
       facts: Schema.Array(
         Schema.Struct({
-          kind: Schema.Literals(["returns", "calls", "caller", "documentation"]),
+          kind: Schema.Literals(["returns", "calls", "caller", "documentation", "member"]),
           evidence: ReaderCodeEvidence,
         }),
       ),

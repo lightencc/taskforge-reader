@@ -1,13 +1,27 @@
+import * as Schema from "effect/Schema";
 import type { AnchorRevision, CodeAnchor, WikiPageDraft } from "@taskforge-reader/core";
 import { safeWikiText } from "./wikiEvidence.ts";
 import type { Article, Topic, WikiPlan } from "./wikiWriting.ts";
 
-const loopbackInlineUrl =
-  /^`https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::(?:\d+|\$\{[\w.]+\}|<[\w.-]+>)?)?(?:\/(?:(?!:\/\/)[^`\s@])*)?`$/i;
+const allowedInlineUrl =
+  /^`https?:\/\/(?:(?:localhost|127\.0\.0\.1|\[::1\])(?::(?:\d+|\$\{[\w.]+\}|<[\w.-]+>)?)?(?:\/(?:(?!:\/\/)[^`\s@])*)?|(?:<[\w.-]+>(?:<[\w.-]+>|\/[\w.<>/-]*)?)?)`$/i;
+const bareUrlWithHost = /https?:\/\/[^\s`'"<>()（）【】《》，。、；：！？]+/i;
 
 function hasForbiddenInlineUrl(part: string) {
   if (!/https?:\/\//i.test(part)) return false;
-  return !loopbackInlineUrl.test(part);
+  return !allowedInlineUrl.test(part);
+}
+
+export class ArticleRenderError extends Schema.TaggedError<ArticleRenderError>()(
+  "ArticleRenderError",
+  {
+    issue: Schema.Literals(["table", "source", "text", "diagram", "code", "body", "related"]),
+    message: Schema.String,
+  },
+) {}
+
+function renderError(issue: ArticleRenderError["issue"], message: string) {
+  return new ArticleRenderError({ issue, message });
 }
 
 function plain(value: string) {
@@ -20,11 +34,11 @@ function plain(value: string) {
     /[\r\n]|``/i.test(s) ||
     parts.some((part, i) =>
       i % 2 === 0
-        ? /https?:\/\/|\[\[|\[\^|\]\s*[([]|!\[|^#{1,6}\s|^\[.*?\]:/i.test(part)
+        ? bareUrlWithHost.test(part) || /\[\[|\[\^|\]\s*[([]|!\[|^#{1,6}\s|^\[.*?\]:/i.test(part)
         : hasForbiddenInlineUrl(part),
     )
   )
-    throw new Error("使用非空纯文本，避免链接或控制字符");
+    throw renderError("text", "使用非空纯文本，避免链接或控制字符");
   return s;
 }
 
@@ -91,12 +105,47 @@ export function formatArticleValidationError(raw: unknown, error: unknown): stri
   return message.slice(0, 360);
 }
 
-export function validatePlan(plan: WikiPlan, paths: readonly string[]) {
+function orderPlanPages(pages: readonly Topic[]): Topic[] {
+  const overview = pages.find((p) => p.key === "overview");
+  if (!overview) throw new Error("首项必须为 overview，过大的目录请合并相关内容");
+  const rest = pages.filter((p) => p !== overview);
+  const ordered: Topic[] = [overview];
+  const placed = new Set<string>([overview.key]);
+  let remaining = rest;
+  while (remaining.length) {
+    const next: Topic[] = [];
+    let progressed = false;
+    for (const p of remaining) {
+      if (!p.parent || placed.has(p.parent)) {
+        ordered.push(p);
+        placed.add(p.key);
+        progressed = true;
+      } else {
+        next.push(p);
+      }
+    }
+    if (!progressed) {
+      throw new Error("检查父子顺序、层级、重复标题和 key（存在未知父页或循环依赖）");
+    }
+    remaining = next;
+  }
+  return ordered;
+}
+
+export function validatePlan(
+  plan: WikiPlan,
+  paths: readonly string[],
+  options?: { requireArchitecture?: boolean },
+) {
+  if (!plan.pages.length || plan.pages.length > 60)
+    throw new Error("首项必须为 overview，过大的目录请合并相关内容");
+  const ordered = orderPlanPages(plan.pages);
+  const pathSet = new Set(paths);
   const ids = new Map<string, number>();
   const titles = new Set<string>();
-  if (plan.pages[0]?.key !== "overview" || plan.pages.length > 60)
-    throw new Error("首项必须为 overview，过大的目录请合并相关内容");
-  for (const p of plan.pages) {
+  const normalizedPages: Topic[] = [];
+  let filesChanged = false;
+  for (const p of ordered) {
     const depth = p.parent ? (ids.get(p.parent) ?? 3) + 1 : 1;
     if (
       depth > 3 ||
@@ -107,14 +156,44 @@ export function validatePlan(plan: WikiPlan, paths: readonly string[]) {
       /(?:复核记录|原始记录在|quality-review|^项目目标与说明 · )/i.test(p.title) ||
       (p.kind === "overview") !== (p.key === "overview")
     )
-      throw new Error("检查父子顺序、层级、重复标题和 key");
-    if (!p.files.some((f) => paths.includes(f)))
-      throw new Error(p.key + " 必须从文件清单选择实际存在的文件");
+      throw new Error(`检查父子顺序、层级、重复标题和 key（出错页面：${p.key}）`);
+    let pageFiles = p.files;
+    if (!pageFiles.some((f) => pathSet.has(f))) {
+      const cleaned = pageFiles.map((f) => f.trim().replace(/^\.\//, "").replace(/\/+$/, ""));
+      const exact = cleaned.filter((f) => pathSet.has(f));
+      const expanded = exact.length
+        ? exact
+        : cleaned
+            .flatMap((dir) =>
+              dir ? paths.filter((candidate) => candidate.startsWith(dir + "/")).slice(0, 6) : [],
+            )
+            .slice(0, 8);
+      if (!expanded.length) throw new Error(p.key + " 必须从文件清单选择实际存在的文件");
+      pageFiles = [...new Set(expanded)];
+      filesChanged = true;
+    }
     ids.set(p.key, depth);
     titles.add(plain(p.title));
     plain(p.goal);
+    normalizedPages.push(pageFiles === p.files ? p : { ...p, files: pageFiles });
   }
-  return plan;
+  if (options?.requireArchitecture && paths.length >= 200 && normalizedPages.length >= 8) {
+    const hasArchitectureChapter = normalizedPages.some(
+      (p) =>
+        !p.parent &&
+        p.kind === "architecture" &&
+        (p.key === "architecture" ||
+          /^(?:系统|整体|总体)?架构(?:设计|总览)?$/.test(plain(p.title))),
+    );
+    if (!hasArchitectureChapter) {
+      throw new Error(
+        "大中型仓库必须包含独立的一级「架构设计」章节（key=architecture、kind=architecture、parent 为空字符串，紧接在项目总览之后），并将系统分层、跨模块边界与「架构不变性与设计决策」归入其下",
+      );
+    }
+  }
+  return !filesChanged && normalizedPages.every((p, i) => p === plan.pages[i])
+    ? plan
+    : { ...plan, pages: normalizedPages };
 }
 
 export function renderArticle(
@@ -127,37 +206,41 @@ export function renderArticle(
 ) {
   const anchors: CodeAnchor[] = [];
   function cite(ids: readonly number[]) {
-    if (!ids.length) throw new Error("每条事实需要证据");
+    if (!ids.length) throw renderError("source", "每条事实需要证据");
     return [...new Set(ids)]
       .map((id) => {
         const anchor = evidence[id - 1];
-        if (!anchor) throw new Error("无效的来源编号 " + id);
+        if (!anchor) throw renderError("source", "无效的来源编号 " + id);
         const i = anchors.indexOf(anchor);
         return "[^" + (i < 0 ? anchors.push(anchor) : i + 1) + "]";
       })
       .join("");
   }
   const blocks: string[] = [];
-  const claim = (fact: { text: string; sources: readonly number[] }) => {
-    const text = plain(fact.text);
-    if (/可从.{1,100}核对|^.{1,90}文件定义了/.test(text)) throw new Error("请直接解释机制与结果");
-    const refs = cite(fact.sources);
+  const citeSentences = (text: string, refs: string) => {
     const parts = text.split(/(`[^`]*`)/);
-    let hasTrailing = false;
     const cited = parts
       .map((part, i) => {
         if (i % 2) return part;
-        return part.replace(/([。！？!?])([”’」』]?)(?=\s*\S)/g, (_, p, q) => p + q + refs);
+        return part.replace(
+          /([。！？!?]|\.(?=\s+\S))([”’」』]?)(?=\s*\S)/g,
+          (_, p, q) => p + q + refs,
+        );
       })
       .join("");
-    hasTrailing = cited.endsWith(refs);
-    return hasTrailing ? cited : cited + refs;
+    return cited.endsWith(refs) ? cited : cited + refs;
+  };
+  const claim = (fact: { text: string; sources: readonly number[] }) => {
+    const text = plain(fact.text);
+    if (/可从.{1,100}核对|^.{1,90}文件定义了/.test(text))
+      throw renderError("body", "请直接解释机制与结果");
+    return citeSentences(text, cite(fact.sources));
   };
   const cell = (s: string) => plain(s).replaceAll("|", "\\|");
   if (!article.sections.length || !article.sections.some((s) => s.paragraphs.some((p) => p.length)))
-    throw new Error("缺少正文");
+    throw renderError("body", "缺少正文");
   if (topic.kind === "overview" && !article.sections.some((s) => s.diagram))
-    throw new Error("总览需要系统架构图");
+    throw renderError("diagram", "总览需要系统架构图");
   for (const section of article.sections) {
     blocks.push("## " + plain(section.heading));
     for (const paragraph of section.paragraphs)
@@ -171,7 +254,7 @@ export function renderArticle(
         !t.rows.length ||
         t.rows.some((r) => r.cells.length !== t.headers.length)
       )
-        throw new Error("表格的列数应一致");
+        throw renderError("table", "表格的列数应一致");
       const row = (cells: readonly string[], refs = "") =>
         "| " + cells.map(cell).join(" | ") + refs + " |";
       blocks.push(
@@ -194,7 +277,7 @@ export function renderArticle(
           codeText,
         )
       )
-        throw new Error("代码片段需简短（不超过 28 行）、不含围栏或敏感凭据");
+        throw renderError("code", "代码片段需简短（不超过 28 行）、不含围栏或敏感凭据");
       const lang = c.lang
         .trim()
         .replace(/[^a-z0-9_+-]/gi, "")
@@ -208,7 +291,8 @@ export function renderArticle(
     }
     const d = section.diagram;
     if (!d) continue;
-    if (d.nodes.length > 30 || !d.edges.length) throw new Error("图需要连线，节点不超过 30 个");
+    if (d.nodes.length > 30 || !d.edges.length)
+      throw renderError("diagram", "图需要连线，节点不超过 30 个");
     const label = (s: string) =>
       plain(s)
         .replace(/[^\p{L}\p{N} ._()，、／/:=-]/gu, " ")
@@ -237,7 +321,7 @@ export function renderArticle(
     ];
     const nodeNames = d.nodes.map((n) => {
       const name = label(n);
-      if (!name) throw new Error("图中节点缺少名称");
+      if (!name) throw renderError("diagram", "图中节点缺少名称");
       return name;
     });
     const nodes = nodeNames.map((_, i) => "n" + (i + 1));
@@ -255,10 +339,10 @@ export function renderArticle(
     if ((d.type === "flowchart" || d.type === "er") && d.groups.length) {
       d.groups.forEach((group, gi) => {
         const gTitle = label(group.title);
-        if (!gTitle) throw new Error("图分组缺少标题");
+        if (!gTitle) throw renderError("diagram", "图分组缺少标题");
         const members = [...new Set(group.nodes)].filter((idx) => {
           if (idx < 1 || idx > d.nodes.length || grouped.has(idx))
-            throw new Error("图分组节点序号无效或重复");
+            throw renderError("diagram", "图分组节点序号无效或重复");
           grouped.add(idx);
           return true;
         });
@@ -274,7 +358,8 @@ export function renderArticle(
     for (const e of d.edges) {
       const a = nodes[e.from - 1],
         b = nodes[e.to - 1];
-      if (!a || !b || !e.sources.length) throw new Error("连线必须有依据且使用 1 开始的节点序号");
+      if (!a || !b || !e.sources.length)
+        throw renderError("diagram", "连线必须有依据且使用 1 开始的节点序号");
       const action = label(e.label);
       const dashed = e.style === "dashed";
       // Entity references do not imply a particular cardinality.
@@ -290,13 +375,14 @@ export function renderArticle(
     blocks.push(
       "### " + title,
       ["```mermaid", ...lines, "```"].join("\n"),
-      "图例：" + legend + refs,
-      plain(d.caption) + refs,
+      citeSentences("图例：" + legend, refs),
+      citeSentences(plain(d.caption), refs),
     );
   }
   const related = new Map<string, string>();
   for (const r of article.related) {
-    if (!plan.pages.some((p) => p.key === r.key)) throw new Error("无效的关联页面 " + r.key);
+    if (!plan.pages.some((p) => p.key === r.key))
+      throw renderError("related", "无效的关联页面 " + r.key);
     if (r.key !== topic.key) related.set(r.key, plain(r.reason));
   }
   for (const p of plan.pages) {

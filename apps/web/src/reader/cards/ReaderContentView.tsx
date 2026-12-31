@@ -1,3 +1,5 @@
+import { CodemapHome, type GenerateMap } from "../paths/CodemapHome";
+import { SymbolWikiPanel } from "../SymbolWikiPanel";
 import { AtlasView, useAtlasLabels } from "../atlas/AtlasView";
 import { displayName } from "./readerText";
 import { ReaderModelView } from "../model";
@@ -9,6 +11,8 @@ import { ProjectionView } from "../ProjectionView";
 import type { ReaderContentRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import type { ReaderWorkspace } from "../readerContent";
+import type { ReaderModelPickerConfig } from "../readerModelPicker";
+import type { ReaderWorkProgress } from "../readerWorkProgress";
 
 export interface ReaderContentProps {
   workspace: ReaderWorkspace;
@@ -52,8 +56,8 @@ export function useReaderLabel(content: ReaderContentRef) {
       return { typeLabel: gt`History`, title: gt`Reading path` };
     case "codemaps":
       return {
-        typeLabel: gt`System map`,
-        title: content.location || content.question || gt`System map`,
+        typeLabel: gt`Code map`,
+        title: content.target?.name || content.location || content.question || gt`Code map`,
       };
   }
 }
@@ -64,9 +68,17 @@ export function ReaderContentView({
   open,
   onAsk,
   onBackground,
+  onGenerate,
+  workProgress,
+  modelPicker,
+  onOpenProgress,
 }: ReaderContentProps & {
   onAsk?: ((text: string) => void) | undefined;
   onBackground?: () => void;
+  onGenerate?: GenerateMap | undefined;
+  workProgress?: ReaderWorkProgress | undefined;
+  modelPicker?: ReaderModelPickerConfig | undefined;
+  onOpenProgress?: (() => void) | undefined;
 }) {
   switch (content.kind) {
     case "atlas":
@@ -114,16 +126,18 @@ export function ReaderContentView({
     case "pr-report":
       return <ProjectionView workspace={workspace} content={content} open={open} />;
     case "codemaps":
-      return (
-        <AtlasView
+      return content.target ? (
+        <SymbolWikiPanel workspace={workspace} target={content.target} />
+      ) : (
+        <CodemapHome
           workspace={workspace}
-          content={{
-            kind: "atlas",
-            view: "map",
-            ...(content.location ? { focus: content.location } : {}),
-          }}
+          content={content}
           open={open}
+          onGenerate={onGenerate}
           onAsk={onAsk}
+          workProgress={workProgress}
+          modelPicker={modelPicker}
+          onOpenProgress={onOpenProgress}
         />
       );
   }

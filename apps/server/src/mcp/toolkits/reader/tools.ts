@@ -134,7 +134,7 @@ const ReaderListNotesTool = Tool.make("reader_list_notes", {
 
 const ReaderStartTourTool = Tool.make("reader_start_tour", {
   description:
-    "Start a guided reading tour in this thread. Give ordered steps with workspace-relative code anchors (1-based lines) and optional questions. Plan or approval-required mode keeps it temporary. Otherwise saves a new .reader/tours/<tourId>.yaml.",
+    "Start a guided reading tour in this thread. Give ordered steps with workspace-relative code anchors (1-based lines) and optional questions. For a Codemap add codemap.question, scope, answer (text and step refs), chapters with branches (path is an ordered list of hierarchical call/execution path segments whose shared prefixes render as an interactive call tree, and refs contains step IDs at that branch). Give the decisive answer first. Use up to 50 ordered steps with unique id, title, summary explaining what to notice, transition from the previous step, and one anchor with an exact short snippet from current source. Include each ID in exactly one branch, independently of reading order. Never infer a negative from one missing call. Codemaps are temporary. Plan or approval-required mode keeps ordinary tours temporary. Otherwise saves a new .reader/tours/<tourId>.yaml.",
   parameters: ReaderTourInput,
   success: ReaderTourResult,
   failure: OrchestratorMcpFailure,

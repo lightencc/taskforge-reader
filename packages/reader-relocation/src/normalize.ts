@@ -12,7 +12,7 @@ export function language(path = "") {
 const jsLanguages = new Set("js jsx ts tsx mjs cjs mts cts javascript typescript".split(" "));
 const slashLanguages = new Set([
   ...jsLanguages,
-  ..."c h cc cpp c++ hpp java go rs rust".split(" "),
+  ..."c h cc cpp c++ hpp java go rs rust swift kt".split(" "),
 ]);
 const hashLanguages = new Set(
   "py python ps1 psm1 powershell yaml yml sh bash zsh shell".split(" "),
@@ -33,9 +33,10 @@ export function scanSource(
   const slash = slashLanguages.has(lang);
   const hash = hashLanguages.has(lang);
   const powershell = ["ps1", "psm1", "powershell"].includes(lang);
-  const python = ["python", "py"].includes(lang);
+  const tripleQuotes = ["python", "py", "swift", "kt"].includes(lang);
   let quote = "";
   let blockEnd = "";
+  let nested = 0;
   let codeTail = "";
   const pushTail = (token: string) => {
     codeTail = (codeTail + token).slice(-32);
@@ -47,9 +48,18 @@ export function scanSource(
       const ch = line[i]!;
       if (blockEnd) {
         const end = line.indexOf(blockEnd, i);
+        if (lang === "swift" || lang === "kt") {
+          const open = line.indexOf("/*", i);
+          if (open !== -1 && (end === -1 || open < end)) {
+            nested++;
+            i = open + 2;
+            continue;
+          }
+        }
         if (end === -1) break;
         i = end + blockEnd.length;
-        blockEnd = "";
+        if (nested) nested--;
+        else blockEnd = "";
       } else if (quote) {
         let width = 1;
         if (line.startsWith(quote, i)) {
@@ -104,7 +114,7 @@ export function scanSource(
           i += 1;
         }
       } else if (ch === "'" || ch === '"' || (slash && ch === "\u0060")) {
-        quote = python && line.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch;
+        quote = tripleQuotes && line.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch;
         result += maskStrings ? "_".repeat(quote.length) : quote;
         i += quote.length;
       } else if (!maskStrings && /\s/.test(ch)) {

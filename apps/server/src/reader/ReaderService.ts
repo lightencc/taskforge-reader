@@ -789,7 +789,7 @@ const make = Effect.gen(function* () {
   return ReaderService.of({
     ...jobs.handlers,
     ...notes,
-    ...(yield* makeReaderPaths()),
+    ...(yield* makeReaderPaths(resolveCodeRef)),
     ...events,
     ...model,
     ...(yield* makeCodeIntelligence(readerDb.stateDir)),

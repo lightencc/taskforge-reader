@@ -48,6 +48,11 @@ function Workspace() {
         repositoryName="Reader"
         read={() => null}
         git={Changes}
+        footerNav={
+          <button type="button" onClick={() => select(report)}>
+            Notes
+          </button>
+        }
         open={(ref) => {
           if (ref.kind === "pr-report") select(ref);
         }}
@@ -64,9 +69,12 @@ function Workspace() {
 
 it("keeps the thread mounted and hands a fullscreen Git selection back to the center", async () => {
   await using screen = await render(<Workspace />);
-  await screen.getByRole("button", { name: "Conversation history" }).click();
+  await expect.element(screen.getByRole("button", { name: "Notes" })).toBeVisible();
+  const history = screen.getByRole("tab", { name: "Threads" });
+  await history.click();
   const draft = screen.getByRole("textbox").element();
-  await screen.getByText("Git", { exact: true }).click();
+  await screen.getByRole("tab", { name: "Git" }).click();
+  await expect.element(screen.getByRole("button", { name: "Notes" })).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Maximize panel" }).click();
   await expect.element(page.getByRole("dialog")).toBeVisible();
   await userEvent.keyboard("{Escape}");
@@ -74,7 +82,9 @@ it("keeps the thread mounted and hands a fullscreen Git selection back to the ce
   await screen.getByRole("button", { name: "Maximize panel" }).click();
   await page.getByRole("dialog").getByText("Checkout changes").click();
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-  await screen.getByText("Repository reading", { exact: true }).click();
+  await screen.getByRole("tab", { name: "Reading" }).click();
+  await expect.element(screen.getByRole("button", { name: "Notes" })).toBeVisible();
+  await history.click();
   expect(screen.getByRole("textbox").element()).toBe(draft);
   await screen.getByRole("button", { name: /Order flow/ }).click();
   await expect.element(screen.getByRole("status")).toHaveTextContent("42");

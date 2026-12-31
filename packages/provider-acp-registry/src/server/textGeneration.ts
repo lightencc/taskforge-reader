@@ -102,7 +102,7 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
       effect.pipe(
         Effect.scoped,
         Effect.timeoutOrElse({
-          duration: TIMEOUT,
+          duration: request.operation === "generateWiki" ? "10 minutes" : TIMEOUT,
           orElse: () =>
             Effect.fail(
               new TextGenerationError({

@@ -1,4 +1,5 @@
 import "./reading.css";
+import type { GenerateMap } from "../paths/CodemapHome";
 import { resolveComposerDraftKey, useComposerDraftStore } from "~/composerDraftStore";
 import { readerQuestions } from "../readerCodeRefContext";
 import { useModel, findNode } from "../model/model";
@@ -23,10 +24,13 @@ import {
   ArrowRightIcon,
   ChevronRightIcon,
   ChevronsDownUpIcon,
-  MessageSquarePlusIcon,
   MinusIcon,
   PanelRightOpenIcon,
 } from "lucide-react";
+import { createCodemapContextRecord, setReaderChatMode } from "../readerComposerMode";
+import type { ReaderModelPickerConfig } from "../readerModelPicker";
+import { ReaderWorkProgressStrip, type ReaderWorkProgress } from "../readerWorkProgress";
+import { ReaderFloatingChatBar } from "./ReaderFloatingChatBar";
 import { use, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "~/components/chat/composerFocusRedirect";
@@ -47,6 +51,13 @@ interface ChatProps {
   listRef: RefObject<LegendListRef | null>;
   composerRef: ComposerHandleRef;
   inset: number;
+  isWorking?: boolean | undefined;
+  workProgress?: ReaderWorkProgress | undefined;
+  modelPicker?: ReaderModelPickerConfig | undefined;
+  generateMap?: GenerateMap | undefined;
+  sendOpenMessage?:
+    | ((prompt: string, records?: readonly UnknownContextRecord[]) => Promise<void>)
+    | undefined;
 }
 
 export function ReaderCenter({ reader, ...chat }: ChatProps & { reader: ReaderChat | null }) {
@@ -103,6 +114,11 @@ function ReadingPane({
   listRef,
   composerRef,
   inset,
+  isWorking,
+  workProgress,
+  modelPicker,
+  generateMap,
+  sendOpenMessage,
 }: ChatProps & {
   threadKey: string;
   workspace: ReaderWorkspace;
@@ -199,6 +215,10 @@ function ReadingPane({
         capture: true,
         when: (event) =>
           event.key === "Escape" &&
+          !(
+            event.target instanceof Element &&
+            event.target.closest("[data-codemap-guide],[data-reader-floating-chat]")
+          ) &&
           !event.isComposing &&
           event.keyCode !== 229 &&
           !view.document.querySelector(
@@ -214,6 +234,7 @@ function ReadingPane({
     );
   }, [reading, setReading, background, view, showChat]);
 
+  const { notes } = useNotes(workspace);
   if (!reading || !content) return null;
   const { stack, index } = reading;
   const open = (next: ReaderContentRef) => {
@@ -223,25 +244,18 @@ function ReadingPane({
       index: index + 1,
     });
   };
-  const ask = (title: string, note?: UnknownContextRecord) => {
-    setChatPage(positionKey);
-    const last = lastQuestion.current;
-    if (
-      last?.page === positionKey &&
-      useComposerDraftStore
-        .getState()
-        .getComposerDraft(draftTarget)
-        ?.readerRecords?.some((r) => r.contextId === last.id)
-    )
-      return;
+  const activeNote =
+    content.kind === "notes" && content.noteId
+      ? notes.find((n) => n.id === content.noteId)
+      : undefined;
+  const repoName = workspace.workspaceRoot.split(/[\\/]/).filter(Boolean).at(-1) || gt`repository`;
+  const buildContextNote = (title: string, note?: UnknownContextRecord) => {
     const page = scroller.current?.querySelector<HTMLElement>(
       "[data-reader-node-id], [data-reader-atlas]",
     );
     const nodeId =
       page?.dataset.readerNodeId ??
       (content.kind === "wiki-page" || content.kind === "diagram" ? content.nodeId : undefined);
-    if (typeof workspace.draftTarget !== "string" && nodeId)
-      void recordReaderAction(workspace, { kind: "ask", nodeId });
     const selection = view.getSelection();
     const excerpt =
       selection?.rangeCount &&
@@ -270,6 +284,22 @@ function ReadingPane({
           body: "",
         },
       });
+    return { nodeId, source, excerpt, record };
+  };
+  const ask = (title: string, note?: UnknownContextRecord) => {
+    setChatPage(positionKey);
+    const last = lastQuestion.current;
+    if (
+      last?.page === positionKey &&
+      useComposerDraftStore
+        .getState()
+        .getComposerDraft(draftTarget)
+        ?.readerRecords?.some((r) => r.contextId === last.id)
+    )
+      return;
+    const { nodeId, source, excerpt, record } = buildContextNote(title, note);
+    if (typeof workspace.draftTarget !== "string" && nodeId)
+      void recordReaderAction(workspace, { kind: "ask", nodeId });
     lastQuestion.current = { page: positionKey, id: record.contextId };
     if (
       !invokeCodeRefAsk(
@@ -281,6 +311,36 @@ function ReadingPane({
         ensureLeadingBoundary: true,
       });
     }
+  };
+  const submitFloatingChat = async (prompt: string, mode: "ask" | "codemap") => {
+    if (mode === "codemap") {
+      const request = createCodemapContextRecord(gt`Codemap`);
+      if (sendOpenMessage) {
+        await sendOpenMessage(prompt, [request]);
+        setChatPage(positionKey);
+        return;
+      }
+      if (generateMap) {
+        await generateMap(prompt, request);
+        setChatPage(positionKey);
+        return;
+      }
+      setReaderChatMode(draftTarget, "codemap");
+      setChatPage(positionKey);
+      composerRef.current?.insertTextAtEnd(prompt, { ensureLeadingBoundary: true });
+      return;
+    }
+    if (sendOpenMessage) {
+      const { nodeId, record } = buildContextNote(repoName);
+      if (typeof workspace.draftTarget !== "string" && nodeId)
+        void recordReaderAction(workspace, { kind: "ask", nodeId });
+      const attachContext = content.kind === "wiki-page" || content.kind === "tour";
+      await sendOpenMessage(prompt, attachContext ? [record] : undefined);
+      setChatPage(positionKey);
+      return;
+    }
+    setChatPage(positionKey);
+    composerRef.current?.insertTextAtEnd(prompt, { ensureLeadingBoundary: true });
   };
 
   const collapse = () => {
@@ -313,7 +373,7 @@ function ReadingPane({
           >
             <ArrowRightIcon />
           </Button>
-          <Breadcrumb content={content} workspace={workspace} ask={ask} showChat={showChat} />
+          <Breadcrumb content={content} workspace={workspace} />
           <Button
             variant="ghost"
             size="sm"
@@ -329,12 +389,16 @@ function ReadingPane({
           key={positionKey}
           ref={mountPage}
           data-reader-scroll=""
-          className="min-h-0 flex-1 overflow-auto overscroll-contain pb-20"
+          className={
+            content.kind === "tour"
+              ? "min-h-0 flex-1 overflow-auto overscroll-contain"
+              : "min-h-0 flex-1 overflow-auto overscroll-contain pb-28"
+          }
           onPointerDown={() => {
             if (showChat) setChatPage(null);
           }}
         >
-          <div>
+          <div className={content.kind === "tour" ? "h-full" : undefined}>
             <ReaderContentView
               workspace={workspace}
               content={content}
@@ -343,10 +407,47 @@ function ReadingPane({
                 setChatPage(positionKey);
                 composerRef.current?.insertTextAtEnd(text, { ensureLeadingBoundary: true });
               }}
+              onGenerate={
+                generateMap &&
+                (async (prompt, request) => {
+                  await generateMap(prompt, request);
+                  setChatPage(positionKey);
+                })
+              }
+              workProgress={workProgress}
+              modelPicker={modelPicker}
+              onOpenProgress={() => setChatPage(positionKey)}
               onBackground={collapse}
             />
           </div>
         </div>
+        {!showChat && !(content.kind === "codemaps" && !content.target) && (
+          <ReaderFloatingChatBar
+            draftTarget={draftTarget}
+            repoName={repoName}
+            isCodemapView={content.kind === "tour"}
+            isWorking={isWorking}
+            workProgress={workProgress}
+            modelPicker={modelPicker}
+            canSend={true}
+            onSubmit={submitFloatingChat}
+            onOpenConversation={() =>
+              ask(
+                activeNote ? noteSource(activeNote.anchor) : repoName,
+                activeNote ? noteRecord(activeNote.anchor, activeNote) : undefined,
+              )
+            }
+          />
+        )}
+        {!showChat && content.kind === "codemaps" && !content.target && workProgress?.working && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-4">
+            <ReaderWorkProgressStrip
+              progress={workProgress}
+              onExpand={() => setChatPage(positionKey)}
+              className="pointer-events-auto max-w-xl shadow-xl backdrop-blur-md"
+            />
+          </div>
+        )}
       </section>
       {showChat && (
         <div
@@ -377,13 +478,9 @@ function ReadingPane({
 function Breadcrumb({
   content,
   workspace,
-  ask,
-  showChat,
 }: {
-  showChat: boolean;
   content: ReaderContentRef;
   workspace: ReaderWorkspace;
-  ask: (title: string, note?: UnknownContextRecord) => void;
 }) {
   const gt = useGT();
   const { typeLabel, title: fallback } = useReaderLabel(content);
@@ -438,28 +535,6 @@ function Breadcrumb({
       >
         <PanelRightOpenIcon />
       </Button>
-      {!showChat && (
-        <div className="absolute end-4 bottom-4 z-10 rounded-xl shadow-lg">
-          <Button
-            aria-label={gt`Ask about this content`}
-            title={gt`Ask about this content`}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => ask(title, note ? noteRecord(note.anchor, note) : undefined)}
-          >
-            <MessageSquarePlusIcon />
-            {gt`Ask AI`}
-          </Button>
-        </div>
-      )}
     </>
   );
-}
-
-export function renderReaderCenter(
-  reader: ReaderChat | null,
-  listRef: ChatProps["listRef"],
-  composerRef: ChatProps["composerRef"],
-  inset: number,
-) {
-  return <ReaderCenter reader={reader} listRef={listRef} composerRef={composerRef} inset={inset} />;
 }

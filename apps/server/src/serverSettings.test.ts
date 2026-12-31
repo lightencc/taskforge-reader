@@ -120,6 +120,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const fs = yield* FileSystem.FileSystem;
         const provider = ProviderInstanceId.make("codex_work");
         const patch = {
+          wikiModelSelection: {
+            instanceId: provider,
+            model: "astra",
+            options: [{ id: "reasoningEffort", value: "high" }],
+          },
+          wikiSimpleModelSelection: { instanceId: provider, model: "mini" },
+          wikiComplexModelSelection: { instanceId: provider, model: "max" },
           favorites: [{ provider, model: "sol" }],
           providerModelPreferences: {
             [provider]: { hiddenModels: ["astra"], modelOrder: ["sol"] },
@@ -128,11 +135,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const changes = yield* service.subscribeChanges;
         yield* service.updateSettings(patch);
         const received = Option.getOrThrow(yield* Stream.runHead(changes));
+        assert.deepEqual(received.wikiModelSelection, patch.wikiModelSelection);
+        assert.deepEqual(received.wikiSimpleModelSelection, patch.wikiSimpleModelSelection);
+        assert.deepEqual(received.wikiComplexModelSelection, patch.wikiComplexModelSelection);
         assert.deepEqual(received.favorites, patch.favorites);
         assert.deepEqual(received.providerModelPreferences, patch.providerModelPreferences);
         const saved = yield* decodeServerSettingsJson(
           yield* fs.readFileString(config.settingsPath),
         );
+        assert.deepEqual(saved.wikiModelSelection, patch.wikiModelSelection);
+        assert.deepEqual(saved.wikiSimpleModelSelection, patch.wikiSimpleModelSelection);
+        assert.deepEqual(saved.wikiComplexModelSelection, patch.wikiComplexModelSelection);
         assert.deepEqual(saved.favorites, patch.favorites);
         assert.deepEqual(saved.providerModelPreferences, patch.providerModelPreferences);
         const hidden = yield* service.updateSettings({

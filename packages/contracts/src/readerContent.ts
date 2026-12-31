@@ -49,6 +49,16 @@ export const ReaderContentRef = Schema.Union([
   ReaderAtlasRef,
   Schema.Struct({
     kind: Schema.Literal("codemaps"),
+    target: Schema.optionalKey(
+      Schema.Struct({
+        workspaceRoot: TrimmedNonEmptyString,
+        path: TrimmedNonEmptyString,
+        name: TrimmedNonEmptyString,
+        line: PositiveInt,
+        column: PositiveInt,
+        fileHash: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+      }),
+    ),
     question: Schema.optionalKey(Schema.String),
     location: Schema.optionalKey(Schema.String),
   }),

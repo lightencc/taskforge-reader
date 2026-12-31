@@ -372,7 +372,9 @@ describe("sidebar render isolation", () => {
 
     const rowRenders = () => vi.mocked(SortableThreadRow).mock.calls.length;
     const beforeOpen = rowRenders();
-    await userEvent.click(screen.getByRole("combobox", { name: "Projects", exact: true }));
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Projects: project-000", exact: true }),
+    );
     const searchInput = page.getByPlaceholder("Search projects...");
     await expect.element(searchInput).toBeVisible();
 
@@ -397,7 +399,7 @@ describe("sidebar render isolation", () => {
       const activeId = searchInputEl.getAttribute("aria-activedescendant");
       expect(activeId).toBeTruthy();
       const activeOption = document.getElementById(activeId!);
-      expect(activeOption?.textContent).toContain("project-000");
+      expect(activeOption?.textContent).toContain("project-001");
       activeIdBeforeScroll = activeId!;
     });
 
@@ -424,7 +426,7 @@ describe("sidebar render isolation", () => {
     expect(searchInputEl.getAttribute("aria-activedescendant")).toBe(activeIdBeforeScroll);
     const activeOptionAfterScroll = document.getElementById(activeIdBeforeScroll);
     expect(activeOptionAfterScroll).not.toBeNull();
-    expect(activeOptionAfterScroll?.textContent).toContain("project-000");
+    expect(activeOptionAfterScroll?.textContent).toContain("project-001");
     // Only the active row stays pinned offscreen; neighboring top rows still unmount.
     expect(
       Array.from(document.querySelectorAll('[data-slot="combobox-item"]')).some((item) =>

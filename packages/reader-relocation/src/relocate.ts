@@ -56,7 +56,11 @@ export function relocateAnchor(
     return lost(target.commitReachable === false ? "commit-unreachable" : "file-missing");
   const captured = scanSource(anchor.snippet, anchor.path);
   const needle = captured.filter(Boolean).join(" ");
-  const fullSnippet = computeSnippetHash(needle) === anchor.snippetHash;
+  const fullSnippet =
+    computeSnippetHash(needle) === anchor.snippetHash ||
+    (needle.length > 0 &&
+      /\.(swift|kt)$/i.test(anchor.path) &&
+      computeSnippetHash(normalizeSnippet(anchor.snippet)) === anchor.snippetHash);
   let result: RelocationResult | undefined;
   let beyond = false;
   for (const { path, content } of files) {

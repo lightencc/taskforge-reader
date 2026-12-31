@@ -103,7 +103,7 @@ type ReaderCodeRefTarget = Omit<ReaderSurface, "id" | "kind" | "subkind"> & {
   readonly keepTab?: boolean;
 };
 
-function readerCodeRefSurface({ keepTab, ...target }: ReaderCodeRefTarget): ReaderSurface {
+export function readerCodeRefSurface({ keepTab, ...target }: ReaderCodeRefTarget): ReaderSurface {
   const id = JSON.stringify([
     target.path,
     target.startLine,

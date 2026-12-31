@@ -55,7 +55,10 @@ it.effect.each(["openai", "xai", "elevenlabs"] as const)(
           .transcribe(provider, pcm, {
             ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
             speechLanguage: "en",
-            speechCustomWords: ["T3 Code", ...words].map((term) => ({ term, aliases: [] })),
+            speechCustomWords: ["TaskForge Reader", ...words].map((term) => ({
+              term,
+              aliases: [],
+            })),
             speechHints: ["Server"],
           })
           .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
@@ -94,7 +97,11 @@ it.effect.each(["openai", "xai", "elevenlabs"] as const)(
           provider
         ],
       );
-      expect(form.getAll(fields.keyterms)).toEqual(["Server", "T3 Code", ...words.slice(0, 98)]);
+      expect(form.getAll(fields.keyterms)).toEqual([
+        "Server",
+        "TaskForge Reader",
+        ...words.slice(0, 98),
+      ]);
       expect(form.get(fields.language)).toBe("en");
       expect([...form.keys()].at(-1)).toBe("file");
       const wav = new DataView(

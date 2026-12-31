@@ -235,12 +235,16 @@ export interface ReaderJobStage {
   detail: string | null;
   error: string | null;
 }
+export type WikiModelTier = "simple" | "standard" | "complex";
+export interface WikiJobModel {
+  instanceId: string;
+  model: string;
+  options?: readonly { id: string; value: string | boolean }[];
+}
 export interface ReaderJobSnapshot {
-  wikiModel?: {
-    instanceId: string;
-    model: string;
-    options?: readonly { id: string; value: string | boolean }[];
-  };
+  wikiModel?: WikiJobModel;
+  wikiSimpleModel?: WikiJobModel;
+  wikiComplexModel?: WikiJobModel;
   ai?: boolean;
   jobId: string;
   projectId: string;

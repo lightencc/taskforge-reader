@@ -1,3 +1,4 @@
+import { extractSymbols } from "@taskforge-reader/analyzer";
 import { describe, expect, it } from "vite-plus/test";
 import {
   enrichWiki,
@@ -7,7 +8,7 @@ import {
   type Checkpoint,
   type VersionedCheckpoint,
 } from "./enrichWiki.ts";
-import { formatArticleValidationError, renderArticle } from "./wikiArticle.ts";
+import { formatArticleValidationError, renderArticle, validatePlan } from "./wikiArticle.ts";
 import type { Article, WikiPlan } from "./wikiWriting.ts";
 
 const rev = { commit: "a".repeat(40), dirtyHash: null };
@@ -23,6 +24,8 @@ const catalog = {
   checkScope: () => {},
   paths: ["src/engine.ts"],
   read: (path: string) => (path === "src/engine.ts" ? sourceContent : ""),
+  symbolsOf: (_path: string, content: string, language: Parameters<typeof extractSymbols>[1]) =>
+    extractSymbols(content, language),
   imports: [],
   index: { repository: "demo", docs: [], files: ["src/engine.ts"] },
 };
@@ -232,6 +235,7 @@ describe("逐页审校恢复", () => {
         jobId?: string;
         legacy?: boolean;
         recheck?: readonly string[];
+        resumeRevision?: { round: number; done: number; total: number };
       } = {},
     ) =>
       enrichWiki({
@@ -421,6 +425,21 @@ describe("逐页审校恢复", () => {
     const [page] = await execute();
     expect(calls).toEqual(["audit", "audit"]);
     expect(page?.audit?.issues).toEqual([]);
+  });
+
+  it("validates all saved revisions before scheduling missing siblings", async () => {
+    const f = run();
+    await f.execute();
+    const before = f.calls();
+    const options = { resumeRevision: { round: 0, done: 3, total: 4 } };
+    expect(await f.execute(options)).toHaveLength(5);
+    f.cache.delete("revision:0:tui");
+    const saved = f.cache.get("revision:0:clients")!;
+    f.cache.set("revision:0:clients", { ...saved, fingerprint: "wrong" });
+    await expect(f.execute(options)).rejects.toMatchObject({ message: "checkpoint-input:clients" });
+    f.cache.delete("revision:0:clients");
+    await expect(f.execute(options)).rejects.toMatchObject({ message: "checkpoint" });
+    expect(f.calls()).toBe(before);
   });
 
   it("缺失或错配的引用不能沿用旧审校，缓存恢复不补调模型", async () => {
@@ -803,11 +822,20 @@ describe("DAG parallel wiki drafting and auditing", () => {
           paragraphs: [
             [
               {
-                text: "服务启动后默认监听 `http://127.0.0.1:23001`、`http://127.0.0.1:${port}`、`http://localhost:` 与 `http://localhost:23001/api/health`，并支持 `http://[::1]:23001`。",
+                text: "服务启动后默认监听 `http://127.0.0.1:23001`、`http://127.0.0.1:${port}`、`http://localhost:` 与 `http://localhost:23001/api/health`，并支持 `http://[::1]:23001`、`https://`、`http://` 与 `https://<host><path>`。",
                 sources: [1],
               },
             ],
           ],
+          diagram: {
+            type: "flowchart",
+            title: "输入校验与裁剪链路",
+            caption: "输入先经入口函数校验。非空字符串随后执行裁剪并返回。",
+            legend: "入口节点处理原始输入。返回节点输出标准结果。",
+            nodes: ["入口校验", "裁剪返回"],
+            groups: [],
+            edges: [{ from: 1, to: 2, label: "非空输入", style: "solid", sources: [1] }],
+          },
         },
       ],
     };
@@ -820,6 +848,40 @@ describe("DAG parallel wiki drafting and auditing", () => {
       "test-model",
     );
     expect(rendered.body).toContain("`http://127.0.0.1:23001`");
+    expect(rendered.body).toContain("`https://`");
+    expect(rendered.body).toContain("`https://<host><path>`");
+    expect(rendered.body).toContain("输入先经入口函数校验。[^1]非空字符串随后执行裁剪并返回。[^1]");
+    expect(rendered.body).toContain("图例：入口节点处理原始输入 返回节点输出标准结果[^1]");
+
+    const reordered = validatePlan(
+      {
+        system: "测试仓库",
+        glossary: ["引擎"],
+        pages: [
+          {
+            key: "child",
+            title: "子模块",
+            parent: "overview",
+            kind: "module",
+            goal: "子模块实现",
+            files: ["src/"],
+            keywords: ["engine"],
+          },
+          {
+            key: "overview",
+            title: "总览",
+            parent: "",
+            kind: "overview",
+            goal: "整体结构",
+            files: ["src/engine.ts"],
+            keywords: ["overview"],
+          },
+        ],
+      },
+      ["src/engine.ts"],
+    );
+    expect(reordered.pages.map((p) => p.key)).toEqual(["overview", "child"]);
+    expect(reordered.pages[1]?.files).toEqual(["src/engine.ts"]);
 
     for (const forbidden of [
       "服务监听 http://127.0.0.1:23001 端口",
@@ -862,5 +924,117 @@ describe("DAG parallel wiki drafting and auditing", () => {
 
     const diagramHint = formatArticleValidationError({}, new Error("图分组节点序号无效或重复"));
     expect(diagramHint).toContain("diagram.nodes");
+
+    const largePaths = Array.from({ length: 220 }, (_, i) => `src/mod-${i}.ts`);
+    const largePlanWithoutArch: WikiPlan = {
+      system: "大型多模块仓库",
+      glossary: ["Runtime"],
+      pages: [
+        {
+          key: "overview",
+          title: "项目总览",
+          parent: "",
+          kind: "overview",
+          goal: "系统定位",
+          files: ["src/mod-0.ts"],
+          keywords: ["init"],
+        },
+        {
+          key: "architecture-decisions",
+          title: "架构不变性与设计决策",
+          parent: "overview",
+          kind: "intent",
+          goal: "设计约束",
+          files: ["src/mod-1.ts"],
+          keywords: ["invariant"],
+        },
+        ...Array.from({ length: 6 }, (_, i) => ({
+          key: `subsystem-${i}`,
+          title: i === 0 ? "运行时架构" : `子系统 ${i}`,
+          parent: "",
+          kind: i === 0 ? ("architecture" as const) : ("module" as const),
+          goal: `子系统 ${i} 机制`,
+          files: [`src/mod-${i + 2}.ts`],
+          keywords: [`sub${i}`],
+        })),
+      ],
+    };
+    expect(() =>
+      validatePlan(largePlanWithoutArch, largePaths, { requireArchitecture: true }),
+    ).toThrow("架构设计");
+    // Legacy/cached plan validation without requireArchitecture stays backward-compatible.
+    expect(validatePlan(largePlanWithoutArch, largePaths)).toBe(largePlanWithoutArch);
+    // Small repos are not forced to add a separate architecture chapter.
+    expect(
+      validatePlan(largePlanWithoutArch, largePaths.slice(0, 40), { requireArchitecture: true }),
+    ).toBe(largePlanWithoutArch);
+    const largePlanWithArch: WikiPlan = {
+      ...largePlanWithoutArch,
+      pages: [
+        largePlanWithoutArch.pages[0]!,
+        {
+          key: "architecture",
+          title: "架构设计",
+          parent: "",
+          kind: "architecture",
+          goal: "系统分层与跨模块边界",
+          files: ["src/mod-1.ts"],
+          keywords: ["layer"],
+        },
+        { ...largePlanWithoutArch.pages[1]!, parent: "architecture" },
+        ...largePlanWithoutArch.pages.slice(2),
+      ],
+    };
+    expect(
+      validatePlan(largePlanWithArch, largePaths, { requireArchitecture: true }).pages[1]?.key,
+    ).toBe("architecture");
   });
+});
+it("attributes invalid revisions without leaking article text or repeating accepted work", async () => {
+  const store = new Map<string, VersionedCheckpoint<unknown>>();
+  const diagnostics: unknown[] = [];
+  let calls = 0;
+  const run = () =>
+    enrichWiki({
+      plan,
+      catalog,
+      rev,
+      dirty: {},
+      model: "test-model",
+      previous: [],
+      targets: new Set(["overview"]),
+      write: async (request) => {
+        if (request.task === "audit") return { issues: [{ key: "overview", reason: "补充入口" }] };
+        calls++;
+        if (calls === 1) return validArticle();
+        const article = validArticle();
+        return {
+          ...article,
+          sections: [
+            {
+              ...article.sections[0],
+              table: {
+                headers: ["标题", "值"],
+                rows: [{ cells: ["PRIVATE_FIXTURE"], sources: [1] }],
+              },
+            },
+          ],
+        };
+      },
+      readCheckpoint: <T>(key: string) => store.get(key) as VersionedCheckpoint<T> | undefined,
+      writeCheckpoint: (key, value) => store.set(key, value),
+      progress: () => {},
+      diagnostic: (d) => diagnostics.push(d),
+    });
+  await expect(run()).rejects.toMatchObject({ message: "validation:overview:render:table" });
+  expect(calls).toBe(3);
+  expect(diagnostics.at(-1)).toMatchObject({
+    checkpoint: "revision:0:overview",
+    reason: "render",
+    attempt: 3,
+    renderIssue: "table",
+  });
+  expect(JSON.stringify(diagnostics)).not.toContain("PRIVATE_FIXTURE");
+  expect(store.has("revision:0:overview")).toBe(false);
+  expect(store.has("page:overview")).toBe(true);
 });

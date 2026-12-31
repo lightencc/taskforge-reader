@@ -211,6 +211,15 @@ function selectOpenCodeRuntimeTextGeneration(
   v2: ProviderTextGeneration,
 ): ProviderTextGeneration {
   return {
+    ...(v1.generateWiki && v2.generateWiki
+      ? {
+          generateWiki: (input) =>
+            byOpenCodeRuntime(resolve, {
+              v1: v1.generateWiki!(input),
+              v2: v2.generateWiki!(input),
+            }),
+        }
+      : {}),
     generateCommitMessage: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateCommitMessage(input),

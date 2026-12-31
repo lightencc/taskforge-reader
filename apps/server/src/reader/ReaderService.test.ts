@@ -1456,13 +1456,16 @@ describe("Reader Wiki jobs", () => {
   const projectId = ProjectId.make("reader:test");
   function fixture() {
     const calls: string[] = [];
+    const defaultModel = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "codex-test",
+      options: [{ id: "reasoningEffort", value: "medium" }],
+    };
     const wiki: ReaderWikiModel["Service"] = {
-      select: () =>
-        Effect.succeed({
-          instanceId: ProviderInstanceId.make("codex"),
-          model: "codex-test",
-          options: [{ id: "reasoningEffort", value: "medium" }],
-        }),
+      select: (_, saved) =>
+        Effect.succeed(
+          saved ?? { simple: defaultModel, standard: defaultModel, complex: defaultModel },
+        ),
       write: async (_, request) => {
         const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
         calls.push(data.current?.key ?? request.task);
@@ -1600,7 +1603,8 @@ describe("Reader Wiki jobs", () => {
         model: "gpt-6.3-astra",
         options: [{ id: "reasoningEffort", value: "medium" }],
       };
-      f.wiki.select = (_, saved) => Effect.succeed(saved ?? medium);
+      f.wiki.select = (_, saved) =>
+        Effect.succeed(saved ?? { simple: medium, standard: medium, complex: medium });
       let calls = 0;
       f.wiki.write = async (model, request, signal) => {
         if (model.options?.[0]?.value === "high") {
@@ -1649,7 +1653,8 @@ describe("Reader Wiki jobs", () => {
         options: [{ id: "reasoningEffort", value: "medium" }],
       };
       const high = { ...medium, options: [{ id: "reasoningEffort", value: "high" }] };
-      f.wiki.select = (_, saved) => Effect.succeed(saved ?? medium);
+      f.wiki.select = (_, saved) =>
+        Effect.succeed(saved ?? { simple: medium, standard: medium, complex: medium });
       f.wiki.write = async (model, request, signal) => {
         const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
         if (model.options?.[0]?.value === "medium" && data.current?.key === "api")
@@ -1978,7 +1983,8 @@ describe("Reader Wiki jobs", () => {
         model: "gpt-6.3-astra",
         options: [{ id: "reasoningEffort", value: "medium" }],
       };
-      f.wiki.select = (_, saved) => Effect.succeed(saved ?? medium);
+      f.wiki.select = (_, saved) =>
+        Effect.succeed(saved ?? { simple: medium, standard: medium, complex: medium });
       let highCalls = 0;
       f.wiki.write = async (model, request, signal) => {
         const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
@@ -2352,42 +2358,270 @@ describe("Reader Wiki jobs", () => {
   );
 
   it.live(
-    "rejects local-only requests and resumes after a provider failure without publishing partial drafts",
+    "rechecks saved Swift and Kotlin Wiki citations and keeps unrelated quality warnings",
     () =>
       Effect.gen(function* () {
         using f = fixture();
-        const respond = f.wiki.write;
-        let offline = true;
-        f.wiki.write = async (model, request, signal) => {
-          if (offline && request.task === "article" && f.calls.includes("lib"))
-            throw new TextGenerationError({ operation: "generateWiki", detail: "quota" });
-          return respond(model, request, signal);
-        };
+        const files = ["main.swift", "Test.kt"];
+        const snippets = ["struct Main { // entry", "class Test { // entry"];
+        files.forEach((path, i) =>
+          f.write(path, "// don't parse this as a quote\n" + snippets[i] + "\n}\n"),
+        );
+        const rev = { commit: f.commit(), dirtyHash: null };
+        const anchors = files.map((path, i) => ({
+          type: "code" as const,
+          path,
+          range: [2, 2] as const,
+          rev,
+          snippet: snippets[i]!,
+          snippetHash: hashNormalizedSnippet(snippets[i]!),
+        }));
+        f.db.saveDraft(
+          f.root,
+          {
+            schemaVersion: 1,
+            id: "architecture",
+            aliases: [],
+            kind: "architecture",
+            layer: "L2",
+            title: "Architecture",
+            summary: "Fixture",
+            status: "draft",
+            provenance: { author: "analyzer", atRevision: rev },
+            anchors,
+            refs: {},
+            body: "Fixture。[^1][^2]",
+          },
+          {
+            passed: false,
+            rules: [],
+            violations: [
+              { rule: "Q3", pageId: "architecture", message: "Unresolved citation 1" },
+              {
+                rule: "Q8",
+                pageId: "architecture",
+                message: "Length outside the recommended range",
+              },
+            ],
+          },
+        );
         yield* Effect.gen(function* () {
           const service = yield* ReaderService.ReaderService;
-          const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
-          const refuse = yield* service[READER_WS_METHODS.startJob]({
-            ...f.input,
-            ai: false,
-            kind: "wiki-full",
-          }).pipe(Effect.flip);
-          assert.strictEqual(refuse.code, "model");
-          const job = yield* service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
-          const failed = yield* waitFor(watch, "failed");
-          assert.strictEqual(failed.stages.find((s) => s.id === "behavior")?.error, "quota");
-          assert.isEmpty(f.db.listDrafts(f.root));
-          offline = false;
-          yield* service[READER_WS_METHODS.retryJob]({
-            ...f.input,
-            jobId: job.jobId,
-            mode: "from-failed",
-          });
-          const done = yield* waitFor(watch, "done");
-          assert.strictEqual(done.phase, "done");
-          assert.strictEqual(f.calls.filter((id) => id === "lib").length, 1);
-          assert.lengthOf(f.db.listDrafts(f.root), 6);
+          const read = () =>
+            Effect.gen(function* () {
+              const model = yield* service.getModel({ projectId });
+              return yield* service.getModelNode({
+                projectId,
+                snapshot: model.snapshot,
+                nodeId: "architecture",
+              });
+            });
+          const page = yield* read();
+          assert.deepStrictEqual(
+            page.evidence.map((e) => e.status),
+            ["exact", "exact"],
+          );
+          assert.deepStrictEqual(page.qualityIssues, ["正文篇幅未达到建议范围"]);
+          for (const anchor of anchors) {
+            const ref = yield* service.resolveCodeRef({
+              cwd: f.root,
+              path: anchor.path,
+              startLine: 2,
+              endLine: 2,
+              rev,
+              snippetHash: anchor.snippetHash,
+              snippet: anchor.snippet,
+            });
+            assert.strictEqual(ref.codeRef.status, "exact");
+            assert.deepStrictEqual(ref.codeRef.resolvedRange, [2, 2]);
+          }
+          f.write("main.swift", "// changed\nstruct Different {\n}\n");
+          const changed = yield* read();
+          assert.strictEqual(changed.evidence[0]?.status, "lost");
+          assert.include(changed.qualityIssues ?? [], "部分引用无法核实");
         }).pipe(Effect.scoped, Effect.provide(f.deps));
       }),
+  );
+
+  it.live("publishes a local outline without selecting or invoking a model", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const withoutModel = makeTestLayer({
+        projectId,
+        workspaceRoot: f.root,
+        dbPath: NodePath.join(f.home, "reader.sqlite"),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const refused = yield* service[READER_WS_METHODS.startJob]({
+          ...f.input,
+          kind: "wiki-full",
+        }).pipe(Effect.flip);
+        assert.strictEqual(refused.code, "model");
+        assert.isEmpty(f.db.listJobs(projectId, f.root));
+        const job = yield* service[READER_WS_METHODS.startJob]({
+          ...f.input,
+          ai: false,
+          kind: "wiki-full",
+        });
+        assert.isUndefined(job.wikiModel);
+        const done = yield* waitFor(service[READER_WS_METHODS.subscribeJobs](f.input), "done");
+        assert.strictEqual(done.phase, "done", JSON.stringify(done.stages));
+        assert.isNotEmpty(f.db.listDrafts(f.root));
+        assert.isTrue(
+          f.db.listDrafts(f.root).every((page) => page.provenance.author === "analyzer"),
+        );
+        f.write("api/index.ts", "export function run() { return 3; }\n");
+        f.commit();
+        yield* service[READER_WS_METHODS.startJob]({
+          ...f.input,
+          ai: false,
+          kind: "wiki-incremental",
+        });
+        const updated = yield* waitFor(service[READER_WS_METHODS.subscribeJobs](f.input), "done");
+        assert.strictEqual(updated.phase, "done", JSON.stringify(updated.stages));
+        assert.strictEqual(updated.scope?.changedFiles, 1);
+      }).pipe(Effect.scoped, Effect.provide(withoutModel));
+    }),
+  );
+
+  it.live("resumes after a provider failure without publishing partial drafts", () =>
+    Effect.gen(function* () {
+      using f = fixture();
+      const respond = f.wiki.write;
+      let offline = true;
+      f.wiki.write = async (model, request, signal) => {
+        if (offline && request.task === "article" && f.calls.includes("lib"))
+          throw new TextGenerationError({ operation: "generateWiki", detail: "quota" });
+        return respond(model, request, signal);
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* ReaderService.ReaderService;
+        const watch = service[READER_WS_METHODS.subscribeJobs](f.input);
+        const job = yield* service[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full" });
+        const failed = yield* waitFor(watch, "failed");
+        assert.strictEqual(failed.stages.find((s) => s.id === "behavior")?.error, "quota");
+        assert.isEmpty(f.db.listDrafts(f.root));
+        offline = false;
+        yield* service[READER_WS_METHODS.retryJob]({
+          ...f.input,
+          jobId: job.jobId,
+          mode: "from-failed",
+        });
+        const done = yield* waitFor(watch, "done");
+        assert.strictEqual(done.phase, "done");
+        assert.strictEqual(f.calls.filter((id) => id === "lib").length, 1);
+        assert.lengthOf(f.db.listDrafts(f.root), 6);
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
+  );
+
+  it.live.each([
+    "valid",
+    "legacy",
+    "missing",
+    "incompatible",
+    "diagnostic",
+    "conflict",
+    "repeat",
+  ] as const)("resumes a rejected revision with %s prerequisites", (variant) =>
+    Effect.gen(function* () {
+      using f = fixture();
+      yield* Effect.gen(function* () {
+        const jobs = yield* ReaderService.ReaderService;
+        const watch = jobs[READER_WS_METHODS.subscribeJobs](f.input);
+        yield* jobs[READER_WS_METHODS.startJob]({ ...f.input, kind: "wiki-full", ai: false });
+        assert.strictEqual((yield* waitFor(watch, "done")).phase, "done");
+        const prior = f.db.listDrafts(f.root);
+        assert.isNotEmpty(prior);
+        const respond = f.wiki.write;
+        const corrections: string[] = [];
+        let invalid = true,
+          books = 0,
+          revisionCalls = 0;
+        f.wiki.write = async (model, request, signal) => {
+          const data = JSON.parse(request.prompt.split("\n输入材料\n")[1]!);
+          const answer = await respond(model, request, signal);
+          if (data.book && ++books === 1) return { issues: [{ key: "api", reason: "补充边界" }] };
+          if (data.current?.key === "api" && data.previous) {
+            corrections.push(data.correction);
+            revisionCalls++;
+            if (invalid) return { ...(answer as object), summary: "禁止换行\nPRIVATE_FIXTURE" };
+          }
+          return answer;
+        };
+        const job = yield* jobs[READER_WS_METHODS.startJob]({
+          ...f.input,
+          kind: "wiki-full",
+          ai: true,
+        });
+        const failure = yield* waitFor(watch, "failed");
+        assert.strictEqual(failure.phase, "failed");
+        assert.match(failure.currentStep, /^validation:api:render/);
+        assert.strictEqual(revisionCalls, 2);
+        assert.deepStrictEqual(f.db.listDrafts(f.root), prior);
+        const cached = (k: string) => f.db.getStage(job.jobId, "data:" + k)?.result_json;
+        const cost = Number(cached("cost"));
+        const diagnosticKey = "wiki-diagnostic:revision:0:api";
+        const original = JSON.parse(String(cached(diagnosticKey)));
+        if (variant === "legacy") {
+          delete original.renderIssue;
+          f.db.cacheStage(job.jobId, "data:" + diagnosticKey, original);
+        }
+        if (variant === "diagnostic") f.db.cacheStage(job.jobId, "data:" + diagnosticKey, null);
+        if (variant === "conflict")
+          f.db.cacheStage(job.jobId, "data:" + diagnosticKey, {
+            ...original,
+            inputFingerprint: "0".repeat(64),
+          });
+        const diagnostic = cached(diagnosticKey);
+        assert.strictEqual(original.attempt, 3);
+        assert.notInclude(String(diagnostic), "PRIVATE_FIXTURE");
+        const page = cached("page:api"),
+          book = cached("audit:book:0");
+        if (variant === "missing") f.db.cacheStage(job.jobId, "data:audit:book:0", null);
+        if (variant === "incompatible")
+          f.db.cacheStage(job.jobId, "data:page:api", {
+            ...JSON.parse(String(page)),
+            version: 99,
+          });
+        const before = f.calls.length;
+        invalid = variant === "repeat";
+        const target = { ...f.input, jobId: job.jobId, mode: "from-failed" as const };
+        yield* jobs[READER_WS_METHODS.retryJob](target);
+        yield* jobs[READER_WS_METHODS.retryJob](target).pipe(Effect.flip);
+        const result = yield* waitFor(watch, "done");
+        if (variant === "repeat") {
+          assert.strictEqual(result.phase, "failed");
+          const n = f.calls.length;
+          yield* jobs[READER_WS_METHODS.retryJob](target);
+          const blocked = yield* waitFor(watch, "done");
+          assert.match(blocked.currentStep, /^checkpoint/);
+          assert.strictEqual(f.calls.length, n);
+          assert.deepStrictEqual(f.db.listDrafts(f.root), prior);
+        } else if (variant === "valid" || variant === "legacy") {
+          assert.notInclude(corrections.slice(2), corrections[0]!);
+          assert.notInclude(corrections.slice(2), corrections[1]!);
+          assert.notInclude(corrections.slice(2).join(""), "PRIVATE_FIXTURE");
+          assert.include(corrections[2]!, variant === "legacy" ? "具体字段未知" : "单行");
+          assert.strictEqual(result.phase, "done", JSON.stringify(result));
+          assert.strictEqual(revisionCalls, 3);
+          assert.strictEqual(cached("page:api"), page);
+          assert.strictEqual(cached("audit:book:0"), book);
+          assert.strictEqual(cached("wiki-diagnostic:revision:0:api"), diagnostic);
+          assert.deepStrictEqual(
+            f.calls.slice(before).filter((c) => c !== "audit"),
+            ["api"],
+          );
+          assert.strictEqual(Number(cached("cost")) - cost, f.calls.length - before);
+        } else {
+          assert.match(result.currentStep, /^checkpoint/);
+          assert.strictEqual(f.calls.length, before);
+          assert.strictEqual(Number(cached("cost")), cost);
+          assert.deepStrictEqual(f.db.listDrafts(f.root), prior);
+        }
+      }).pipe(Effect.scoped, Effect.provide(f.deps));
+    }),
   );
 
   it.live("keeps the last book when a page fails its initial draft and two repairs", () =>
@@ -2413,7 +2647,7 @@ describe("Reader Wiki jobs", () => {
         const failure = yield* waitFor(watch, "failed");
         assert.strictEqual(
           failure.stages.find((s) => s.id === "behavior")?.error,
-          "validation:start:render",
+          "validation:start:render:body",
         );
         assert.strictEqual(attempts, 3);
         assert.deepStrictEqual(f.db.listDrafts(f.root), prior);
@@ -2479,6 +2713,15 @@ describe("Reader Wiki jobs", () => {
       "login",
     );
     assert.strictEqual(classifyWikiProviderError(new Error("429 quota exhausted"), false), "quota");
+    assert.strictEqual(
+      classifyWikiProviderError(
+        new Error(
+          'WARNING: pass --config approval_policy="never". ERROR: You’ve hit your usage limit.',
+        ),
+        false,
+      ),
+      "quota",
+    );
     assert.strictEqual(
       classifyWikiProviderError(new Error("503 Service Unavailable"), false),
       "transient",

@@ -51,6 +51,8 @@ export const READER_WS_METHODS = {
   getPath: "reader.getPath",
   editPath: "reader.editPath",
   nodeThreads: "reader.nodeThreads",
+  listCodemaps: "reader.listCodemaps",
+  saveCodemap: "reader.saveCodemap",
   getTour: "reader.getTour",
   saveTour: "reader.saveTour",
   listCards: "reader.listCards",
@@ -400,8 +402,34 @@ export const ReaderRpcGroup = RpcGroup.make(
     success: Schema.Array(ThreadId),
     error: ReaderRpcFailure,
   }),
+  Rpc.make(READER_WS_METHODS.listCodemaps, {
+    payload: { threadId: ThreadId, projectId: Schema.optionalKey(ProjectId) },
+    success: Schema.Array(
+      Schema.Struct({
+        id: TrimmedNonEmptyString,
+        title: Schema.String,
+        question: Schema.String,
+        temporary: Schema.Boolean,
+      }),
+    ),
+    error: ReaderRpcFailure,
+  }),
+  Rpc.make(READER_WS_METHODS.saveCodemap, {
+    payload: {
+      threadId: ThreadId,
+      projectId: Schema.optionalKey(ProjectId),
+      tourId: TrimmedNonEmptyString,
+      title: TrimmedNonEmptyString,
+    },
+    success: Schema.Void,
+    error: ReaderRpcFailure,
+  }),
   Rpc.make(READER_WS_METHODS.getTour, {
-    payload: { threadId: ThreadId, tourId: TrimmedNonEmptyString },
+    payload: {
+      threadId: ThreadId,
+      projectId: Schema.optionalKey(ProjectId),
+      tourId: TrimmedNonEmptyString,
+    },
     success: ReaderTour,
     error: ReaderRpcFailure,
   }),
@@ -428,6 +456,7 @@ export const READER_WRITE_SCOPES = {
   [READER_WS_METHODS.publishMemory]: AuthFilesystemWriteScope,
   [READER_WS_METHODS.reviewModelNode]: AuthFilesystemWriteScope,
   [READER_WS_METHODS.editPath]: AuthOrchestrationOperateScope,
+  [READER_WS_METHODS.saveCodemap]: AuthFilesystemWriteScope,
   [READER_WS_METHODS.saveTour]: AuthFilesystemWriteScope,
   [READER_WS_METHODS.codeIndexAction]: AuthOrchestrationOperateScope,
   [READER_WS_METHODS.generateSymbolWiki]: AuthOrchestrationOperateScope,

@@ -22,7 +22,7 @@ export function safeWikiText(text: string) {
   return !secret.test(text) && !text.includes("\0");
 }
 const guide =
-  /^(?:readme(?:[.-]\w+)?\.md|strategy\.md|architecture\.md|package\.json|cargo\.toml|pyproject\.toml|go\.mod|docs\/(?:readme\.md|architecture\/[^/]+\.md|adr\/readme\.md))$/i;
+  /^(?:readme(?:[.-]\w+)?\.md|claude\.md|strategy\.md|architecture\.md|package\.json|cargo\.toml|pyproject\.toml|go\.mod|docs\/(?:[^/]+\.md|architecture\/[^/]+\.md|adr\/readme\.md))$/i;
 const test = /(?:^|\/)(?:tests?|__tests__|fixtures|specs?)\/|\.(?:test|spec)\./i;
 const docLike = /\.(?:md|txt|json|ya?ml|toml)$/i;
 const MAX_TOTAL_CHARS = 56_000;
@@ -68,13 +68,30 @@ export function evidenceCatalog(
     )
     .map((f) => f.path)
     .sort((a, b) => score(b) - score(a));
+  const contentCache = new Map<string, string>();
+  const symbolCache = new Map<string, ReturnType<typeof extractSymbols>>();
   const read = (path: string) => {
+    const cached = contentCache.get(path);
+    if (cached !== undefined) return cached;
     const text = source.read(path);
-    return text.includes("\0") || /-----BEGIN [\w ]*PRIVATE KEY/.test(text) ? "" : text;
+    const value = text.includes("\0") || /-----BEGIN [\w ]*PRIVATE KEY/.test(text) ? "" : text;
+    contentCache.set(path, value);
+    return value;
+  };
+  const symbolsOf = (
+    path: string,
+    content: string,
+    language: ReturnType<typeof detectLanguage>,
+  ) => {
+    const cached = symbolCache.get(path);
+    if (cached !== undefined) return cached;
+    const extracted = extractSymbols(content, language);
+    symbolCache.set(path, extracted);
+    return extracted;
   };
   const docs = paths
     .filter((p) => guide.test(p))
-    .slice(0, 10)
+    .slice(0, 16)
     .map((path) => ({
       path,
       excerpt: read(path)
@@ -83,13 +100,28 @@ export function evidenceCatalog(
         .join("\n")
         .slice(0, /^readme/i.test(path) ? 5500 : 2200),
     }));
+  const nonTests = paths.filter((p) => !test.test(p));
+  const byTopDir = [...Map.groupBy(nonTests, topDir).values()];
+  const balancedNonTests: string[] = [];
+  let active = byTopDir;
+  for (let i = 0; active.length && balancedNonTests.length < 800; i++) {
+    active = active.filter((bucket) => {
+      balancedNonTests.push(bucket[i]!);
+      return i + 1 < bucket.length;
+    });
+  }
   const inventory = [
-    ...new Set([...paths.slice(0, 800), ...paths.filter((p) => test.test(p)).slice(0, 95)]),
+    ...new Set([
+      ...paths.filter((p) => guide.test(p)),
+      ...balancedNonTests.slice(0, 800),
+      ...paths.filter((p) => test.test(p)).slice(0, 95),
+    ]),
   ];
   return {
     paths,
     checkScope: source.checkScope,
     read,
+    symbolsOf,
     imports,
     index: { repository: NodePath.basename(root), docs, files: inventory },
   };
@@ -213,7 +245,7 @@ export function gatherEvidence(
       }
       continue;
     }
-    const symbols = extractSymbols(content, language);
+    const symbols = catalog.symbolsOf(path, content, language);
     const isDoc = docLike.test(path);
     const isTest = test.test(path);
     const candidates = new Map<number, number>([[0, isRootReadme ? 20 : isDoc ? 6 : 2]]);

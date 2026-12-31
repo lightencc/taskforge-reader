@@ -1,10 +1,13 @@
+import * as Cause from "effect/Cause";
 import { useModel } from "../model/model";
 import { useAtomValue } from "@effect/atom-react";
 import type { ReaderJobSnapshot, ReaderRetryJobInput } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { resolveWikiModels, wikiJobModelFields } from "@t3tools/shared/serverSettings";
 import { msg, useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, BookOpenIcon, CheckIcon, RefreshCwIcon, BotIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
   DialogPopup,
@@ -15,7 +18,9 @@ import {
 } from "~/components/ui/dialog";
 import { Button } from "~/components/ui/button";
 import { useNowSecond } from "~/hooks/useNowSecond";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { useEnvironmentProviders } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cancelJob, retryJob, startJob, useJob, type JobProps } from "./jobState";
 
@@ -42,12 +47,21 @@ const statuses = {
   skipped: msg("Skipped"),
   done: msg("Done"),
   failed: msg("Failed"),
-  partial: msg("Failed"),
+  partial: msg("Manual review needed"),
   cancelled: msg("Cancelled"),
   interrupted: msg("Interrupted"),
   queued: msg("Queued"),
 };
 const failures: Record<string, string> = {
+  model: msg(
+    "No eligible Wiki model. Check the project provider, login and text generation models, or build a local outline.",
+  ),
+  login: msg("Sign in to the selected provider before retrying."),
+  quota: msg(
+    "The selected provider reached its usage limit or quota. Switch Wiki models in Settings or retry later.",
+  ),
+  safety: msg("The selected model refused this request due to safety or policy restrictions."),
+  transient: msg("Temporary provider or network error. Try retrying this stage."),
   repository: msg("Open a Git repository with at least one commit."),
   changed: msg("The checkout changed. Restart the analysis."),
   baseline: msg("Generate the Wiki before updating it."),
@@ -58,20 +72,74 @@ function active(job: ReaderJobSnapshot) {
   return job.phase === "queued" || job.phase === "running";
 }
 
-function Step({ stage }: { stage: Stage }) {
+const renderIssues: Record<string, string> = {
+  table: msg("Table columns do not match."),
+  source: msg("A source number is invalid or missing."),
+  diagram: msg("Check diagram nodes and edges."),
+  text: msg("A text field contains invalid formatting."),
+  code: msg("The code block failed validation."),
+  related: msg("A related page is missing."),
+  body: msg("The article lacks usable prose."),
+};
+function Step({ stage, ai }: { stage: Stage; ai?: boolean | undefined }) {
   const gt = useGT();
   const m = useMessages();
-  if (stage.error) return m(failures[stage.error] ?? failures.analysis!);
+  const progress = /^(writing|book-audit|group-audit|revising|anchors):(?:(\d+):)?(\d+\/\d+)$/.exec(
+    stage.detail ?? "",
+  );
+  const [, phase, round, ratio] = progress ?? [];
+  const label =
+    phase === "writing"
+      ? gt`Writing pages · ${{ ratio }}`
+      : phase === "book-audit"
+        ? gt`Book review · Round ${{ ratio }}`
+        : phase === "group-audit"
+          ? gt`Group review, round ${{ round }} · ${{ ratio }}`
+          : phase === "revising"
+            ? gt`Revision round ${{ round }} · ${{ ratio }}`
+            : phase === "anchors"
+              ? gt`References checked · ${{ count: ratio }}`
+              : null;
+  const error = stage.error;
+  if (error) {
+    const match = /^validation:([a-z][a-z0-9._-]{0,79})(?::([\w-]+)(?::([\w-]+))?)?$/.exec(error);
+    if (match) {
+      const [, page, reason, issue] = match;
+      const message =
+        reason === "render"
+          ? gt`Page ${{ page }} could not render.`
+          : page === "audit" && !reason
+            ? gt`The review result failed validation.`
+            : page === "plan" && !reason
+              ? gt`The Wiki outline failed validation.`
+              : gt`Page ${{ page }} failed content validation.`;
+      return (
+        <>
+          {label} {message} {issue && Object.hasOwn(renderIssues, issue) && m(renderIssues[issue]!)}{" "}
+          {gt`Review existing drafts. Retrying with Codex uses quota.`}
+        </>
+      );
+    }
+    if (/^(checkpoint|checkpoint-input|checkpoint-content|review-budget)(:|$)/.test(error))
+      return gt`Saved work is incomplete, incompatible or over budget. Review existing drafts before starting a new Wiki.`;
+    return m(Object.hasOwn(failures, error) ? failures[error]! : failures.analysis!);
+  }
+  if (label) return label;
   if (stage.status === "skipped" && stage.detail === "model")
     return gt`Requires a model. This run uses static analysis only.`;
   if (stage.status === "skipped" && stage.id === "hotspots" && stage.detail)
     return gt`Not enough Git history`;
   const count = stage.detail;
   if (!count || stage.status === "skipped") return null;
-  if (stage.status === "running") return count;
+  if (!/^\d+(\/\d+)?$/.test(count)) return null;
+  if (stage.status === "running") return gt`Files · ${{ count }}`;
   switch (stage.id) {
     case "changes":
       return gt`Changed files · ${{ count }}`;
+    case "intent":
+      return ai ? gt`Files · ${{ count }}` : gt`Drafts · ${{ count }}`;
+    case "structure":
+      return gt`Pages · ${{ count }}`;
     case "scan":
       return gt`Files · ${{ count }}`;
     case "dependencies": {
@@ -82,6 +150,7 @@ function Step({ stage }: { stage: Stage }) {
       return gt`Hotspots · ${{ count }}`;
     case "behavior":
     case "redraft": {
+      if (!count.includes("/")) return gt`Pages · ${{ count }}`;
       const [ai, total] = count.split("/");
       return total ? gt`Drafts · ${{ total }} · AI-assisted · ${{ ai }}` : null;
     }
@@ -93,6 +162,80 @@ function Step({ stage }: { stage: Stage }) {
     default:
       return gt`Drafts · ${{ count }}`;
   }
+}
+
+function modelLabel(model: NonNullable<ReaderJobSnapshot["wikiModel"]>) {
+  return [model.instanceId, model.model, model.options?.[0]?.value].filter(Boolean).join(" · ");
+}
+
+function WikiModelLabels({
+  models,
+}: {
+  models: Pick<ReaderJobSnapshot, "wikiModel" | "wikiSimpleModel" | "wikiComplexModel">;
+}) {
+  const gt = useGT();
+  const { wikiModel, wikiSimpleModel, wikiComplexModel } = models;
+  if (!wikiModel) return null;
+  if (!wikiSimpleModel && !wikiComplexModel) return modelLabel(wikiModel);
+  return (
+    <span className="grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
+      <span className="text-muted-foreground">{gt`Simple Wiki tasks`}</span>
+      <span>{modelLabel(wikiSimpleModel ?? wikiModel)}</span>
+      <span className="text-muted-foreground">{gt`Standard Wiki tasks`}</span>
+      <span>{modelLabel(wikiModel)}</span>
+      <span className="text-muted-foreground">{gt`Complex Wiki tasks`}</span>
+      <span>{modelLabel(wikiComplexModel ?? wikiModel)}</span>
+    </span>
+  );
+}
+
+function GenerateWiki({
+  workspace,
+  pending,
+  generate,
+  incremental,
+  existing,
+}: {
+  workspace: JobProps["workspace"];
+  pending: boolean;
+  generate: (selection: ReturnType<typeof wikiJobModelFields>) => void;
+  incremental: boolean;
+  existing: boolean;
+}) {
+  const gt = useGT();
+  const id = workspace.threadRef.environmentId;
+  const settings = useEnvironmentSettings(id);
+  const providers = useEnvironmentProviders().get(id) ?? [];
+  const selected = resolveWikiModels(
+    resolveProjectSettings(settings, workspace.projectId).settings,
+    providers,
+    workspace.projectId,
+  );
+  const models = selected && wikiJobModelFields(selected);
+  return models ? (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 text-sm font-medium">
+        {!models.wikiSimpleModel && !models.wikiComplexModel && (
+          <BotIcon className="size-4 shrink-0" />
+        )}
+        <WikiModelLabels models={models} />
+      </div>
+      <p className="text-sm leading-relaxed text-muted-foreground">
+        {models.wikiSimpleModel || models.wikiComplexModel
+          ? gt`Reader sends code and documentation excerpts to the models shown above to plan, write and review the Wiki. This uses your provider quota. Drafts stay in Reader.`
+          : gt`Reader sends selected code and documentation excerpts to this model to plan, write and review the Wiki. This uses your provider quota. Drafts stay in Reader.`}
+      </p>
+      <Button variant="outline" disabled={pending} onClick={() => generate(models)}>
+        <BotIcon />
+        {incremental ? gt`Incremental update` : existing ? gt`Regenerate Wiki` : gt`Generate Wiki`}
+      </Button>
+    </div>
+  ) : (
+    <p
+      role="alert"
+      className="text-sm text-muted-foreground"
+    >{gt`Check the model and reasoning effort for each Wiki task in Settings → General → Repository reading.`}</p>
+  );
 }
 
 function Summary({ job, compact = false }: { job: ReaderJobSnapshot; compact?: boolean }) {
@@ -138,6 +281,11 @@ function Summary({ job, compact = false }: { job: ReaderJobSnapshot; compact?: b
           style={{ width: job.percent + "%" }}
         />
       </span>
+      {!compact && job.wikiModel && (
+        <span className="block text-xs text-muted-foreground">
+          <WikiModelLabels models={job} />
+        </span>
+      )}
       {!compact && current && !complete && (
         <span className="block text-xs text-muted-foreground empty:hidden">
           {active(job) && !current.detail ? (
@@ -147,7 +295,7 @@ function Summary({ job, compact = false }: { job: ReaderJobSnapshot; compact?: b
               gt`Generating Wiki`
             )
           ) : (
-            <Step stage={current} />
+            <Step ai={job.ai} stage={current} />
           )}
         </span>
       )}
@@ -168,7 +316,7 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
   const gt = useGT();
   const { environmentId, input, job, error, ready } = useJob(workspace);
   const { refresh } = useModel(workspace);
-  const doneId = job?.phase === "done" ? job.jobId : null;
+  const doneId = job?.phase === "done" || job?.phase === "partial" ? job.jobId : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Completed background jobs replace the server's cached Wiki drafts.
   useEffect(() => {
     if (doneId) refresh();
@@ -176,25 +324,54 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
   const permitted = useAtomValue(startJob.permissionAtom(environmentId));
   const start = useAtomCommand(startJob);
   const [pending, setPending] = useState(false);
-  const [choice, setChoice] = useState<"wiki-full" | "wiki-incremental" | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [selection, select] = useState<{
+    kind: "wiki-full" | "wiki-incremental";
+    jobId: string | undefined;
+    phase: ReaderJobSnapshot["phase"] | undefined;
+  } | null>(null);
+  const choice =
+    selection && selection.jobId === job?.jobId && selection.phase === job?.phase
+      ? selection.kind
+      : null;
+  const starting = useRef(false);
+  const setChoice = (kind: "wiki-full" | "wiki-incremental" | null) => {
+    setFailed(undefined);
+    select(kind ? { kind, jobId: job?.jobId, phase: job?.phase } : null);
+  };
+  const [failed, setFailed] = useState<string>();
   if (!ready || error) return <Unavailable error={error} />;
-  const generate = async (ai: boolean) => {
-    if (!choice || pending) return;
+  const generate = async (ai: boolean, models?: ReturnType<typeof wikiJobModelFields>) => {
+    if (!choice || starting.current || !permitted || (job && active(job))) return;
+    starting.current = true;
     setPending(true);
-    setFailed(false);
-    const result = await start({ environmentId, input: { ...input, kind: choice, ai } });
+    setFailed(undefined);
+    const result = await start({
+      environmentId,
+      input: { ...input, kind: choice, ai, ...(ai ? models : undefined) },
+    });
+    starting.current = false;
     setPending(false);
     if (result._tag === "Success") {
       setChoice(null);
       open({ kind: "job", jobId: result.value.jobId });
-    } else setFailed(true);
+    } else {
+      const error = Cause.squash(result.cause);
+      setFailed(
+        typeof error === "object" &&
+          error !== null &&
+          "_tag" in error &&
+          error._tag === "ReaderJobError" &&
+          "code" in error
+          ? String(error.code)
+          : "unknown",
+      );
+    }
   };
   if (job && active(job))
     return (
       <button
         type="button"
-        className="rounded-md px-1 py-2 text-left hover:bg-accent"
+        className="w-full basis-full rounded-md border border-border/60 bg-muted/30 px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onClick={() => open({ kind: "job", jobId: job.jobId })}
       >
         <Summary job={job} compact />
@@ -203,67 +380,114 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
   return (
     <>
       {job ? (
-        <div className="flex items-center gap-1">
+        <div className="flex w-full basis-full items-center gap-1">
           <button
             type="button"
-            className="min-w-0 flex-1 rounded-md px-1 py-1.5 text-left hover:bg-accent"
+            className="min-w-0 flex-1 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={() => open({ kind: "job", jobId: job.jobId })}
           >
             <Summary job={job} compact />
           </button>
           {permitted && (
             <Button
-              size="xs"
+              size="compact"
               variant="outline"
-              aria-label={gt`Update Wiki`}
-              title={gt`Update Wiki`}
+              aria-label={job.phase === "done" ? gt`Update Wiki` : gt`Wiki options`}
+              title={job.phase === "done" ? gt`Update Wiki` : gt`Wiki options`}
               onClick={() => setChoice(job.phase === "done" ? "wiki-incremental" : "wiki-full")}
             >
               <RefreshCwIcon />
-              {gt`Update`}
+              {job.phase === "done" ? gt`Update` : gt`Wiki options`}
             </Button>
           )}
         </div>
       ) : permitted ? (
-        <Button size="sm" variant="outline" onClick={() => setChoice("wiki-full")}>
+        <Button size="compact" variant="outline" onClick={() => setChoice("wiki-full")}>
           <BookOpenIcon />
           {gt`Generate Wiki`}
         </Button>
       ) : null}
       <Dialog
-        open={choice !== null}
+        open={choice !== null && permitted}
         onOpenChange={(next) => {
           if (!next && !pending) {
             setChoice(null);
-            setFailed(false);
+            setFailed(undefined);
           }
         }}
       >
         <DialogPopup>
           <DialogHeader>
             <DialogTitle>
-              {choice === "wiki-incremental" ? gt`Update Wiki` : gt`Generate Wiki`}
+              {job && job.phase !== "done"
+                ? gt`Wiki options`
+                : choice === "wiki-incremental"
+                  ? gt`Update Wiki`
+                  : gt`Generate Wiki`}
             </DialogTitle>
             <DialogDescription>{gt`Start with the overview and follow its references. Generating drafts does not write to your repository. Saving edits or reviewing pages does.`}</DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <div className="space-y-4">
-              {job && (
-                <div className="flex gap-2">
-                  {job.phase === "done" && (
-                    <Button
-                      size="sm"
-                      variant={choice === "wiki-incremental" ? "default" : "outline"}
-                      aria-pressed={choice === "wiki-incremental"}
-                      onClick={() => setChoice("wiki-incremental")}
-                    >{gt`Incremental update`}</Button>
+              {job && job.phase !== "done" && (
+                <div className="space-y-2 border-b pb-4">
+                  <p className="text-sm">
+                    {job.phase === "partial"
+                      ? gt`Open the review queue without using a model. A Codex recheck is separate and uses quota.`
+                      : job.phase === "interrupted"
+                        ? gt`The last job was interrupted. Open it to resume from compatible saved work.`
+                        : job.phase === "cancelled"
+                          ? gt`The last job was cancelled. Open it to continue from compatible saved work.`
+                          : gt`The last job failed. Open it to check the error and retry the failed stage with compatible saved work.`}
+                  </p>
+                  {job.ai && job.phase !== "partial" && (
+                    <p className="text-sm text-muted-foreground">{gt`Continuing with Codex may use quota. Viewing the job is free.`}</p>
                   )}
                   <Button
                     size="sm"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => {
+                      setChoice(null);
+                      open(
+                        job.phase === "partial"
+                          ? { kind: "review" }
+                          : { kind: "job", jobId: job.jobId },
+                      );
+                    }}
+                  >
+                    {job.phase === "partial" ? gt`Review Wiki drafts` : gt`View previous job`}
+                  </Button>
+                </div>
+              )}
+              {job?.phase === "done" && (
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    disabled={pending}
+                    variant={choice === "wiki-incremental" ? "default" : "outline"}
+                    aria-pressed={choice === "wiki-incremental"}
+                    onClick={() => setChoice("wiki-incremental")}
+                  >{gt`Incremental update`}</Button>
+                  <Button
+                    size="sm"
+                    disabled={pending}
                     variant={choice === "wiki-full" ? "default" : "outline"}
                     aria-pressed={choice === "wiki-full"}
                     onClick={() => setChoice("wiki-full")}
                   >{gt`Regenerate Wiki`}</Button>
+                </div>
+              )}
+              {job && (
+                <div className="space-y-1">
+                  {job.phase !== "done" && (
+                    <h3 className="font-medium">{gt`Start a new full Wiki`}</h3>
+                  )}
+                  <p className="text-sm text-muted-foreground">
+                    {choice === "wiki-incremental"
+                      ? gt`Choose a method below to update affected drafts. Selecting a mode does not start a job.`
+                      : gt`Choose a method below to start a separate full run. Previous progress will not resume. Published results may replace generated drafts. Confirmed pages and manual edits are protected.`}
+                  </p>
                 </div>
               )}
               <div className="space-y-1.5">
@@ -274,17 +498,24 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
                 <p className="text-sm text-muted-foreground">{gt`Scan files and dependencies on this machine. No model calls.`}</p>
               </div>
               <div className="space-y-1.5 border-t pt-4">
-                <Button variant="outline" disabled={pending} onClick={() => void generate(true)}>
-                  <BotIcon />
-                  {gt`Explain with Codex`}
-                </Button>
-                <p className="text-sm text-muted-foreground">{gt`Send selected source and documentation excerpts to Codex for up to six key pages. Uses the server’s Codex CLI login and model quota. Other pages keep their local outline.`}</p>
+                {choice && (
+                  <GenerateWiki
+                    workspace={workspace}
+                    pending={pending}
+                    generate={(models) => void generate(true, models)}
+                    incremental={choice === "wiki-incremental"}
+                    existing={!!job}
+                  />
+                )}
               </div>
               {failed && (
-                <p
-                  role="alert"
-                  className="text-sm text-destructive-foreground"
-                >{gt`Could not start generation. Check project access and whether a job is already running.`}</p>
+                <p role="alert" className="text-sm text-destructive-foreground">
+                  {failed === "model"
+                    ? gt`No eligible Codex model. Check the project provider, CLI login and text generation models, or build a local outline.`
+                    : failed === "storage"
+                      ? gt`Check that Reader can write to its data folder.`
+                      : gt`Could not start generation. Check project access and whether a job is already running.`}
+                </p>
               )}
             </div>
           </DialogPanel>
@@ -330,7 +561,16 @@ function Results({ workspace, job, open }: JobProps & { job: ReaderJobSnapshot }
           {unchanged ? (
             <p>{gt`No files changed. Previous drafts and their review status were kept.`}</p>
           ) : job.ai && assisted ? (
-            <p>{gt`Codex expanded ${{ count: assisted }} pages. Check the citations before confirming.`}</p>
+            <p>
+              {job.wikiModel ? (
+                <>
+                  <WikiModelLabels models={job} />
+                  <span className="block text-muted-foreground">{gt`Check the citations before confirming.`}</span>
+                </>
+              ) : (
+                gt`Codex expanded ${{ count: assisted }} pages. Check the citations before confirming.`
+              )}
+            </p>
           ) : job.ai ? (
             <p className="text-warning-foreground">{gt`No AI text was accepted. The local outline is available. Check the Codex login and source evidence before retrying.`}</p>
           ) : (
@@ -386,7 +626,7 @@ export function JobProgressPreview({ workspace, jobId }: CardProps) {
       <span className="sr-only">
         <Summary job={job} />
       </span>
-      <Step stage={stage} />
+      <Step ai={job.ai} stage={stage} />
     </>
   );
 }
@@ -410,16 +650,41 @@ export function JobProgressView({
   const permitted = useAtomValue(retryJob.permissionAtom(environmentId));
   const [background, setBackground] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const [rejected, setRejected] = useState(false);
   if (!job) return <Unavailable error={error} />;
   const control = async (mode: ReaderRetryJobInput["mode"] | "cancel") => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setPending(true);
-    const target = { ...input, jobId };
-    if (mode === "cancel") await cancel({ environmentId, input: target });
-    else await retry({ environmentId, input: { ...target, mode } });
+    setRejected(false);
+    try {
+      const target = { ...input, jobId };
+      const result =
+        mode === "cancel"
+          ? await cancel({ environmentId, input: target })
+          : await retry({ environmentId, input: { ...target, mode } });
+      setRejected(result._tag !== "Success");
+    } catch (caught) {
+      inFlight.current = false;
+      setPending(false);
+      throw caught;
+    }
+    inFlight.current = false;
     setPending(false);
   };
   const running = active(job);
   const collapsed = running && jobId === background;
+  const canRestart =
+    !job.cacheOnly &&
+    !job.recheck &&
+    !job.recovery &&
+    !job.stages.some(
+      (s) =>
+        s.detail?.startsWith("revising:") ||
+        (s.detail?.startsWith("group-audit:3:") && s.error?.startsWith("validation:")) ||
+        s.error?.startsWith("checkpoint"),
+    );
   const recent = job.stages.filter((s) => s.detail || s.error).slice(-3);
   return (
     <section className="mx-auto w-full max-w-3xl space-y-5 p-4 text-sm">
@@ -473,12 +738,12 @@ export function JobProgressView({
                           : m(stageLabels[stage.id] ?? statuses.pending)}
                         {stage.status !== "running" && (
                           <span className="block text-xs font-normal text-muted-foreground empty:hidden">
-                            <Step stage={stage} />
+                            <Step ai={job.ai} stage={stage} />
                           </span>
                         )}
                       </span>
                     </span>
-                    <span className="flex items-baseline gap-3 text-xs tabular-nums">
+                    <span className="flex shrink-0 items-baseline gap-3 text-xs tabular-nums">
                       {stage.startedAt &&
                         (stage.endedAt ? (
                           formatDuration(Date.parse(stage.endedAt) - Date.parse(stage.startedAt), m)
@@ -497,7 +762,7 @@ export function JobProgressView({
               <h3 className="mb-2 font-medium text-foreground">{gt`Recent activity`}</h3>
               {recent.map((s) => (
                 <p key={s.id}>
-                  <Step stage={s} />
+                  <Step ai={job.ai} stage={s} />
                 </p>
               ))}
             </div>
@@ -522,25 +787,48 @@ export function JobProgressView({
             onClick={() => void control("cancel")}
           >{gt`Cancel`}</Button>
         )}
-        {permitted && !historical && !running && job.phase !== "done" && (
+        {rejected && (
+          <span role="alert">{gt`Action declined. Check job status and model availability.`}</span>
+        )}
+        {job.phase === "partial" && (
           <>
             <Button
               size="sm"
-              disabled={pending}
-              onClick={() => void control(job.phase === "interrupted" ? "resume" : "from-failed")}
-            >
-              {job.phase === "failed" ? gt`Retry this stage` : gt`Resume`}
-            </Button>
-            {job.phase !== "interrupted" && (
+              variant="outline"
+              onClick={() => open({ kind: "review" })}
+            >{gt`Review Wiki drafts`}</Button>
+            {permitted && !historical && job.ai && !job.recheck && !!job.review?.keys.length && (
               <Button
                 size="sm"
-                variant="outline"
                 disabled={pending}
-                onClick={() => void control("from-start")}
-              >{gt`Restart from beginning`}</Button>
+                onClick={() => void control("recheck")}
+              >{gt`Recheck with Codex (uses quota)`}</Button>
             )}
           </>
         )}
+        {permitted &&
+          !historical &&
+          !running &&
+          job.phase !== "done" &&
+          job.phase !== "partial" && (
+            <>
+              <Button
+                size="sm"
+                disabled={pending}
+                onClick={() => void control(job.phase === "interrupted" ? "resume" : "from-failed")}
+              >
+                {job.phase === "failed" ? gt`Retry this stage` : gt`Resume`}
+              </Button>
+              {job.phase !== "interrupted" && canRestart && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => void control("from-start")}
+                >{gt`Restart from beginning`}</Button>
+              )}
+            </>
+          )}
         {job.phase === "done" && historical && (
           <Button
             size="sm"

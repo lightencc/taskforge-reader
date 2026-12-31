@@ -116,6 +116,22 @@ const read = (
   );
 
 describe("readManagedPolicy", () => {
+  it.effect(
+    "uses Reader policy locations and can still read a policy from an earlier install",
+    () =>
+      Effect.gen(function* () {
+        const previous = "/etc/t3code/policy.json";
+        const current = "/etc/taskforge-reader/policy.json";
+        assert.equal(yield* read("linux", { [previous]: policy }), previous);
+        assert.equal(yield* read("linux", { [previous]: policy, [current]: policy }), current);
+        assert.equal(
+          MACOS_MANAGED_PREFERENCES_PATH,
+          "/Library/Managed Preferences/com.taskforge.reader.plist",
+        );
+        assert.equal(WINDOWS_POLICY_KEY, "HKLM\\SOFTWARE\\Policies\\TaskForge\\Reader");
+      }),
+  );
+
   it.effect("reads a macOS configuration profile, and refuses one beside a policy file", () =>
     Effect.gen(function* () {
       const plutil = { "/usr/bin/plutil": { stdout: policy, exitCode: 0 } };
@@ -191,7 +207,7 @@ describe("readManagedPolicy", () => {
         }
         assert.include(
           yield* win32({}, new WindowsRegistryError({})),
-          "cannot load its registry reader; reinstall T3 Code",
+          "cannot load its registry reader; reinstall TaskForge Reader",
         );
         assert.include(
           yield* win32({}, policyKey([{ name: "Policy", type: "other" }])),
@@ -298,14 +314,17 @@ describe("readManagedPolicy", () => {
       // Anything the template does not write fails closed rather than being ignored.
       for (const [registry, reason] of [
         [policyKey([organization, dword("Telemetry", 2)]), "DWORD of 0 or 1"],
-        [policyKey([organization, text("MaxMode", "auto")]), "not a T3 Code policy value"],
-        [policyKey([organization], { Other: { x: 1 } }), "Other is not a T3 Code policy key"],
+        [policyKey([organization, text("MaxMode", "auto")]), "not a TaskForge Reader policy value"],
+        [
+          policyKey([organization], { Other: { x: 1 } }),
+          "Other is not a TaskForge Reader policy key",
+        ],
         [
           {
             ...policyKey([organization, dword("Clients", 1)], { Clients: { desktop: 1 } }),
             Clients: { values: [dword("desktop", 1)], subkeys: ["Nested"] },
           },
-          "Clients\\Nested is not a T3 Code policy key",
+          "Clients\\Nested is not a TaskForge Reader policy key",
         ],
         [policyKey([organization, text("Settings", "{")]), "not valid JSON"],
         [policyKey([organization, dword("Clients", 2)]), "DWORD of 0 or 1"],
@@ -322,7 +341,7 @@ describe("readManagedPolicy", () => {
         [policyKey([{ name: "Organization", type: "other" }]), "Organization must be a string"],
         [
           policyKey([text("MaxRuntimeMode", "auto-accept-edits")]),
-          "set the Organization policy whenever another T3 Code policy is set",
+          "set the Organization policy whenever another TaskForge Reader policy is set",
         ],
       ] as const) {
         assert.include(yield* document(registry), reason);

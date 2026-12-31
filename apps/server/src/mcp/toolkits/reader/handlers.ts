@@ -70,7 +70,7 @@ const handlers = {
       if (!thread)
         return yield* new OrchestratorMcpFailure({
           code: "thread_credential_required",
-          message: "Listing notes requires an active T3 thread.",
+          message: "Listing notes requires an active TaskForge Reader thread.",
         });
       const reader = yield* ReaderService.ReaderService;
       return yield* reader
@@ -86,7 +86,7 @@ const handlers = {
       if (input.register === true && threadId === undefined) {
         return yield* new OrchestratorMcpFailure({
           code: "thread_credential_required",
-          message: "register requires an active T3 thread.",
+          message: "register requires an active TaskForge Reader thread.",
         });
       }
       const anchors: ReadonlyArray<ReaderCheckAnchorInput> = input.anchors.map((anchor) => ({

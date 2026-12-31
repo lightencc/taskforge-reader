@@ -24,6 +24,7 @@ import {
   type ServerSettingsPatch,
   withIdleCompaction,
 } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -666,6 +667,15 @@ export function applyServerSettingsPatch(
     ...(patch.sourceControlWriterModelSelection !== undefined
       ? { sourceControlWriterModelSelection: patch.sourceControlWriterModelSelection }
       : {}),
+    ...(patch.wikiModelSelection !== undefined
+      ? { wikiModelSelection: patch.wikiModelSelection }
+      : {}),
+    ...(patch.wikiSimpleModelSelection !== undefined
+      ? { wikiSimpleModelSelection: patch.wikiSimpleModelSelection }
+      : {}),
+    ...(patch.wikiComplexModelSelection !== undefined
+      ? { wikiComplexModelSelection: patch.wikiComplexModelSelection }
+      : {}),
     ...(patch.reviewGuideModelSelection !== undefined
       ? { reviewGuideModelSelection: patch.reviewGuideModelSelection }
       : {}),
@@ -796,4 +806,106 @@ export function modelPreferencesMigrationPatch(
           ...(providerModelPreferences === undefined ? {} : { providerModelPreferences }),
         },
       };
+}
+
+export function wikiModelChoices(
+  settings: ServerSettings,
+  providers: readonly ServerProvider[],
+  projectId: ProjectId | null,
+) {
+  return providers.flatMap((provider) => {
+    const { driver, instanceId } = provider;
+    if (
+      !provider.enabled ||
+      !provider.installed ||
+      provider.status === "error" ||
+      provider.status === "disabled" ||
+      provider.auth.status === "unauthenticated" ||
+      !isProviderAvailable(provider) ||
+      !isProviderTextGenerationCapable(provider) ||
+      !resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)
+    )
+      return [];
+    return provider.models.flatMap((model) => {
+      if (model.supportsTextGeneration === false) return [];
+      const descriptor = model.capabilities?.optionDescriptors?.find(
+        (d) => d.role === "reasoning" || d.id === "reasoningEffort" || d.id === "thought_level",
+      );
+      const reasoning = descriptor?.type === "select" ? descriptor : undefined;
+      const efforts =
+        reasoning?.options.filter((o) => !reasoning.promptInjectedValues?.includes(o.id)) ?? [];
+      const defaultEffort =
+        efforts.find((o) => o.id === reasoning?.currentValue) ??
+        efforts.find((o) => o.isDefault) ??
+        efforts[0];
+      return [{ instanceId, driver, model, efforts, optionId: reasoning?.id, defaultEffort }];
+    });
+  });
+}
+
+export const WIKI_MODEL_KEYS = {
+  simple: "wikiSimpleModelSelection",
+  standard: "wikiModelSelection",
+  complex: "wikiComplexModelSelection",
+} as const;
+
+export function resolveWikiModel(
+  settings: ServerSettings,
+  providers: readonly ServerProvider[],
+  projectId: ProjectId | null,
+  tier: keyof typeof WIKI_MODEL_KEYS = "standard",
+): ModelSelection | null {
+  return resolveWikiChoice(settings, wikiModelChoices(settings, providers, projectId), tier);
+}
+
+export function resolveWikiModels(
+  settings: ServerSettings,
+  providers: readonly ServerProvider[],
+  projectId: ProjectId | null,
+) {
+  const choices = wikiModelChoices(settings, providers, projectId);
+  const standard = resolveWikiChoice(settings, choices, "standard");
+  const simple = resolveWikiChoice(settings, choices, "simple");
+  const complex = resolveWikiChoice(settings, choices, "complex");
+  return standard && simple && complex ? { standard, simple, complex } : null;
+}
+
+export function wikiJobModelFields(models: NonNullable<ReturnType<typeof resolveWikiModels>>) {
+  return {
+    wikiModel: models.standard,
+    ...(!Equal.equals(models.simple, models.standard) && { wikiSimpleModel: models.simple }),
+    ...(!Equal.equals(models.complex, models.standard) && { wikiComplexModel: models.complex }),
+  };
+}
+
+export function resolveWikiChoice(
+  settings: ServerSettings,
+  choices: ReturnType<typeof wikiModelChoices>,
+  tier: keyof typeof WIKI_MODEL_KEYS,
+): ModelSelection | null {
+  const explicit = settings[WIKI_MODEL_KEYS[tier]] ?? settings.wikiModelSelection;
+  const selected = explicit ?? settings.defaultModelSelection;
+  const requested = choices.find(
+    (c) =>
+      c.instanceId === selected?.instanceId &&
+      (c.model.slug === selected.model || c.model.aliases?.includes(selected.model)),
+  );
+  const codex = choices.filter((c) => c.driver === "codex");
+  const fallback =
+    codex.find((c) => c.model.isDefault) ??
+    codex[0] ??
+    choices.find((c) => c.model.isDefault) ??
+    choices[0];
+  const choice = requested ?? (explicit ? undefined : fallback);
+  if (!choice) return null;
+  const id = choice.optionId;
+  const value = requested && selected?.options?.find((o) => o.id === id)?.value;
+  const effort = choice.efforts.find((o) => o.id === value);
+  if (explicit?.options?.length && !effort) return null;
+  const current = effort ?? choice.defaultEffort;
+  return {
+    instanceId: choice.instanceId,
+    model: choice.model.slug,
+    ...(id && current && { options: [{ id, value: current.id }] }),
+  };
 }
