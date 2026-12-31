@@ -130,7 +130,7 @@ export async function planWiki(catalog: Catalog, previous: WikiPlan | undefined,
       }),
     );
     try {
-      return validatePlan(decodePlan(result), catalog.paths);
+      return validatePlan(decodePlan(result), catalog.paths, { requireArchitecture: true });
     } catch (error) {
       correction = error instanceof Error ? error.message.slice(0, 360) : "请检查目录";
     }

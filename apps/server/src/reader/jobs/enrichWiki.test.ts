@@ -924,6 +924,70 @@ describe("DAG parallel wiki drafting and auditing", () => {
 
     const diagramHint = formatArticleValidationError({}, new Error("图分组节点序号无效或重复"));
     expect(diagramHint).toContain("diagram.nodes");
+
+    const largePaths = Array.from({ length: 220 }, (_, i) => `src/mod-${i}.ts`);
+    const largePlanWithoutArch: WikiPlan = {
+      system: "大型多模块仓库",
+      glossary: ["Runtime"],
+      pages: [
+        {
+          key: "overview",
+          title: "项目总览",
+          parent: "",
+          kind: "overview",
+          goal: "系统定位",
+          files: ["src/mod-0.ts"],
+          keywords: ["init"],
+        },
+        {
+          key: "architecture-decisions",
+          title: "架构不变性与设计决策",
+          parent: "overview",
+          kind: "intent",
+          goal: "设计约束",
+          files: ["src/mod-1.ts"],
+          keywords: ["invariant"],
+        },
+        ...Array.from({ length: 6 }, (_, i) => ({
+          key: `subsystem-${i}`,
+          title: i === 0 ? "运行时架构" : `子系统 ${i}`,
+          parent: "",
+          kind: i === 0 ? ("architecture" as const) : ("module" as const),
+          goal: `子系统 ${i} 机制`,
+          files: [`src/mod-${i + 2}.ts`],
+          keywords: [`sub${i}`],
+        })),
+      ],
+    };
+    expect(() =>
+      validatePlan(largePlanWithoutArch, largePaths, { requireArchitecture: true }),
+    ).toThrow("架构设计");
+    // Legacy/cached plan validation without requireArchitecture stays backward-compatible.
+    expect(validatePlan(largePlanWithoutArch, largePaths)).toBe(largePlanWithoutArch);
+    // Small repos are not forced to add a separate architecture chapter.
+    expect(
+      validatePlan(largePlanWithoutArch, largePaths.slice(0, 40), { requireArchitecture: true }),
+    ).toBe(largePlanWithoutArch);
+    const largePlanWithArch: WikiPlan = {
+      ...largePlanWithoutArch,
+      pages: [
+        largePlanWithoutArch.pages[0]!,
+        {
+          key: "architecture",
+          title: "架构设计",
+          parent: "",
+          kind: "architecture",
+          goal: "系统分层与跨模块边界",
+          files: ["src/mod-1.ts"],
+          keywords: ["layer"],
+        },
+        { ...largePlanWithoutArch.pages[1]!, parent: "architecture" },
+        ...largePlanWithoutArch.pages.slice(2),
+      ],
+    };
+    expect(
+      validatePlan(largePlanWithArch, largePaths, { requireArchitecture: true }).pages[1]?.key,
+    ).toBe("architecture");
   });
 });
 it("attributes invalid revisions without leaking article text or repeating accepted work", async () => {

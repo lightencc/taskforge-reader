@@ -132,7 +132,11 @@ function orderPlanPages(pages: readonly Topic[]): Topic[] {
   return ordered;
 }
 
-export function validatePlan(plan: WikiPlan, paths: readonly string[]) {
+export function validatePlan(
+  plan: WikiPlan,
+  paths: readonly string[],
+  options?: { requireArchitecture?: boolean },
+) {
   if (!plan.pages.length || plan.pages.length > 60)
     throw new Error("首项必须为 overview，过大的目录请合并相关内容");
   const ordered = orderPlanPages(plan.pages);
@@ -172,6 +176,20 @@ export function validatePlan(plan: WikiPlan, paths: readonly string[]) {
     titles.add(plain(p.title));
     plain(p.goal);
     normalizedPages.push(pageFiles === p.files ? p : { ...p, files: pageFiles });
+  }
+  if (options?.requireArchitecture && paths.length >= 200 && normalizedPages.length >= 8) {
+    const hasArchitectureChapter = normalizedPages.some(
+      (p) =>
+        !p.parent &&
+        p.kind === "architecture" &&
+        (p.key === "architecture" ||
+          /^(?:系统|整体|总体)?架构(?:设计|总览)?$/.test(plain(p.title))),
+    );
+    if (!hasArchitectureChapter) {
+      throw new Error(
+        "大中型仓库必须包含独立的一级「架构设计」章节（key=architecture、kind=architecture、parent 为空字符串，紧接在项目总览之后），并将系统分层、跨模块边界与「架构不变性与设计决策」归入其下",
+      );
+    }
   }
   return !filesChanged && normalizedPages.every((p, i) => p === plan.pages[i])
     ? plan
