@@ -6,14 +6,8 @@ import { hasUnsavedFiles } from "~/components/files/projectFilesQueryState";
 import { Button } from "~/components/ui/button";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
-import { useRightPanelStore } from "~/rightPanelStore";
-import {
-  openSymbolMap,
-  querySymbol,
-  SymbolButtons,
-  symbolFileHash,
-  symbolSurfaceId,
-} from "./SymbolSelection";
+import { openSymbolMap, querySymbol, SymbolButtons, symbolFileHash } from "./SymbolSelection";
+import { useReaderSidebarStore } from "./readerSidebarStore";
 import { identifySymbol, type IdentifiedSymbol, type Range } from "./symbolIdentify";
 import type { SymbolTarget } from "./readerSurface";
 import { useReaderWorkspace } from "./useReaderWorkspace";
@@ -175,15 +169,7 @@ function FilePreviewSymbolBar({
         return;
       }
     }
-    useRightPanelStore.getState().openReaderSurface(threadRef, {
-      kind: "reader",
-      id: symbolSurfaceId(symbolTarget),
-      subkind: "symbol-wiki",
-      title: token.line + ":" + token.column + " · " + token.name,
-      path,
-      startLine: token.line,
-      symbolTarget,
-    });
+    useReaderSidebarStore.getState().openSymbolWiki(symbolTarget);
   });
   const onContextMenu = useEffectEvent((event: MouseEvent) => {
     const api = readLocalApi();

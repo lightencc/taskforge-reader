@@ -89,3 +89,23 @@ it("keeps the thread mounted and hands a fullscreen Git selection back to the ce
   await screen.getByRole("button", { name: /Order flow/ }).click();
   await expect.element(screen.getByRole("status")).toHaveTextContent("42");
 });
+
+it("renders dedicated Code maps and Symbol Wiki sidebar tabs when supplied", async () => {
+  await using screen = await render(
+    <ReaderSidebarTabs
+      workspace={workspace}
+      repositoryName="Reader"
+      read={() => <div>Reading body</div>}
+      codemap={() => <div>Codemap panel body</div>}
+      symbolWiki={() => <div>Symbol wiki panel body</div>}
+      git={Changes}
+      open={() => {}}
+    >
+      <div>Threads body</div>
+    </ReaderSidebarTabs>,
+  );
+  await screen.getByRole("tab", { name: "Code maps" }).click();
+  await expect.element(screen.getByText("Codemap panel body")).toBeVisible();
+  await screen.getByRole("tab", { name: "Symbol Wiki" }).click();
+  await expect.element(screen.getByText("Symbol wiki panel body")).toBeVisible();
+});

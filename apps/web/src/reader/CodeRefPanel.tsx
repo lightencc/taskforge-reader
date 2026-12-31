@@ -17,7 +17,8 @@ import { useTheme } from "~/hooks/useTheme";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { collectFindRuns, findRunRange } from "~/components/chat/threadFindHighlights";
-import { symbolFileHash, symbolSurfaceId, SymbolSelection } from "./SymbolSelection";
+import { symbolFileHash, SymbolSelection } from "./SymbolSelection";
+import { useReaderSidebarStore } from "./readerSidebarStore";
 import { identifySymbolInLineRange } from "./symbolIdentify";
 import { openReaderContent } from "./cards/readerCards";
 import { useReaderWorkspace } from "./useReaderWorkspace";
@@ -533,15 +534,7 @@ function CodeRange({
       workspaceRoot: workspace.workspaceRoot,
       fileHash: symbolFileHash(contents),
     };
-    useRightPanelStore.getState().openReaderSurface(threadRef, {
-      kind: "reader",
-      id: symbolSurfaceId(symbolTarget),
-      subkind: "symbol-wiki",
-      title: `${lineSelectionSymbol.line}:${lineSelectionSymbol.column} · ${lineSelectionSymbol.name}`,
-      path: surface.path,
-      startLine: lineSelectionSymbol.line,
-      symbolTarget,
-    });
+    useReaderSidebarStore.getState().openSymbolWiki(symbolTarget);
   }
   return (
     <>

@@ -2,12 +2,13 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Tabs } from "@base-ui/react/tabs";
 import type { ReaderContentRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { BookOpenIcon, GitBranchIcon, HistoryIcon } from "lucide-react";
+import { BookMarkedIcon, BookOpenIcon, GitBranchIcon, HistoryIcon, MapIcon } from "lucide-react";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { RightPanelMaximizeControl } from "../components/chat/PanelLayoutControls";
 import { usePortalContainer } from "../components/ui/portal-container";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import type { ReaderNavigationProps, ReaderWorkspace } from "./readerContent";
+import type { ReaderSidebarTab } from "./readerSidebarStore";
 
 const panelClassName =
   "flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
@@ -17,7 +18,11 @@ export function ReaderSidebarTabs({
   repositoryName,
   open,
   read: Read,
+  codemap: Codemap,
+  symbolWiki: SymbolWiki,
   git: Git,
+  tab: controlledTab,
+  onTabChange,
   footerNav,
   children,
 }: {
@@ -25,16 +30,29 @@ export function ReaderSidebarTabs({
   repositoryName: string;
   open: (content: ReaderContentRef) => void;
   read: ComponentType<ReaderNavigationProps>;
+  codemap?: ComponentType<ReaderNavigationProps>;
+  symbolWiki?: ComponentType<ReaderNavigationProps>;
   git: ComponentType<ReaderNavigationProps>;
+  tab?: ReaderSidebarTab;
+  onTabChange?: (tab: ReaderSidebarTab) => void;
   footerNav?: ReactNode;
   children: ReactNode;
 }) {
   const gt = useGT();
   const container = usePortalContainer();
-  const [tab, setTab] = useState<"read" | "git" | "history">("read");
+  const [internalTab, setInternalTab] = useState<ReaderSidebarTab>("read");
+  const tab = controlledTab ?? internalTab;
+  const setTab = (next: ReaderSidebarTab) => {
+    if (onTabChange) onTabChange(next);
+    else setInternalTab(next);
+  };
   const [maximized, setMaximized] = useState(false);
-  const tabs = [
+  const tabs: readonly { value: ReaderSidebarTab; label: string; Icon: typeof BookOpenIcon }[] = [
     { value: "read", label: gt`Reading`, Icon: BookOpenIcon },
+    ...(Codemap ? [{ value: "codemap" as const, label: gt`Code maps`, Icon: MapIcon }] : []),
+    ...(SymbolWiki
+      ? [{ value: "symbol-wiki" as const, label: gt`Symbol Wiki`, Icon: BookMarkedIcon }]
+      : []),
     { value: "git", label: gt`Git`, Icon: GitBranchIcon },
     { value: "history", label: gt`Threads`, Icon: HistoryIcon },
   ];
@@ -94,17 +112,43 @@ export function ReaderSidebarTabs({
           </nav>
         )}
       </Tabs.Panel>
+      {Codemap && (
+        <Tabs.Panel value="codemap" className={panelClassName}>
+          <Codemap {...paneProps} />
+        </Tabs.Panel>
+      )}
+      {SymbolWiki && (
+        <Tabs.Panel value="symbol-wiki" className={panelClassName}>
+          <SymbolWiki {...paneProps} />
+        </Tabs.Panel>
+      )}
       <Tabs.Panel value="git" className={panelClassName}>
         <Git {...paneProps} />
       </Tabs.Panel>
     </>
   );
+  const dialogLabel =
+    tab === "read"
+      ? gt`Reading`
+      : tab === "codemap"
+        ? gt`Code maps`
+        : tab === "symbol-wiki"
+          ? gt`Symbol Wiki`
+          : gt`Git`;
   return (
     <Tabs.Root
       orientation="vertical"
       value={tab}
       onValueChange={(value) => {
-        if (value === "read" || value === "git" || value === "history") setTab(value);
+        if (
+          value === "read" ||
+          value === "codemap" ||
+          value === "symbol-wiki" ||
+          value === "git" ||
+          value === "history"
+        ) {
+          setTab(value);
+        }
       }}
       className="@container flex min-h-0 flex-1"
     >
@@ -116,7 +160,7 @@ export function ReaderSidebarTabs({
         <Dialog.Portal container={container}>
           <Dialog.Popup
             data-slot="dialog-popup"
-            aria-label={tab === "read" ? gt`Reading` : gt`Git`}
+            aria-label={dialogLabel}
             className="fixed inset-0 z-[55] flex flex-col overflow-hidden bg-background px-2 py-3 text-foreground sm:p-6 outline-none [-webkit-app-region:no-drag]"
           >
             <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col">

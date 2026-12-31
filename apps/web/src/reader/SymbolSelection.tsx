@@ -21,6 +21,7 @@ import { atlasTarget } from "./atlas/atlasTypes";
 import { queries } from "./atlas/CodeIndex";
 import { openReaderContent } from "./cards/readerCards";
 import type { ReaderWorkspace } from "./readerContent";
+import { useReaderSidebarStore } from "./readerSidebarStore";
 import type { SymbolTarget } from "./readerSurface";
 import { identifySymbol, type IdentifiedSymbol, type Range } from "./symbolIdentify";
 import { useReaderWorkspace } from "./useReaderWorkspace";
@@ -46,15 +47,6 @@ function selectionOf(root: ShadowRoot) {
 
 export function symbolFileHash(contents: string) {
   return bytesToHex(sha256(utf8ToBytes(contents)));
-}
-
-export function symbolSurfaceId(
-  target: Pick<SymbolTarget, "workspaceRoot" | "path" | "line" | "column" | "name">,
-) {
-  return (
-    "reader:symbol:" +
-    JSON.stringify([target.workspaceRoot, target.path, target.line, target.column, target.name])
-  );
 }
 
 export const generateSymbolWikiCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -205,15 +197,7 @@ export function SymbolSelection({
         return;
       }
     }
-    useRightPanelStore.getState().openReaderSurface(threadRef, {
-      kind: "reader",
-      id: symbolSurfaceId(symbolTarget),
-      subkind: "symbol-wiki",
-      title: token.line + ":" + token.column + " · " + token.name,
-      path,
-      startLine: token.line,
-      symbolTarget,
-    });
+    useReaderSidebarStore.getState().openSymbolWiki(symbolTarget);
   }
   function contextMenu(event: MouseEvent<HTMLDivElement>) {
     const api = readLocalApi();
