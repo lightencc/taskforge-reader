@@ -116,7 +116,7 @@ function Step({ stage, ai }: { stage: Stage; ai?: boolean | undefined }) {
       return (
         <>
           {label} {message} {issue && Object.hasOwn(renderIssues, issue) && m(renderIssues[issue]!)}{" "}
-          {gt`Review existing drafts. Retrying with Codex uses quota.`}
+          {gt`Review existing drafts. Retrying with AI uses quota.`}
         </>
       );
     }
@@ -249,7 +249,7 @@ function Summary({ job, compact = false }: { job: ReaderJobSnapshot; compact?: b
       : gt`View generation results`
     : job.phase === "running"
       ? job.currentStage === "behavior" && job.ai
-        ? gt`Explain key pages with Codex`
+        ? gt`Explain key pages`
         : m(stageLabels[job.currentStage] ?? statuses.running)
       : m(statuses[job.phase]);
   return (
@@ -314,6 +314,7 @@ function Unavailable({ error }: { error: string | null }) {
 
 export function JobProgressBadge({ workspace, open }: JobProps) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, input, job, error, ready } = useJob(workspace);
   const { refresh } = useModel(workspace);
   const doneId = job?.phase === "done" || job?.phase === "partial" ? job.jobId : null;
@@ -433,7 +434,7 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
                 <div className="space-y-2 border-b pb-4">
                   <p className="text-sm">
                     {job.phase === "partial"
-                      ? gt`Open the review queue without using a model. A Codex recheck is separate and uses quota.`
+                      ? gt`Open the review queue without using a model. An AI recheck is separate and uses quota.`
                       : job.phase === "interrupted"
                         ? gt`The last job was interrupted. Open it to resume from compatible saved work.`
                         : job.phase === "cancelled"
@@ -441,7 +442,7 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
                           : gt`The last job failed. Open it to check the error and retry the failed stage with compatible saved work.`}
                   </p>
                   {job.ai && job.phase !== "partial" && (
-                    <p className="text-sm text-muted-foreground">{gt`Continuing with Codex may use quota. Viewing the job is free.`}</p>
+                    <p className="text-sm text-muted-foreground">{gt`Continuing with AI may use quota. Viewing the job is free.`}</p>
                   )}
                   <Button
                     size="sm"
@@ -511,7 +512,7 @@ export function JobProgressBadge({ workspace, open }: JobProps) {
               {failed && (
                 <p role="alert" className="text-sm text-destructive-foreground">
                   {failed === "model"
-                    ? gt`No eligible Codex model. Check the project provider, CLI login and text generation models, or build a local outline.`
+                    ? m(failures.model!)
                     : failed === "storage"
                       ? gt`Check that Reader can write to its data folder.`
                       : gt`Could not start generation. Check project access and whether a job is already running.`}
@@ -568,11 +569,11 @@ function Results({ workspace, job, open }: JobProps & { job: ReaderJobSnapshot }
                   <span className="block text-muted-foreground">{gt`Check the citations before confirming.`}</span>
                 </>
               ) : (
-                gt`Codex expanded ${{ count: assisted }} pages. Check the citations before confirming.`
+                gt`AI expanded ${{ count: assisted }} pages. Check the citations before confirming.`
               )}
             </p>
           ) : job.ai ? (
-            <p className="text-warning-foreground">{gt`No AI text was accepted. The local outline is available. Check the Codex login and source evidence before retrying.`}</p>
+            <p className="text-warning-foreground">{gt`No AI text was accepted. The local outline is available. Check the provider login and source evidence before retrying.`}</p>
           ) : (
             <p>{gt`Local outline based on source files. No AI was used.`}</p>
           )}
@@ -734,7 +735,7 @@ export function JobProgressView({
                       )}
                       <span>
                         {stage.id === "behavior" && job.ai
-                          ? gt`Explain key pages with Codex`
+                          ? gt`Explain key pages`
                           : m(stageLabels[stage.id] ?? statuses.pending)}
                         {stage.status !== "running" && (
                           <span className="block text-xs font-normal text-muted-foreground empty:hidden">
@@ -802,7 +803,7 @@ export function JobProgressView({
                 size="sm"
                 disabled={pending}
                 onClick={() => void control("recheck")}
-              >{gt`Recheck with Codex (uses quota)`}</Button>
+              >{gt`Recheck with AI (uses quota)`}</Button>
             )}
           </>
         )}
