@@ -22,10 +22,8 @@ import { queries } from "./atlas/CodeIndex";
 import { openReaderContent } from "./cards/readerCards";
 import type { ReaderWorkspace } from "./readerContent";
 import type { SymbolTarget } from "./readerSurface";
+import { identifySymbol, type IdentifiedSymbol, type Range } from "./symbolIdentify";
 import { useReaderWorkspace } from "./useReaderWorkspace";
-
-type Point = { line: number; character: number };
-type Range = { start: Point; end: Point };
 
 function point(node: Node, offset: number) {
   const row = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
@@ -46,28 +44,23 @@ function selectionOf(root: ShadowRoot) {
   return start && end ? { start, end } : undefined;
 }
 
-function identify(contents: string, range: Range, cursor: boolean) {
-  const { start, end } = range;
-  if (start.line !== end.line || (!cursor && start.character === end.character)) return;
-  const line = contents.split(/\r\n?|\n/)[start.line];
-  if (!line) return;
-  for (const token of line.matchAll(/[\p{ID_Start}_$][\p{ID_Continue}$\u200c\u200d]*/gu)) {
-    const name = token[0];
-    const last = token.index + name.length;
-    if (
-      name.length <= 256 &&
-      (cursor
-        ? start.character >= token.index && start.character <= last
-        : start.character === token.index && end.character === last)
-    ) {
-      return { line: start.line + 1, column: token.index + 1, name };
-    }
-  }
-}
-
 export function symbolFileHash(contents: string) {
   return bytesToHex(sha256(utf8ToBytes(contents)));
 }
+
+export function symbolSurfaceId(
+  target: Pick<SymbolTarget, "workspaceRoot" | "path" | "line" | "column" | "name">,
+) {
+  return (
+    "reader:symbol:" +
+    JSON.stringify([target.workspaceRoot, target.path, target.line, target.column, target.name])
+  );
+}
+
+export const generateSymbolWikiCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "reader:generate-symbol-wiki",
+  tag: READER_WS_METHODS.generateSymbolWiki,
+});
 
 const recheckSymbol = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "reader:recheck-symbol",
@@ -169,12 +162,14 @@ export function SymbolSelection({
     line: number,
     open: (action: "wiki" | "map") => void,
     dismiss: () => void,
+    endLine?: number,
+    symbolName?: string,
   ) => ReactNode;
 }) {
   const gt = useGT();
   const current = useReaderWorkspace(typeof target === "string" ? null : threadRef, target);
   const workspace = current?.workspaceRoot === workspaceRoot ? current : null;
-  const [selected, setSelected] = useState<ReturnType<typeof identify>>();
+  const [selected, setSelected] = useState<IdentifiedSymbol>();
   const [navigation, setNavigation] = useState<AbortController>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel pending map navigation when its source panel closes.
   useEffect(() => () => navigation?.abort(), [navigation]);
@@ -186,12 +181,12 @@ export function SymbolSelection({
   function readSelection(container: HTMLElement) {
     const root = container.querySelector("diffs-container")?.shadowRoot;
     const range = (root && selectionOf(root)) ?? selection?.();
-    setSelected(range ? identify(contents, range, false) : undefined);
+    setSelected(range ? identifySymbol(contents, range, false) : undefined);
   }
-  async function open(token: NonNullable<typeof selected>, action: "wiki" | "map") {
+  async function open(token: IdentifiedSymbol, action: "wiki" | "map") {
     if (!workspace) return;
     dismiss();
-    const symbolTarget = {
+    const symbolTarget: SymbolTarget = {
       ...token,
       path,
       workspaceRoot: workspace.workspaceRoot,
@@ -212,7 +207,7 @@ export function SymbolSelection({
     }
     useRightPanelStore.getState().openReaderSurface(threadRef, {
       kind: "reader",
-      id: "reader:symbol:" + JSON.stringify(symbolTarget),
+      id: symbolSurfaceId(symbolTarget),
       subkind: "symbol-wiki",
       title: token.line + ":" + token.column + " · " + token.name,
       path,
@@ -229,7 +224,7 @@ export function SymbolSelection({
       shadowRoots: [root],
     });
     const at = caret && root.contains(caret.offsetNode) && point(caret.offsetNode, caret.offset);
-    const token = at ? identify(contents, { start: at, end: at }, true) : undefined;
+    const token = at ? identifySymbol(contents, { start: at, end: at }, true) : undefined;
     if (!token) return;
     event.preventDefault();
     event.stopPropagation();
@@ -271,7 +266,13 @@ export function SymbolSelection({
       {workspace &&
         selected &&
         (renderActions ? (
-          renderActions(selected.line, (action) => void open(selected, action), dismiss)
+          renderActions(
+            selected.selectionStartLine ?? selected.line,
+            (action) => void open(selected, action),
+            dismiss,
+            selected.selectionEndLine ?? selected.line,
+            selected.name,
+          )
         ) : (
           <div className="flex flex-wrap items-center gap-1 border-t bg-popover p-1.5 text-xs">
             <code className="max-w-36 truncate px-1">{selected.name}</code>

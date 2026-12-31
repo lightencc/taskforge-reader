@@ -18,6 +18,7 @@ import {
   digest,
   dirtyPaths,
   inspectSource,
+  inspectSourceOnDemand,
   inventory,
   manifestRevision,
   readManifestText,
@@ -879,6 +880,14 @@ export class CodeIntelligence {
         return reply;
       };
       if (input.operation === "symbolWiki") {
+        let onDemandOrigin: (Source & { text: string }) | undefined;
+        if (!origin && input.at) {
+          const inspected = await inspectSourceOnDemand(root, input.at.path).catch(() => null);
+          if (inspected?.text !== undefined) {
+            onDemandOrigin = { ...inspected.source, text: inspected.text };
+          }
+        }
+        const effectiveOrigin = origin ?? onDemandOrigin;
         const result = await symbolWiki(
           store,
           snapshot,
@@ -887,12 +896,14 @@ export class CodeIntelligence {
           signal,
           navigate,
           this.explanations,
+          onDemandOrigin,
         );
         const paths = new Set([
           ...(origin ? [origin.path] : []),
-          ...result.evidence.map((item) => item.path),
+          ...result.evidence.filter((item) => store.source(item.path)).map((item) => item.path),
         ]);
-        if (result.wiki) paths.add(result.wiki.definition.path);
+        if (result.wiki && store.source(result.wiki.definition.path))
+          paths.add(result.wiki.definition.path);
         const valid = await this.verifySymbol(
           workspace,
           snapshot,
@@ -913,7 +924,7 @@ export class CodeIntelligence {
         if (owner && this.lsp !== owner)
           return this.queryOnce(root, input, signal, workspace.status, references, true);
         const service = workspace.status.languages.find(
-          (item) => item.id === origin?.language,
+          (item) => item.id === effectiveOrigin?.language,
         )?.service;
         return {
           ...result,

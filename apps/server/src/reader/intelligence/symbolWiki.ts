@@ -24,8 +24,10 @@ type Explanation = NonNullable<ReaderSymbolWiki["explanation"]>;
 type Result = Omit<ReaderCodeResult, "status" | "nextOffset">;
 const explanationVersion = { model: "local-rules-v1", prompt: "direct-sites-v1", schema: 1 };
 
-function checkedEvidence(store: IndexStore, hit: Candidate) {
-  const source = store.source(hit.path);
+function checkedEvidence(store: IndexStore, hit: Candidate, originOverride?: IndexedSource) {
+  const source =
+    store.source(hit.path) ??
+    (originOverride && originOverride.path === hit.path ? originOverride : undefined);
   if (!source) return null;
   const line = source.text.split(/\r\n?|\n/)[hit.line - 1];
   if (!line || hit.column < 1 || hit.column > line.length) return null;
@@ -83,9 +85,10 @@ export async function symbolWiki(
   signal: AbortSignal,
   navigate: Navigation,
   cache: Map<string, Explanation>,
+  originOverride?: IndexedSource,
 ): Promise<Result> {
   const at = input.at;
-  const origin = at && store.source(at.path);
+  const origin = at ? (store.source(at.path) ?? originOverride) : undefined;
   const name = input.query;
   const provider =
     origin && languageService(origin.language, snapshot.workspaceRoot, configs, origin.path);
@@ -97,8 +100,11 @@ export async function symbolWiki(
   };
   if (!at || !origin) return { ...unavailable, symbolIssue: "unindexed" };
   const root = snapshot.workspaceRoot;
-  if (!input.symbol || input.symbol.fileHash !== digest(origin.text) || !tokenAt(origin, at, name))
-    return { ...unavailable, symbolIssue: "changed" };
+  const hashMatches =
+    input.symbol &&
+    (input.symbol.fileHash === digest(origin.text) ||
+      (origin.utf8TextHash !== undefined && input.symbol.fileHash === origin.utf8TextHash));
+  if (!hashMatches || !tokenAt(origin, at, name)) return { ...unavailable, symbolIssue: "changed" };
   const details = input.symbol.phase === "details";
   let position = at;
   let source: IndexedSource = origin;
@@ -129,10 +135,14 @@ export async function symbolWiki(
     const count = evidence.length;
     for (const hit of hits) {
       if (evidence.length - count >= 6) break;
-      const item = checkedEvidence(store, {
-        ...hit,
-        relation: hit.relation === "candidate" ? "candidate" : relation,
-      });
+      const item = checkedEvidence(
+        store,
+        {
+          ...hit,
+          relation: hit.relation === "candidate" ? "candidate" : relation,
+        },
+        originOverride,
+      );
       if (
         item &&
         !evidence.some(
@@ -222,7 +232,7 @@ export async function symbolWiki(
           store
             .query("references", name, 0, 60)
             .map((hit) => {
-              const line = checkedEvidence(store, hit)?.preview ?? "";
+              const line = checkedEvidence(store, hit, originOverride)?.preview ?? "";
               const call = line.includes(name + "(") && !line.startsWith("//");
               return { hit, rank: Number(call) * 2 + Number(hit.path === position.path) };
             })

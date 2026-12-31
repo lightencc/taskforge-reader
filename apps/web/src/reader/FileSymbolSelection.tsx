@@ -7,11 +7,16 @@ import { Button } from "~/components/ui/button";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { openSymbolMap, querySymbol, SymbolButtons, symbolFileHash } from "./SymbolSelection";
+import {
+  openSymbolMap,
+  querySymbol,
+  SymbolButtons,
+  symbolFileHash,
+  symbolSurfaceId,
+} from "./SymbolSelection";
+import { identifySymbol, type IdentifiedSymbol, type Range } from "./symbolIdentify";
+import type { SymbolTarget } from "./readerSurface";
 import { useReaderWorkspace } from "./useReaderWorkspace";
-
-type Point = { line: number; character: number };
-type Range = { start: Point; end: Point };
 
 function point(node: Node, offset: number) {
   const row = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
@@ -32,23 +37,45 @@ function selectionOf(root: ShadowRoot) {
   return start && end ? { start, end } : undefined;
 }
 
-function identify(contents: string, range: Range, cursor: boolean) {
-  const { start, end } = range;
-  if (start.line !== end.line || (!cursor && start.character === end.character)) return;
-  const line = contents.split(/\r\n?|\n/)[start.line];
-  if (!line) return;
-  for (const token of line.matchAll(/[\p{ID_Start}_$][\p{ID_Continue}$\u200c\u200d]*/gu)) {
-    const name = token[0];
-    const last = token.index + name.length;
-    if (
-      name.length <= 256 &&
-      (cursor
-        ? start.character >= token.index && start.character <= last
-        : start.character === token.index && end.character === last)
-    ) {
-      return { line: start.line + 1, column: token.index + 1, name };
-    }
+function identifyFromShadowRoot(
+  root: ShadowRoot,
+  range: Range,
+  cursor: boolean,
+): IdentifiedSymbol | undefined {
+  const rows = Array.from(root.querySelectorAll<HTMLElement>("[data-line]"));
+  if (rows.length === 0) return undefined;
+  let minLine = Number.POSITIVE_INFINITY;
+  let maxLine = 0;
+  const byLine = new Map<number, string>();
+  for (const row of rows) {
+    const n = Number(row.dataset.line);
+    if (!Number.isInteger(n) || n < 1) continue;
+    if (n < minLine) minLine = n;
+    if (n > maxLine) maxLine = n;
+    byLine.set(n, (row.textContent ?? "").replace(/\r?\n$/, ""));
   }
+  if (!Number.isFinite(minLine) || maxLine < minLine) return undefined;
+  const windowLines: string[] = [];
+  for (let line = minLine; line <= maxLine; line += 1) {
+    windowLines.push(byLine.get(line) ?? "");
+  }
+  const offset = minLine - 1;
+  const shiftedRange: Range = {
+    start: { line: range.start.line - offset, character: range.start.character },
+    end: { line: range.end.line - offset, character: range.end.character },
+  };
+  const hit = identifySymbol(windowLines.join("\n"), shiftedRange, cursor);
+  if (!hit) return undefined;
+  return {
+    ...hit,
+    line: hit.line + offset,
+    ...(hit.selectionStartLine !== undefined
+      ? { selectionStartLine: hit.selectionStartLine + offset }
+      : {}),
+    ...(hit.selectionEndLine !== undefined
+      ? { selectionEndLine: hit.selectionEndLine + offset }
+      : {}),
+  };
 }
 
 export function symbolBar(
@@ -95,9 +122,8 @@ function FilePreviewSymbolBar({
     return null;
   });
   const current = useReaderWorkspace(draftId ? null : threadRef, draftId ?? threadRef);
-  const workspace =
-    path && contents !== undefined && current?.workspaceRoot === workspaceRoot ? current : null;
-  const [selected, setSelected] = useState<ReturnType<typeof identify>>();
+  const workspace = path && current?.workspaceRoot === workspaceRoot ? current : null;
+  const [selected, setSelected] = useState<IdentifiedSymbol>();
   const [navigation, setNavigation] = useState<AbortController>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel pending map navigation when its source panel closes.
   useEffect(() => () => navigation?.abort(), [navigation]);
@@ -107,58 +133,73 @@ function FilePreviewSymbolBar({
     setSelected(undefined);
   });
   const readSelection = useEffectEvent((container: HTMLElement) => {
-    if (contents === undefined) return;
     const root = container.querySelector("diffs-container")?.shadowRoot;
     const selections = editorRef.current?.getViewState().selections;
     const range =
       (root && selectionOf(root)) ?? (selections?.length === 1 ? selections[0] : undefined);
-    setSelected(range ? identify(contents, range, false) : undefined);
+    if (!range) {
+      setSelected(undefined);
+      return;
+    }
+    const identified =
+      contents !== undefined
+        ? identifySymbol(contents, range, false)
+        : root
+          ? identifyFromShadowRoot(root, range, false)
+          : undefined;
+    setSelected(identified);
   });
-  const open = useEffectEvent(
-    async (token: NonNullable<typeof selected>, action: "wiki" | "map") => {
-      if (!workspace || !path || contents === undefined) return;
-      dismiss();
-      const symbolTarget = {
-        ...token,
-        path,
-        workspaceRoot: workspace.workspaceRoot,
-        fileHash: symbolFileHash(contents),
-      };
-      if (action === "map" && !hasUnsavedFiles(threadRef.environmentId, workspace.workspaceRoot)) {
-        const controller = new AbortController();
-        setNavigation(controller);
-        const result = await querySymbol(workspace, symbolTarget, "details", {
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        setNavigation(undefined);
-        if (result?.wiki && !hasUnsavedFiles(threadRef.environmentId, workspace.workspaceRoot)) {
-          openSymbolMap(workspace, result.wiki, gt);
-          return;
-        }
-      }
-      useRightPanelStore.getState().openReaderSurface(threadRef, {
-        kind: "reader",
-        id: "reader:symbol:" + JSON.stringify(symbolTarget),
-        subkind: "symbol-wiki",
-        title: token.line + ":" + token.column + " · " + token.name,
-        path,
-        startLine: token.line,
-        symbolTarget,
+  const open = useEffectEvent(async (token: IdentifiedSymbol, action: "wiki" | "map") => {
+    if (!workspace || !path) return;
+    dismiss();
+    const symbolTarget: SymbolTarget = {
+      ...token,
+      path,
+      workspaceRoot: workspace.workspaceRoot,
+      fileHash: contents !== undefined ? symbolFileHash(contents) : "",
+    };
+    if (
+      action === "map" &&
+      symbolTarget.fileHash &&
+      !hasUnsavedFiles(threadRef.environmentId, workspace.workspaceRoot)
+    ) {
+      const controller = new AbortController();
+      setNavigation(controller);
+      const result = await querySymbol(workspace, symbolTarget, "details", {
+        signal: controller.signal,
       });
-    },
-  );
+      if (controller.signal.aborted) return;
+      setNavigation(undefined);
+      if (result?.wiki && !hasUnsavedFiles(threadRef.environmentId, workspace.workspaceRoot)) {
+        openSymbolMap(workspace, result.wiki, gt);
+        return;
+      }
+    }
+    useRightPanelStore.getState().openReaderSurface(threadRef, {
+      kind: "reader",
+      id: symbolSurfaceId(symbolTarget),
+      subkind: "symbol-wiki",
+      title: token.line + ":" + token.column + " · " + token.name,
+      path,
+      startLine: token.line,
+      symbolTarget,
+    });
+  });
   const onContextMenu = useEffectEvent((event: MouseEvent) => {
     const api = readLocalApi();
     const container = anchorRef.current?.parentElement;
-    if (!api || !workspace || !container || contents === undefined) return;
+    if (!api || !workspace || !container) return;
     const root = container.querySelector("diffs-container")?.shadowRoot;
     if (!root) return;
     const caret = root.ownerDocument.caretPositionFromPoint?.(event.clientX, event.clientY, {
       shadowRoots: [root],
     });
     const at = caret && root.contains(caret.offsetNode) && point(caret.offsetNode, caret.offset);
-    const token = at ? identify(contents, { start: at, end: at }, true) : undefined;
+    const token = at
+      ? contents !== undefined
+        ? identifySymbol(contents, { start: at, end: at }, true)
+        : identifyFromShadowRoot(root, { start: at, end: at }, true)
+      : undefined;
     if (!token) return;
     event.preventDefault();
     event.stopPropagation();

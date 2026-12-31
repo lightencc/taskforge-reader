@@ -17,7 +17,11 @@ import { useTheme } from "~/hooks/useTheme";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { collectFindRuns, findRunRange } from "~/components/chat/threadFindHighlights";
-import { symbolFileHash, SymbolSelection } from "./SymbolSelection";
+import { symbolFileHash, symbolSurfaceId, SymbolSelection } from "./SymbolSelection";
+import { identifySymbolInLineRange } from "./symbolIdentify";
+import { openReaderContent } from "./cards/readerCards";
+import { useReaderWorkspace } from "./useReaderWorkspace";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { CodeRefSelectionPopover } from "./CodeRefSelectionPopover";
 import type { CodeRefAskHandler } from "./codeRefAskHandler";
 import { resolveCodeRefViaRpc } from "./readerCodeRefStore";
@@ -454,13 +458,48 @@ function CodeRange({
   }
   const guideLine = Math.max(1, start - 1);
   if (guide && !byLine.has(guideLine)) byLine.set(guideLine, []);
+  const workspace = useReaderWorkspace(
+    typeof draftTarget === "string" ? null : threadRef,
+    draftTarget ?? threadRef,
+  );
   const [selection, setSelection] = useState<SelectedLineRange | null>(null);
+  const lineSelectionStart = selection ? Math.min(selection.start, selection.end) : null;
+  const lineSelectionEnd = selection ? Math.max(selection.start, selection.end) : null;
+  const lineSelectionSymbol =
+    lineSelectionStart !== null && lineSelectionEnd !== null
+      ? identifySymbolInLineRange(contents, lineSelectionStart, lineSelectionEnd)
+      : undefined;
   const { resolvedTheme } = useTheme();
   const wordWrap = useClientSettings((settings) => settings.wordWrap);
   const theme = useDiffThemeName(resolvedTheme);
   const revealed = useRef<HTMLElement | null>(null);
   const painted = useRef<Range | null>(null);
   const revealedColumn = useRef<HTMLElement | null>(null);
+  function openLineRangeSymbol(action: "wiki" | "map") {
+    if (!lineSelectionSymbol || !surface.path || !workspace) return;
+    setSelection(null);
+    if (action === "map") {
+      const location = `${surface.path}:${lineSelectionSymbol.line}:${lineSelectionSymbol.column}`;
+      useRightPanelStore.getState().close(threadRef);
+      openReaderContent(workspace, { kind: "codemaps", location });
+      return;
+    }
+    const symbolTarget = {
+      ...lineSelectionSymbol,
+      path: surface.path,
+      workspaceRoot: workspace.workspaceRoot,
+      fileHash: symbolFileHash(contents),
+    };
+    useRightPanelStore.getState().openReaderSurface(threadRef, {
+      kind: "reader",
+      id: symbolSurfaceId(symbolTarget),
+      subkind: "symbol-wiki",
+      title: `${lineSelectionSymbol.line}:${lineSelectionSymbol.column} · ${lineSelectionSymbol.name}`,
+      path: surface.path,
+      startLine: lineSelectionSymbol.line,
+      symbolTarget,
+    });
+  }
   return (
     <>
       <SymbolSelection
@@ -469,16 +508,17 @@ function CodeRange({
         contents={contents}
         threadRef={threadRef}
         target={draftTarget ?? threadRef}
-        renderActions={(line, open, dismiss) => (
+        renderActions={(line, open, dismiss, endLine, symbolName) => (
           <CodeRefSelectionPopover
             surface={surface}
             startLine={line}
-            endLine={line}
+            endLine={endLine ?? line}
             lines={lines}
             threadRef={threadRef}
             target={draftTarget ?? threadRef}
             onAskSelection={onAskSelection}
             openSymbol={open}
+            symbolName={symbolName}
             dismiss={dismiss}
           />
         )}
@@ -588,15 +628,21 @@ function CodeRange({
           />
         </Virtualizer>
       </SymbolSelection>
-      {selection && (
+      {selection && lineSelectionStart !== null && lineSelectionEnd !== null && (
         <CodeRefSelectionPopover
           surface={surface}
-          startLine={Math.min(selection.start, selection.end)}
-          endLine={Math.max(selection.start, selection.end)}
+          startLine={lineSelectionStart}
+          endLine={lineSelectionEnd}
           lines={lines}
           threadRef={threadRef}
           target={draftTarget ?? threadRef}
           onAskSelection={onAskSelection}
+          openSymbol={
+            lineSelectionSymbol && workspace && workspace.workspaceRoot === workspaceRoot
+              ? openLineRangeSymbol
+              : undefined
+          }
+          symbolName={lineSelectionSymbol?.name}
           dismiss={() => setSelection(null)}
         />
       )}
