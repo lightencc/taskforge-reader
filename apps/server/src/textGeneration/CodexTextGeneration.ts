@@ -82,7 +82,7 @@ const CODEX_THREAD_SOURCE = {
   generateBranchName: "branch_name",
   generateReviewGuide: "review_guide",
   generateTranscriptionPostProcessing: "transcription_post_processing",
-} as const satisfies Record<TextGenerationOperations.Operation, string>;
+} as const satisfies Record<Exclude<TextGenerationOperations.Operation, "generateWiki">, string>;
 // Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
 const codexThreadSourceArgs = (
   snapshot: CodexTextGenerationSnapshot,
@@ -498,7 +498,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       enforcesOutputSchema: true,
     }),
     generateWiki: <S extends Schema.Top>(
-      request: CodexRequest<S> & { operation: "generateWiki" },
-    ) => runCodexJson(request),
+      request: Omit<CodexRequest<S>, "operation"> & {
+        readonly operation?: "generateWiki" | undefined;
+      },
+    ) => runCodexJson({ ...request, operation: "generateWiki" }),
   };
 });

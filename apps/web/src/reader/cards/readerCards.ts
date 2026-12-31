@@ -95,6 +95,10 @@ export function insertReaderCard(threadRef: ScopedThreadRef, card: ReaderCard, e
   restoreCards(threadRef, [card], expand);
 }
 
+export function closeReading(threadRef: ScopedThreadRef) {
+  writeLocalStorageValue(readingKey(scopedThreadKey(threadRef)), null, null, Reading);
+}
+
 export function openReaderContent(workspace: ReaderWorkspace, content: ReaderContentRef) {
   const card = { cardId: randomUUID(), content, createdAt: new Date().toISOString() };
   insertReaderCard(workspace.threadRef, card, true);

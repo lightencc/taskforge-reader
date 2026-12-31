@@ -2714,6 +2714,15 @@ describe("Reader Wiki jobs", () => {
     );
     assert.strictEqual(classifyWikiProviderError(new Error("429 quota exhausted"), false), "quota");
     assert.strictEqual(
+      classifyWikiProviderError(
+        new Error(
+          'WARNING: pass --config approval_policy="never". ERROR: You’ve hit your usage limit.',
+        ),
+        false,
+      ),
+      "quota",
+    );
+    assert.strictEqual(
       classifyWikiProviderError(new Error("503 Service Unavailable"), false),
       "transient",
     );

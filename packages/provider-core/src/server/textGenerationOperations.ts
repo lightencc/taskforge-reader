@@ -6,7 +6,7 @@ import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import type { ProviderTextGeneration, WikiGenerationInput } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -26,6 +26,9 @@ export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: 
 // a JSON object makes some models put a JSON string inside the "transcription" field.
 const TRANSCRIPTION_JSON_REPLY_INSTRUCTION =
   'Return only a JSON object with a single "transcription" string containing the cleaned transcript. This response format overrides any output-format instructions above. Do not include Markdown fences or commentary.';
+
+const WIKI_JSON_REPLY_INSTRUCTION =
+  "Return only a single valid JSON object matching the output schema above. Do not include Markdown fences or commentary.";
 
 export type Operation = keyof ProviderTextGeneration;
 
@@ -244,7 +247,22 @@ export function fromRunner(
     });
   });
 
+  const generateWiki: NonNullable<ProviderTextGeneration["generateWiki"]> = <S extends Schema.Top>(
+    input: WikiGenerationInput<S>,
+  ) =>
+    run({
+      operation: "generateWiki",
+      cwd: input.cwd,
+      prompt: options?.enforcesOutputSchema
+        ? input.prompt
+        : `${input.prompt}\n\n${WIKI_JSON_REPLY_INSTRUCTION}`,
+      outputSchema: input.outputSchema,
+      modelSelection: input.modelSelection,
+      responseTimeout: input.responseTimeout,
+    }).pipe(Effect.withSpan(`${name}.generateWiki`));
+
   return {
+    generateWiki,
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

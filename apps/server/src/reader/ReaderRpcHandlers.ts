@@ -52,7 +52,12 @@ export const handlers = Effect.gen(function* () {
     [READER_WS_METHODS.editPath]: (input) => readerService.editPath(input),
     [READER_WS_METHODS.nodeThreads]: ({ threadId, nodeId }) =>
       readerService.nodeThreads(threadId, nodeId),
-    [READER_WS_METHODS.getTour]: ({ threadId, tourId }) => readerService.getTour(threadId, tourId),
+    [READER_WS_METHODS.listCodemaps]: ({ threadId, projectId }) =>
+      readerService.listCodemaps(threadId, projectId),
+    [READER_WS_METHODS.saveCodemap]: ({ threadId, projectId, tourId, title }) =>
+      readerService.saveCodemap(threadId, tourId, title, projectId),
+    [READER_WS_METHODS.getTour]: ({ threadId, projectId, tourId }) =>
+      readerService.getTour(threadId, tourId, projectId),
     [READER_WS_METHODS.saveTour]: ({ threadId, tour }) =>
       readerService.saveTour(threadId, tour, "human"),
     [READER_WS_METHODS.getCodeRefs]: (input) => readerService.getCodeRefs(input),

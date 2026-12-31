@@ -1,6 +1,6 @@
+import { CodemapHome, type GenerateMap } from "../paths/CodemapHome";
 import { SymbolWikiPanel } from "../SymbolWikiPanel";
 import { AtlasView, useAtlasLabels } from "../atlas/AtlasView";
-import { CodeIndex } from "../atlas/CodeIndex";
 import { displayName } from "./readerText";
 import { ReaderModelView } from "../model";
 import { ReaderNoteView } from "../notes";
@@ -11,6 +11,8 @@ import { ProjectionView } from "../ProjectionView";
 import type { ReaderContentRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import type { ReaderWorkspace } from "../readerContent";
+import type { ReaderModelPickerConfig } from "../readerModelPicker";
+import type { ReaderWorkProgress } from "../readerWorkProgress";
 
 export interface ReaderContentProps {
   workspace: ReaderWorkspace;
@@ -66,9 +68,17 @@ export function ReaderContentView({
   open,
   onAsk,
   onBackground,
+  onGenerate,
+  workProgress,
+  modelPicker,
+  onOpenProgress,
 }: ReaderContentProps & {
   onAsk?: ((text: string) => void) | undefined;
   onBackground?: () => void;
+  onGenerate?: GenerateMap | undefined;
+  workProgress?: ReaderWorkProgress | undefined;
+  modelPicker?: ReaderModelPickerConfig | undefined;
+  onOpenProgress?: (() => void) | undefined;
 }) {
   switch (content.kind) {
     case "atlas":
@@ -119,28 +129,16 @@ export function ReaderContentView({
       return content.target ? (
         <SymbolWikiPanel workspace={workspace} target={content.target} map />
       ) : (
-        <CodeMapExplorer workspace={workspace} open={open} />
+        <CodemapHome
+          workspace={workspace}
+          content={content}
+          open={open}
+          onGenerate={onGenerate}
+          onAsk={onAsk}
+          workProgress={workProgress}
+          modelPicker={modelPicker}
+          onOpenProgress={onOpenProgress}
+        />
       );
   }
-}
-
-function CodeMapExplorer({
-  workspace,
-  open,
-}: {
-  workspace: ReaderWorkspace;
-  open: (content: ReaderContentRef) => void;
-}) {
-  const gt = useGT();
-  return (
-    <div className="mx-auto max-w-4xl space-y-4 px-5 py-6">
-      <header className="space-y-1.5">
-        <h1 className="text-xl font-semibold">{gt`Code map`}</h1>
-        <p className="text-sm text-muted-foreground">
-          {gt`Search a symbol below to inspect its call graph and references, or double-click any symbol inside a source file.`}
-        </p>
-      </header>
-      <CodeIndex workspace={workspace} search open={open} defaultOperation="definition" />
-    </div>
-  );
 }

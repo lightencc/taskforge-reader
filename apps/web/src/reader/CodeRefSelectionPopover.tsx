@@ -14,7 +14,7 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { randomUUID } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import { invokeCodeRefAsk, type CodeRefAskHandler } from "./codeRefAskHandler";
-import { openReaderContent } from "./cards/readerCards";
+import { setReaderChatMode } from "./readerComposerMode";
 import { useReaderWorkspace } from "./useReaderWorkspace";
 import { useNoteHost } from "./notes/bridge";
 import { SymbolButtons } from "./SymbolSelection";
@@ -60,8 +60,8 @@ export function CodeRefSelectionPopover({
   }
   const [error, setError] = useState<string | null>(null);
   const label = `${surface.path}:${startLine}${endLine === startLine ? "" : `-${endLine}`}`;
-  function ask(event: React.MouseEvent<HTMLButtonElement>) {
-    const record: UnknownContextRecord = {
+  function buildCodeRefRecord(): UnknownContextRecord {
+    return {
       kind: "reader-code-ref",
       version: 1,
       contextId: ComposerContextId.make(randomUUID()),
@@ -80,10 +80,13 @@ export function CodeRefSelectionPopover({
           .replace(/[\uD800-\uDBFF]$/u, ""),
       },
     };
-    if (!invokeCodeRefAsk(record, target, onAskSelection)) {
+  }
+  function ask(event: React.MouseEvent<HTMLButtonElement>, codemap = false) {
+    if (!invokeCodeRefAsk(buildCodeRefRecord(), target, onAskSelection)) {
       setError(gt`The composer is unavailable.`);
       return;
     }
+    if (codemap) setReaderChatMode(target, "codemap");
     const panel = useRightPanelStore.getState();
     panel.setMaximized(threadRef, false);
     if (event.currentTarget.closest('[data-preview-panel-mode="sheet"]')) panel.close(threadRef);
@@ -100,7 +103,7 @@ export function CodeRefSelectionPopover({
       <span className="me-1 font-mono text-muted-foreground">
         {startLine === endLine ? `L${startLine}` : `L${startLine}–${endLine}`}
       </span>
-      <Button size="xs" onClick={ask}>{gt`Ask AI`}</Button>
+      <Button size="xs" onClick={(event) => ask(event, false)}>{gt`Ask AI`}</Button>
       {openSymbol ? (
         <SymbolButtons open={openSymbol} />
       ) : (
@@ -108,11 +111,7 @@ export function CodeRefSelectionPopover({
           <Button
             size="xs"
             variant="outline"
-            onClick={() => {
-              useRightPanelStore.getState().close(threadRef);
-              openReaderContent(workspace, { kind: "codemaps", location: label });
-              dismiss();
-            }}
+            onClick={(event) => ask(event, true)}
           >{gt`Create code map`}</Button>
         )
       )}

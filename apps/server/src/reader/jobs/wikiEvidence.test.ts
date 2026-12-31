@@ -13,6 +13,7 @@ describe("wikiEvidence redaction boundary", () => {
       checkScope: () => {},
       paths: ["demo.md"],
       read: (path: string) => (path === "demo.md" ? content : ""),
+      symbolsOf: () => [],
       imports: [],
       index: { repository: "demo", docs: [], files: ["demo.md"] },
     };
@@ -56,6 +57,7 @@ describe("wikiEvidence redaction boundary", () => {
       checkScope: () => {},
       paths: ["demo.md"],
       read: (path: string) => (path === "demo.md" ? content : ""),
+      symbolsOf: () => [],
       imports: [],
       index: { repository: "demo", docs: [], files: ["demo.md"] },
     };

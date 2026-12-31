@@ -165,9 +165,7 @@ export function ReaderSettings() {
     <SettingsSection
       id="reader"
       title={gt`Repository reading`}
-      description={
-        catalog.choices.length ? undefined : gt`Connect Codex or Gemini 4 Neon to generate a Wiki.`
-      }
+      description={catalog.choices.length ? undefined : gt`Connect a provider to generate a Wiki.`}
     >
       <WikiModelRow
         catalog={catalog}

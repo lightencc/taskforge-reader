@@ -1,4 +1,5 @@
 import { showUpstreamOffers } from "~/reader/uiVisibility";
+import { applyReaderCodemapModeToSend } from "~/reader/readerComposerMode"; // reader-seam: S8
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -1016,9 +1017,15 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const threadIdForSend = activeThread.id;
+    const codemapApplied = applyReaderCodemapModeToSend(
+      composerDraftTarget,
+      promptForSend,
+      draftAtSend?.readerRecords,
+      m(msg("Codemap")),
+    ); // reader-seam: S8
     const sendSnapshot = snapshotComposerSend({
-      readerRecords: draftAtSend?.readerRecords, // reader-seam: S8
-      prompt: promptForSend,
+      readerRecords: codemapApplied.records, // reader-seam: S8
+      prompt: codemapApplied.prompt, // reader-seam: S8
       images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,

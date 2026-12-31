@@ -41,6 +41,8 @@ export interface CodeRefResolution extends Pick<
 
 export interface CodeRefPanelProps {
   guide?: React.ReactNode;
+  hideHeader?: boolean;
+  accent?: "default" | "codemap";
   citationVerification?: "legacy" | "current" | "versioned";
   renderGuideFooter?: (verified: boolean) => React.ReactNode;
   onGuideStale?: (stale: boolean) => void;
@@ -278,53 +280,84 @@ function CodeRefView(
           ? gt`The code and surrounding lines match.`
           : reason;
 
+  const showCompactStatusBar = props.hideHeader && status !== "exact";
+
   const panel = (
     <section className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col text-sm">
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2 text-xs wrap-anywhere">
-        <strong className="min-w-0 truncate font-mono">{surface.path}</strong>
-        <span className="shrink-0 font-mono text-muted-foreground">
-          {start === end ? `L${start}${focus ? ":" + focus.column : ""}` : `L${start}–${end}`}
-        </span>
-        {focus && start !== end && (
-          <span className="font-mono">
-            L{focus.line}:{focus.column}
+      {!props.hideHeader ? (
+        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2 text-xs wrap-anywhere">
+          <strong className="min-w-0 truncate font-mono">{surface.path}</strong>
+          <span className="shrink-0 font-mono text-muted-foreground">
+            {start === end ? `L${start}${focus ? ":" + focus.column : ""}` : `L${start}–${end}`}
           </span>
-        )}
-        {surface.sym && <code className="min-w-0 truncate">{surface.sym}</code>}
-        {(surface.rev?.commit || surface.rev?.dirtyHash) && (
-          <code
-            className="text-muted-foreground"
-            aria-label={
-              surface.rev.dirtyHash ? gt`Includes local changes` : (surface.rev.commit ?? undefined)
-            }
-          >
-            {surface.rev.commit?.slice(0, 8)}
-            {surface.rev.dirtyHash && "+dirty"}
-          </code>
-        )}
-        {((result && !truncatedRange && !error) || surface.status === "lost") && (
-          <Badge variant={unversioned ? "outline" : variant}>
-            {unversioned ?? messages(label)}
-          </Badge>
-        )}
-        {status === "moved" && movedReason && (
-          <span className="text-muted-foreground">{movedReason}</span>
-        )}
-        {status === "changed" &&
-          !ambiguousGuide &&
-          surface.snippet != null &&
-          result &&
-          !truncatedRange && (
-            <Button
-              size="xs"
-              variant="outline"
-              aria-expanded={compare}
-              onClick={() => setCompare(!compare)}
-            >
-              {compare ? gt`Hide comparison` : gt`Compare snippets`}
-            </Button>
+          {focus && start !== end && (
+            <span className="font-mono">
+              L{focus.line}:{focus.column}
+            </span>
           )}
-      </header>
+          {surface.sym && <code className="min-w-0 truncate">{surface.sym}</code>}
+          {(surface.rev?.commit || surface.rev?.dirtyHash) && (
+            <code
+              className="text-muted-foreground"
+              aria-label={
+                surface.rev.dirtyHash
+                  ? gt`Includes local changes`
+                  : (surface.rev.commit ?? undefined)
+              }
+            >
+              {surface.rev.commit?.slice(0, 8)}
+              {surface.rev.dirtyHash && "+dirty"}
+            </code>
+          )}
+          {((result && !truncatedRange && !error) || surface.status === "lost") && (
+            <Badge variant={unversioned ? "outline" : variant}>
+              {unversioned ?? messages(label)}
+            </Badge>
+          )}
+          {status === "moved" && movedReason && (
+            <span className="text-muted-foreground">{movedReason}</span>
+          )}
+          {status === "changed" &&
+            !ambiguousGuide &&
+            surface.snippet != null &&
+            result &&
+            !truncatedRange && (
+              <Button
+                size="xs"
+                variant="outline"
+                aria-expanded={compare}
+                onClick={() => setCompare(!compare)}
+              >
+                {compare ? gt`Hide comparison` : gt`Compare snippets`}
+              </Button>
+            )}
+        </header>
+      ) : showCompactStatusBar ? (
+        <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-3 py-1.5 text-xs">
+          {((result && !truncatedRange && !error) || surface.status === "lost") && (
+            <Badge variant={unversioned ? "outline" : variant}>
+              {unversioned ?? messages(label)}
+            </Badge>
+          )}
+          {status === "moved" && movedReason && (
+            <span className="text-muted-foreground">{movedReason}</span>
+          )}
+          {status === "changed" &&
+            !ambiguousGuide &&
+            surface.snippet != null &&
+            result &&
+            !truncatedRange && (
+              <Button
+                size="xs"
+                variant="outline"
+                aria-expanded={compare}
+                onClick={() => setCompare(!compare)}
+              >
+                {compare ? gt`Hide comparison` : gt`Compare snippets`}
+              </Button>
+            )}
+        </div>
+      ) : null}
       {error && (
         <div className="flex flex-wrap items-center gap-2 p-3 text-xs wrap-anywhere">
           <p role="alert">
@@ -417,9 +450,18 @@ const rangeCSS = `
 [data-column-number][data-reader-note] { opacity: 1; box-shadow: inset 4px 0 var(--warning, #cc8800); }
 `;
 
+const codemapRangeCSS = `
+::highlight(reader-symbol) { color: var(--foreground); background-color: color-mix(in srgb, #8b5cf6 32%, transparent); text-decoration: underline; }
+[data-line], [data-column-number] { opacity: 1; }
+[data-reader-range] { background: color-mix(in srgb, #8b5cf6 16%, transparent); }
+[data-column-number][data-reader-range] { box-shadow: inset 3px 0 #8b5cf6; color: #7c3aed; font-weight: 600; }
+[data-column-number][data-reader-note] { opacity: 1; box-shadow: inset 4px 0 var(--warning, #cc8800); }
+`;
+
 function CodeRange({
   workspaceRoot,
   guide,
+  accent = "default",
   surface,
   focus,
   start,
@@ -491,7 +533,12 @@ function CodeRange({
               enableLineSelection: true,
               overflow: wordWrap ? "wrap" : "scroll",
               onLineSelectionEnd: setSelection,
-              unsafeCSS: guide ? rangeCSS + "[data-line] { opacity: 1; }" : rangeCSS,
+              unsafeCSS:
+                accent === "codemap"
+                  ? codemapRangeCSS
+                  : guide
+                    ? rangeCSS + "[data-line] { opacity: 1; }"
+                    : rangeCSS,
               theme,
               themeType: resolvedTheme,
               preferredHighlighter: PREFERRED_HIGHLIGHTER,

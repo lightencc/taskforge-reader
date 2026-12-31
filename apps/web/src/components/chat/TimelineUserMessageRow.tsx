@@ -20,6 +20,7 @@ import { useEnvironment, useEnvironmentMachines } from "../../state/environments
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
+import { READER_CODEMAP_KIND } from "~/reader/readerDraftRecords";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { memo, use, useState, type ReactNode } from "react";
@@ -719,10 +720,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     otherUserFiles.length > 0;
   const fileCopyMarkdown = (file: ChatFileAttachment) =>
     attachmentReferences.find((reference) => reference.attachmentId === file.id)?.source;
-  const plainText = replaceComposerContextReferences(
-    resolvedContext.text,
-    (reference) => reference.label,
-  );
+  const plainText = replaceComposerContextReferences(resolvedContext.text, (reference) =>
+    reference.kind === READER_CODEMAP_KIND ? "" : reference.label,
+  ).trimEnd();
   const promptLink = promptLinkFor(plainText);
   const foldSummary = folded
     ? composerFileLinksToPlainText(

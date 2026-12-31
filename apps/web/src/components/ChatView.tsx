@@ -358,7 +358,12 @@ import {
 import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import { useCitedHistory } from "./chat/citationProcedure";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
-import { renderReaderCenter, useReaderChat } from "../reader/cards";
+import { ensureInlineContextReferences } from "../lib/composerContextReferences";
+import type { UnknownContextRecord } from "@t3tools/contracts";
+import { ReaderCenter, useReaderChat } from "../reader/cards";
+import { mergeReaderRecords } from "../reader/readerCodeRefContext";
+import type { ReaderModelPickerConfig } from "../reader/readerModelPicker";
+import { deriveReaderWorkProgress } from "../reader/readerWorkProgress";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
@@ -1635,6 +1640,28 @@ export default function ChatView(props: ChatViewProps) {
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
       activeThread?.modelSelection,
     ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
+  const readerProviderSelection = resolveComposerProviderSelection({
+    entries: providerInstanceEntries,
+    candidateInstanceIds: [
+      selectedProviderByThreadId,
+      activeRuntime?.providerInstanceId,
+      activeThreadModelInstanceId,
+      activeProjectDefaultModelSelection?.instanceId,
+    ],
+    lockedProvider: modelPickerLockedProvider,
+    lockedInstanceId: activeRuntime?.providerInstanceId ?? activeThreadModelInstanceId,
+  });
+  const readerActiveInstanceId = readerProviderSelection.selectedProviderEntry?.instanceId ?? null;
+  const readerActiveDriver =
+    readerProviderSelection.selectedProviderEntry?.driverKind ??
+    readerProviderSelection.requestedDriverKind;
+  const readerActiveModel =
+    [
+      composerModelSelectionApplies ? composerSelectedModelSelection : null,
+      activeThread?.modelSelection,
+    ].find((selection) => selection?.instanceId === readerActiveInstanceId)?.model ??
+    readerProviderSelection.selectedProviderEntry?.snapshot.models[0]?.slug ??
+    "";
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
     activeProviderStatus;
@@ -2233,17 +2260,37 @@ export default function ChatView(props: ChatViewProps) {
     scheduleComposerFocusStable();
   };
   const insertArtifactTemplateStable = useStableCallback(insertArtifactTemplate);
-  const sendAppMessage = async (text: string) => {
+  const sendAppMessage = async (
+    text: string,
+    interactionMode: ProviderInteractionMode = DEFAULT_INTERACTION_MODE,
+    extraRecords?: UnknownContextRecord | readonly UnknownContextRecord[],
+  ) => {
     if (!isServerThread || activeThreadId === null) {
       throw new Error(gt`Messages from apps need a started thread.`);
     }
+    const records = extraRecords
+      ? Array.isArray(extraRecords)
+        ? [...extraRecords]
+        : [extraRecords]
+      : [];
+    const selectedModelForTurn =
+      composerRef.current?.getSendContext().selectedModelSelection ??
+      (composerModelSelectionApplies ? composerSelectedModelSelection : null) ??
+      activeThread?.modelSelection;
     const result = await startThreadTurn({
       environmentId,
       input: {
         threadId: activeThreadId,
-        message: { messageId: newMessageId(), role: "user", text, attachments: [] },
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text: records.length > 0 ? ensureInlineContextReferences(text, records) : text,
+          attachments: [],
+          ...(records.length > 0 ? { context: { version: 1, records } } : {}),
+        },
+        ...(selectedModelForTurn ? { modelSelection: selectedModelForTurn } : {}),
         runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
+        interactionMode,
         dispatchMode: "queue",
       },
     });
@@ -4061,7 +4108,71 @@ export default function ChatView(props: ChatViewProps) {
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />
-            {renderReaderCenter(reader, legendListRef, composerRef, composerReservedHeight)}
+            <ReaderCenter
+              reader={reader}
+              listRef={legendListRef}
+              composerRef={composerRef}
+              inset={composerReservedHeight}
+              isWorking={isWorking}
+              workProgress={deriveReaderWorkProgress({
+                isWorking,
+                startedAt: activeWorkStartedAt,
+                activeRunId: activeActivityRun?.runId ?? null,
+                visibleTurnItems: serverVisibleTurnItems,
+                optimisticMessages: optimisticUserMessages,
+                resolve: messages,
+              })}
+              modelPicker={
+                readerActiveInstanceId
+                  ? ({
+                      environmentId,
+                      workspaceCwd: gitCwd ?? activeProject?.workspaceRoot ?? null,
+                      settings,
+                      activeInstanceId: readerActiveInstanceId,
+                      activeDriver: readerActiveDriver,
+                      model: readerActiveModel,
+                      lockedProvider: modelPickerLockedProvider,
+                      lockedContinuationGroupKey:
+                        readerProviderSelection.lockedContinuationGroupKey,
+                      instanceEntries: providerInstanceEntries,
+                      getModelDisabledReason,
+                      onSelectModel: (instanceId, model) =>
+                        onProviderModelSelectStable(instanceId, model, { focusComposer: false }),
+                    } satisfies ReaderModelPickerConfig)
+                  : undefined
+              }
+              generateMap={
+                serverThread
+                  ? (prompt, request) =>
+                      sendAppMessage(prompt, serverThread.interactionMode, request)
+                  : activeProject
+                    ? async (prompt, request) => {
+                        mergeReaderRecords(composerDraftTarget, [request], false);
+                        const fullText = ensureInlineContextReferences(prompt, [request]);
+                        setComposerDraftPrompt(composerDraftTarget, fullText);
+                        promptRef.current = fullText;
+                        await onSend();
+                      }
+                    : undefined
+              }
+              sendOpenMessage={
+                serverThread
+                  ? (prompt, records) =>
+                      sendAppMessage(prompt, serverThread.interactionMode, records)
+                  : activeProject
+                    ? async (prompt, records) => {
+                        if (records?.length)
+                          mergeReaderRecords(composerDraftTarget, records, false);
+                        const fullText = records?.length
+                          ? ensureInlineContextReferences(prompt, records)
+                          : prompt;
+                        setComposerDraftPrompt(composerDraftTarget, fullText);
+                        promptRef.current = fullText;
+                        await onSend();
+                      }
+                    : undefined
+              }
+            />
             <div
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"

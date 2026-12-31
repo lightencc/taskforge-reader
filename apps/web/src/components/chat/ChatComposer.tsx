@@ -1,4 +1,5 @@
 import { withReaderRecords } from "../../reader/readerContextPresentation"; // reader-seam: S8
+import { ReaderComposerModeControl } from "../../reader/readerComposerMode"; // reader-seam: S8
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -4897,6 +4898,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 )}
               >
                 {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+                {pendingUserInputs.length === 0 ? (
+                  <div className="me-1.5">
+                    <ReaderComposerModeControl target={composerDraftTarget} disabled={isSendBusy} />
+                  </div>
+                ) : null}
                 <div
                   data-chat-composer-actions="right"
                   data-chat-composer-transition-actions="true"

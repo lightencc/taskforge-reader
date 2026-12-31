@@ -20,6 +20,7 @@ import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
 const GENERATION_TIMEOUT = "3 minutes";
 
 const OpenCodeTextGenerationOperation = Schema.Literals([
+  "generateWiki",
   "generateCommitMessage",
   "generatePrContent",
   "generateBranchName",
@@ -389,7 +390,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
         : serverOwner.withServer(runAgainstServer);
     const rawOutput = yield* serverOutput.pipe(
       Effect.timeoutOrElse({
-        duration: GENERATION_TIMEOUT,
+        duration: input.operation === "generateWiki" ? "10 minutes" : GENERATION_TIMEOUT,
         orElse: () =>
           Effect.fail(
             new TextGenerationError({

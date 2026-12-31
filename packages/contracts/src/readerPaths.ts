@@ -13,6 +13,8 @@ export const ReaderPathAnchor = Schema.Struct({
   ),
   snippetHash: Schema.optionalKey(Schema.String),
   snippet: Schema.optionalKey(Schema.String),
+  contextBefore: Schema.optionalKey(Schema.String),
+  contextAfter: Schema.optionalKey(Schema.String),
   sym: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type ReaderPathAnchor = typeof ReaderPathAnchor.Type;
@@ -46,13 +48,35 @@ export const ReaderPathEdit = Schema.Struct({
 });
 export type ReaderPathEdit = typeof ReaderPathEdit.Type;
 
+const refs = Schema.Array(TrimmedNonEmptyString).check(Schema.isMinLength(1));
+const codemap = Schema.Struct({
+  question: TrimmedNonEmptyString,
+  scope: TrimmedNonEmptyString,
+  answer: Schema.Array(Schema.Struct({ text: TrimmedNonEmptyString, refs })).check(
+    Schema.isMinLength(1),
+  ),
+  chapters: Schema.Array(
+    Schema.Struct({
+      title: TrimmedNonEmptyString,
+      summary: TrimmedNonEmptyString,
+      details: TrimmedNonEmptyString,
+      branches: Schema.Array(
+        Schema.Struct({ path: Schema.Array(TrimmedNonEmptyString), refs }),
+      ).check(Schema.isMinLength(1)),
+    }),
+  ).check(Schema.isMinLength(1)),
+});
+
 export const ReaderTourInput = Schema.Struct({
   title: TrimmedNonEmptyString,
   goal: TrimmedNonEmptyString,
+  codemap: Schema.optionalKey(codemap),
   steps: Schema.Array(
     Schema.Struct({
       title: TrimmedNonEmptyString,
       summary: Schema.String,
+      id: Schema.optionalKey(TrimmedNonEmptyString),
+      transition: Schema.optionalKey(Schema.String),
       anchors: Schema.Array(ReaderPathAnchor),
       nodeId: Schema.optionalKey(TrimmedNonEmptyString),
       questions: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
@@ -64,6 +88,7 @@ export type ReaderTourInput = typeof ReaderTourInput.Type;
 export const ReaderTour = Schema.Struct({
   ...ReaderTourInput.fields,
   schemaVersion: Schema.Literal(1),
+  temporary: Schema.optionalKey(Schema.Boolean),
   id: TrimmedNonEmptyString,
   createdBy: Schema.Literals(["human", "ai"]),
 });

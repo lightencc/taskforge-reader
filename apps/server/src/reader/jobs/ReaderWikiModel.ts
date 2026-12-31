@@ -14,15 +14,6 @@ import { wikiSchemas, type WikiRequest } from "./wikiWriting.ts";
 
 export type WikiModels = Record<WikiModelTier, ModelSelection>;
 
-type WikiGenerator = (input: {
-  readonly operation: "generateWiki";
-  readonly outputSchema: (typeof wikiSchemas)[WikiRequest["task"]];
-  readonly modelSelection: ModelSelection;
-  readonly cwd: string;
-  readonly prompt: string;
-  readonly responseTimeout: "10 minutes";
-}) => Effect.Effect<unknown, Error>;
-
 export class ReaderWikiModel extends Context.Service<
   ReaderWikiModel,
   {
@@ -64,9 +55,7 @@ export const layer = Layer.effect(
       for (const id of new Set(Object.values(selected).map((model) => model.instanceId))) {
         const textGeneration = (yield* registry
           .getInstance(id)
-          .pipe(Effect.mapError(() => unavailable)))?.textGeneration as
-          | { generateWiki?: WikiGenerator }
-          | undefined;
+          .pipe(Effect.mapError(() => unavailable)))?.textGeneration;
         if (!textGeneration?.generateWiki) return yield* unavailable;
       }
       return selected;
@@ -76,8 +65,7 @@ export const layer = Layer.effect(
       request: WikiRequest,
     ) {
       const instance = yield* registry.getInstance(modelSelection.instanceId);
-      const generate = (instance?.textGeneration as { generateWiki?: WikiGenerator } | undefined)
-        ?.generateWiki;
+      const generate = instance?.textGeneration?.generateWiki;
       if (!generate) return yield* unavailable;
       const cwd = yield* fs.makeTempDirectoryScoped();
       return yield* gate.execute(

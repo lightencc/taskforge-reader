@@ -81,7 +81,10 @@ function PathCard({
   const { environmentId, threadId } = workspace.threadRef;
   const tour = useEnvironmentQuery(
     content.kind === "tour"
-      ? readingTour({ environmentId, input: { threadId, tourId: content.tourId } })
+      ? readingTour({
+          environmentId,
+          input: { threadId, projectId: workspace.projectId, tourId: content.tourId },
+        })
       : null,
   );
   const path = useEnvironmentQuery(

@@ -19,6 +19,21 @@ export const nodeThreads = createEnvironmentRpcQueryAtomFamily(connectionAtomRun
   tag: READER_WS_METHODS.nodeThreads,
   staleTimeMs: 0,
 });
+export const codemapList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "reader:codemaps",
+  tag: READER_WS_METHODS.listCodemaps,
+  staleTimeMs: 0,
+});
+export const saveCodemap = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "reader:save-codemap",
+  tag: READER_WS_METHODS.saveCodemap,
+  onSuccess: ({ environmentId, input: { threadId, projectId, tourId } }, registry) =>
+    Effect.sync(() => {
+      const scope = projectId ? { threadId, projectId } : { threadId };
+      registry.refresh(codemapList({ environmentId, input: scope }));
+      registry.refresh(readingTour({ environmentId, input: { ...scope, tourId } }));
+    }),
+});
 export const readingTour = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "reader:tour",
   tag: READER_WS_METHODS.getTour,

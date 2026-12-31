@@ -190,7 +190,7 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
   });
   const result = yield* generate.pipe(
     Effect.timeoutOrElse({
-      duration: GENERATION_TIMEOUT,
+      duration: input.operation === "generateWiki" ? "10 minutes" : GENERATION_TIMEOUT,
       orElse: () =>
         (sessionId === undefined
           ? Effect.void

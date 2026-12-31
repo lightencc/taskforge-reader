@@ -317,7 +317,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
             cause,
           }),
       ),
-      Effect.timeoutOption(180_000),
+      Effect.timeoutOption(operation === "generateWiki" ? 600_000 : 180_000),
       Effect.flatMap(
         Option.match({
           onNone: () =>
@@ -397,9 +397,20 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
         modelSelection: input.modelSelection,
       });
     });
+  const generateWiki: NonNullable<ProviderTextGeneration["generateWiki"]> = (input) =>
+    runMuseJson({
+      operation: "generateWiki",
+      prompt: input.prompt,
+      outputSchema: input.outputSchema,
+      modelSelection: input.modelSelection,
+    }).pipe(
+      timeoutResponse({ operation: "generateWiki", responseTimeout: input.responseTimeout }),
+      Effect.withSpan("MuseTextGeneration.generateWiki"),
+    );
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));
   return {
+    generateWiki,
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

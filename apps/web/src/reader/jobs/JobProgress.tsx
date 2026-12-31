@@ -54,10 +54,14 @@ const statuses = {
 };
 const failures: Record<string, string> = {
   model: msg(
-    "No eligible Codex model. Check the project provider, CLI login and text generation models, or build a local outline.",
+    "No eligible Wiki model. Check the project provider, login and text generation models, or build a local outline.",
   ),
-  login: msg("Sign in to Codex"),
-  quota: msg("Check your Codex quota before retrying."),
+  login: msg("Sign in to the selected provider before retrying."),
+  quota: msg(
+    "The selected provider reached its usage limit or quota. Switch Wiki models in Settings or retry later.",
+  ),
+  safety: msg("The selected model refused this request due to safety or policy restrictions."),
+  transient: msg("Temporary provider or network error. Try retrying this stage."),
   repository: msg("Open a Git repository with at least one commit."),
   changed: msg("The checkout changed. Restart the analysis."),
   baseline: msg("Generate the Wiki before updating it."),
@@ -661,10 +665,13 @@ export function JobProgressView({
           ? await cancel({ environmentId, input: target })
           : await retry({ environmentId, input: { ...target, mode } });
       setRejected(result._tag !== "Success");
-    } finally {
+    } catch (caught) {
       inFlight.current = false;
       setPending(false);
+      throw caught;
     }
+    inFlight.current = false;
+    setPending(false);
   };
   const running = active(job);
   const collapsed = running && jobId === background;

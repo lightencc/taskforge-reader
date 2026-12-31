@@ -816,7 +816,6 @@ export function wikiModelChoices(
   return providers.flatMap((provider) => {
     const { driver, instanceId } = provider;
     if (
-      (driver !== "codex" && driver !== "antigravity") ||
       !provider.enabled ||
       !provider.installed ||
       provider.status === "error" ||
@@ -828,11 +827,7 @@ export function wikiModelChoices(
     )
       return [];
     return provider.models.flatMap((model) => {
-      if (
-        model.supportsTextGeneration === false ||
-        (driver === "antigravity" && !/^(gemini-4-)?neon$/i.test(model.slug))
-      )
-        return [];
+      if (model.supportsTextGeneration === false) return [];
       const descriptor = model.capabilities?.optionDescriptors?.find(
         (d) => d.role === "reasoning" || d.id === "reasoningEffort" || d.id === "thought_level",
       );
@@ -896,8 +891,12 @@ export function resolveWikiChoice(
       (c.model.slug === selected.model || c.model.aliases?.includes(selected.model)),
   );
   const codex = choices.filter((c) => c.driver === "codex");
-  const choice =
-    requested ?? (explicit ? undefined : (codex.find((c) => c.model.isDefault) ?? codex[0]));
+  const fallback =
+    codex.find((c) => c.model.isDefault) ??
+    codex[0] ??
+    choices.find((c) => c.model.isDefault) ??
+    choices[0];
+  const choice = requested ?? (explicit ? undefined : fallback);
   if (!choice) return null;
   const id = choice.optionId;
   const value = requested && selected?.options?.find((o) => o.id === id)?.value;

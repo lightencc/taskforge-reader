@@ -49,10 +49,6 @@ export function classifyWikiProviderError(
     )
   )
     return "interrupted";
-  if (
-    /\bsafety\b|content[\s_-]?filter|\bpolicy\b|\bapproval\b|\bblocked\b|\brefused\b/i.test(detail)
-  )
-    return "safety";
   if (/\bauth\b|\blogin\b|sign[\s.-]?in|\b401\b|\b403\b|unauthorized|forbidden/i.test(detail))
     return "login";
   if (
@@ -61,6 +57,10 @@ export function classifyWikiProviderError(
     )
   )
     return "quota";
+  if (
+    /\bsafety\b|content[\s_-]?filter|\bpolicy\b|\bapproval\b|\bblocked\b|\brefused\b/i.test(detail)
+  )
+    return "safety";
   if (
     /\b(?:502|503|504)\b|500\s+internal\s+server\s+error|service\s+unavailable|bad\s+gateway|gateway\s+timeout|\beconnreset\b|\betimedout\b|\bepipe\b|\beai_again\b|\benotfound\b|socket\s+hang\s+up|network\s+error|temporarily\s+unavailable|\boverloaded\b/i.test(
       detail,

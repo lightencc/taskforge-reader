@@ -1,8 +1,8 @@
 import { createContext, use, type ReactElement } from "react";
 import type { ComposerContextRecord, UnknownContextRecord } from "@t3tools/contracts";
 import { ReaderNoteChip } from "./notes/ReaderNoteChip";
-import { READER_NOTE_KIND } from "./readerDraftRecords";
-import { FileCode2Icon, NotebookPenIcon } from "lucide-react";
+import { READER_CODEMAP_KIND, READER_NOTE_KIND } from "./readerDraftRecords";
+import { FileCode2Icon, MapIcon, NotebookPenIcon } from "lucide-react";
 import { ContextChipShell } from "../components/contextChipParts";
 import { READER_CODE_REF_KIND } from "./readerCodeRefContext";
 import { READER_PROJECTION_KIND } from "./readerDraftRecords";
@@ -15,6 +15,14 @@ export function renderReaderContext(
   record?: ComposerContextRecord,
   copyMarkdown?: string,
 ) {
+  if (kind === READER_CODEMAP_KIND && record?.kind === kind)
+    return (
+      <ContextChipShell
+        kind="file"
+        icon={<MapIcon className="text-codemap-foreground" />}
+        label={record.label}
+      />
+    );
   if (kind === READER_NOTE_KIND && record?.kind === kind && "payload" in record)
     return <ReaderNoteChip record={record} copyMarkdown={copyMarkdown} />;
   return (kind === READER_CODE_REF_KIND || kind === READER_PROJECTION_KIND) &&
@@ -52,6 +60,7 @@ function ReaderDraftChip({ reference, compact }: { reference: Reference; compact
 
 export function isReaderRef(reference: Reference) {
   return (
+    reference.kind === READER_CODEMAP_KIND ||
     reference.kind === READER_CODE_REF_KIND ||
     reference.kind === READER_PROJECTION_KIND ||
     reference.kind === READER_NOTE_KIND
