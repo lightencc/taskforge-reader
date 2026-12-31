@@ -60,6 +60,9 @@ export interface SymbolTarget {
   readonly column: number;
   readonly name: string;
   readonly fileHash: string;
+  readonly selectionStartLine?: number;
+  readonly selectionEndLine?: number;
+  readonly selectedText?: string;
 }
 
 export interface ReaderSurface {

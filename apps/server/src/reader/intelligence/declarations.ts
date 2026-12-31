@@ -17,12 +17,22 @@ type Site = {
 export type Declaration = {
   start: number;
   end: number;
+  kind?: string;
   signature: string;
   code: string;
   parameters: string | null;
   returns: string | null;
   sites: Site[];
   overloaded?: boolean;
+};
+
+export type FileDeclarationSummary = {
+  readonly name: string;
+  readonly kind: string;
+  readonly line: number;
+  readonly column: number;
+  readonly endLine: number;
+  readonly signature: string;
 };
 
 export function tokenAt(source: IndexedSource, at: typeof ReaderCodePosition.Type, name: string) {
@@ -134,8 +144,26 @@ function typescriptDeclaration(source: IndexedSource, at: typeof ReaderCodePosit
         ? true
         : undefined,
     );
+  const tsKind = ts.isFunctionDeclaration(node)
+    ? "function"
+    : ts.isMethodDeclaration(node) || ts.isMethodSignature(node)
+      ? "method"
+      : ts.isGetAccessor(node) || ts.isSetAccessor(node)
+        ? "accessor"
+        : ts.isClassDeclaration(node)
+          ? "class"
+          : ts.isInterfaceDeclaration(node)
+            ? "interface"
+            : ts.isTypeAliasDeclaration(node)
+              ? "type"
+              : ts.isEnumDeclaration(node)
+                ? "enum"
+                : callable
+                  ? "function"
+                  : "variable";
   return {
     overloaded,
+    kind: tsKind,
     start: position(start).line + 1,
     end: position(node.end - 1).line + 1,
     signature: source.text.slice(start, stop).trimEnd(),
@@ -214,6 +242,433 @@ def find(n):
 print(json.dumps(find(name)))
 `;
 
+const NON_DECL_KEYWORDS = new Set([
+  "if",
+  "else",
+  "for",
+  "while",
+  "switch",
+  "case",
+  "catch",
+  "return",
+  "sizeof",
+  "typeof",
+  "new",
+  "delete",
+  "throw",
+  "await",
+  "yield",
+  "match",
+  "select",
+  "defer",
+  "go",
+  "assert",
+]);
+
+function leadingCommentStart(lines: readonly string[], declLineIndex: number): number {
+  let start = declLineIndex;
+  let i = declLineIndex - 1;
+  while (i >= 0) {
+    const trimmed = lines[i]!.trim();
+    if (!trimmed) break;
+    if (
+      trimmed.startsWith("//") ||
+      trimmed.startsWith("#") ||
+      trimmed.startsWith("///") ||
+      trimmed.startsWith("*") ||
+      trimmed.startsWith("/*") ||
+      trimmed.endsWith("*/")
+    ) {
+      start = i;
+      i -= 1;
+      continue;
+    }
+    break;
+  }
+  return start;
+}
+
+function findBalancedBraceEnd(lines: readonly string[], startIndex: number): number | null {
+  let depth = 0;
+  let opened = false;
+  let inBlockComment = false;
+  const maxScan = Math.min(lines.length, startIndex + 250);
+  for (let i = startIndex; i < maxScan; i += 1) {
+    const line = lines[i]!;
+    let quote: string | null = null;
+    for (let j = 0; j < line.length; j += 1) {
+      const ch = line[j]!;
+      const next = line[j + 1];
+      if (inBlockComment) {
+        if (ch === "*" && next === "/") {
+          inBlockComment = false;
+          j += 1;
+        }
+        continue;
+      }
+      if (quote) {
+        if (ch === "\\" && quote !== "`") {
+          j += 1;
+        } else if (ch === quote) {
+          quote = null;
+        }
+        continue;
+      }
+      if (ch === "/" && next === "/") break;
+      if (ch === "/" && next === "*") {
+        inBlockComment = true;
+        j += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch;
+        continue;
+      }
+      if (ch === "{") {
+        depth += 1;
+        opened = true;
+      } else if (ch === "}") {
+        depth -= 1;
+        if (opened && depth === 0) return i;
+      }
+    }
+    // Single-line declaration terminated by semicolon before any brace (e.g. header prototype)
+    if (!opened && line.trimEnd().endsWith(";")) return i;
+  }
+  return opened ? Math.min(lines.length - 1, startIndex + 40) : null;
+}
+
+function findPythonBlockEnd(lines: readonly string[], startIndex: number): number {
+  const baseIndent = lines[startIndex]!.match(/^(\s*)/)?.[1]?.length ?? 0;
+  let end = startIndex;
+  const maxScan = Math.min(lines.length, startIndex + 200);
+  let sawColon = lines[startIndex]!.includes(":");
+  for (let i = startIndex + 1; i < maxScan; i += 1) {
+    const line = lines[i]!;
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (!sawColon) {
+      end = i;
+      if (trimmed.includes(":")) sawColon = true;
+      continue;
+    }
+    const indent = line.match(/^(\s*)/)?.[1]?.length ?? 0;
+    if (indent <= baseIndent && !trimmed.startsWith("#")) break;
+    end = i;
+  }
+  return end;
+}
+
+function extractBalancedParens(text: string, openIndex: number): string | null {
+  if (text[openIndex] !== "(") return null;
+  let depth = 0;
+  for (let i = openIndex; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === "(") depth += 1;
+    else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) return text.slice(openIndex + 1, i).trim();
+    }
+  }
+  return null;
+}
+
+function detectHeaderDecl(
+  lines: readonly string[],
+  lineIndex: number,
+  language: string,
+): { name: string; column: number; kind: string; headerStart: number; headerEnd: number } | null {
+  const rawLine = lines[lineIndex]!;
+  const trimmed = rawLine.trim();
+  if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#") || trimmed.startsWith("*"))
+    return null;
+
+  // Go: func (r *Recv) Name(...) or func Name(...) or type Name struct/interface/...
+  if (language === "go") {
+    const fn = rawLine.match(/^\s*func\s+(?:\([^)]*\)\s+)?([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*\(/);
+    if (fn?.[1]) {
+      const col = rawLine.indexOf(fn[1], rawLine.indexOf("func") + 4) + 1;
+      return {
+        name: fn[1],
+        column: col,
+        kind: /^\s*func\s+\(/.test(rawLine) ? "method" : "func",
+        headerStart: lineIndex,
+        headerEnd: lineIndex,
+      };
+    }
+    const tp = rawLine.match(/^\s*type\s+([A-Za-z_]\w*)\s+(struct|interface|\S+)/);
+    if (tp?.[1]) {
+      const kind = tp[2] === "struct" ? "struct" : tp[2] === "interface" ? "interface" : "type";
+      return {
+        name: tp[1],
+        column: rawLine.indexOf(tp[1], rawLine.indexOf("type") + 4) + 1,
+        kind,
+        headerStart: lineIndex,
+        headerEnd: lineIndex,
+      };
+    }
+    const cv = rawLine.match(/^(const|var)\s+([A-Za-z_]\w*)\b/);
+    if (cv?.[2]) {
+      return {
+        name: cv[2],
+        column: rawLine.indexOf(cv[2], rawLine.indexOf(cv[1]!) + cv[1]!.length) + 1,
+        kind: cv[1]!,
+        headerStart: lineIndex,
+        headerEnd: lineIndex,
+      };
+    }
+  }
+
+  // Python: def / async def / class
+  if (language === "python") {
+    const py = rawLine.match(/^\s*(?:async\s+)?(def|class)\s+([A-Za-z_]\w*)\b/);
+    if (py?.[2]) {
+      return {
+        name: py[2],
+        column: rawLine.indexOf(py[2], rawLine.indexOf(py[1]!) + py[1]!.length) + 1,
+        kind: py[1] === "class" ? "class" : /^\s+/.test(rawLine) ? "method" : "function",
+        headerStart: lineIndex,
+        headerEnd: lineIndex,
+      };
+    }
+  }
+
+  // Rust: fn / struct / enum / trait / type / const
+  if (language === "rust") {
+    const rs = rawLine.match(
+      /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?(?:extern\s+"[^"]*"\s+)?(fn|struct|enum|trait|type)\s+([A-Za-z_]\w*)\b/,
+    );
+    if (rs?.[2]) {
+      return {
+        name: rs[2],
+        column: rawLine.indexOf(rs[2], rawLine.indexOf(rs[1]!) + rs[1]!.length) + 1,
+        kind: rs[1]!,
+        headerStart: lineIndex,
+        headerEnd: lineIndex,
+      };
+    }
+  }
+
+  // Generic keyword declarations (Java, Kotlin, C#, Swift, Ruby, PHP, C++, JS/TS)
+  const kw = rawLine.match(
+    /^\s*(?:export\s+)?(?:default\s+)?(?:public|private|protected|internal|static|final|abstract|override|virtual|inline|constexpr|extern|async|open|sealed|data|suspend|\s)*(class|struct|interface|enum|namespace|trait|protocol|func|fun|function|def|type)\s+(?:[A-Za-z_]\w*::)*([A-Za-z_]\w*)\b/,
+  );
+  if (kw?.[2] && !NON_DECL_KEYWORDS.has(kw[2])) {
+    const idx = rawLine.lastIndexOf(kw[2]);
+    return {
+      name: kw[2],
+      column: idx + 1,
+      kind: kw[1] === "fun" ? "function" : kw[1]!,
+      headerStart: lineIndex,
+      headerEnd: lineIndex,
+    };
+  }
+
+  // C/C++ / Java / C# method or function definition (including split return type on previous line):
+  // e.g. `bool\nCheckDataInfo::CaliSlopeAndIntercept(std::list<SliceInfo*>& sliceInfoList)`
+  const qualified = rawLine.match(/^\s*(?:[\w:<>,*&\s]+?\s+)?([A-Za-z_]\w*)::([~A-Za-z_]\w*)\s*\(/);
+  if (qualified?.[2] && !NON_DECL_KEYWORDS.has(qualified[2])) {
+    const token = qualified[2].replace(/^~/, "");
+    const col = rawLine.indexOf(token, rawLine.indexOf("::") + 2) + 1;
+    let headerStart = lineIndex;
+    if (
+      lineIndex > 0 &&
+      /^\s*(?:template\s*<[^>]*>|(?:static|inline|virtual|const|constexpr|explicit|extern|unsigned|signed|struct|class)\s+)*[\w:<>,*&]+\s*$/.test(
+        lines[lineIndex - 1]!,
+      )
+    ) {
+      headerStart = lineIndex - 1;
+    }
+    return {
+      name: token,
+      column: col,
+      kind: "method",
+      headerStart,
+      headerEnd: lineIndex,
+    };
+  }
+
+  // C/C++/Java/C# top-level function signature with return type and opening paren
+  const cFunc = rawLine.match(
+    /^\s*(?:(?:static|inline|virtual|const|constexpr|extern|public|private|protected|internal|override|async|synchronized|unsigned|signed)\s+)*[A-Za-z_][\w:<>,*\s&]*?\s+([A-Za-z_]\w*)\s*\(/,
+  );
+  if (cFunc?.[1] && !NON_DECL_KEYWORDS.has(cFunc[1]) && !rawLine.includes("=")) {
+    const col = rawLine.lastIndexOf(cFunc[1], rawLine.indexOf("(")) + 1;
+    // Verify it looks like a definition (brace or closing paren on this or next few lines)
+    const lookahead = lines.slice(lineIndex, Math.min(lines.length, lineIndex + 5)).join("\n");
+    if (lookahead.includes("{") && !/^\s*(?:return|if|for|while|switch|else)\b/.test(rawLine)) {
+      return {
+        name: cFunc[1],
+        column: col,
+        kind: "function",
+        headerStart: lineIndex,
+        headerEnd: lineIndex,
+      };
+    }
+  }
+
+  return null;
+}
+
+export function fallbackDeclaration(
+  source: IndexedSource,
+  at: typeof ReaderCodePosition.Type,
+  expectedName?: string,
+): Declaration | undefined {
+  const lines = source.text.split(/\r\n?|\n/);
+  const lineIndex = at.line - 1;
+  if (lineIndex < 0 || lineIndex >= lines.length) return undefined;
+  const header = detectHeaderDecl(lines, lineIndex, source.language);
+  if (!header) return undefined;
+  if (expectedName && header.name !== expectedName) return undefined;
+  const commentStart = leadingCommentStart(lines, header.headerStart);
+  const bodyEnd =
+    source.language === "python"
+      ? findPythonBlockEnd(lines, header.headerEnd)
+      : (findBalancedBraceEnd(lines, header.headerEnd) ?? header.headerEnd);
+  const headerText = lines
+    .slice(header.headerStart, Math.min(bodyEnd + 1, header.headerEnd + 5))
+    .join("\n");
+  const bracePos = headerText.indexOf("{");
+  const signature = (
+    bracePos >= 0 ? headerText.slice(0, bracePos) : (headerText.split("\n")[0] ?? "")
+  ).trimEnd();
+  const parenStart = signature.indexOf("(", Math.max(0, signature.indexOf(header.name)));
+  const parameters = parenStart >= 0 ? extractBalancedParens(signature, parenStart) : null;
+  let returns: string | null = null;
+  if (source.language === "go" && parenStart >= 0 && parameters !== null) {
+    const afterParams = signature.slice(parenStart + parameters.length + 2).trim();
+    returns = afterParams || null;
+  } else if (source.language === "rust" && signature.includes("->")) {
+    returns = signature.split("->").slice(1).join("->").trim() || null;
+  } else if (source.language === "python" && signature.includes("->")) {
+    returns = signature.split("->").slice(1).join("->").replace(/:\s*$/, "").trim() || null;
+  } else if (header.headerStart < header.headerEnd) {
+    returns = lines[header.headerStart]!.trim() || null;
+  }
+  const code = lines
+    .slice(commentStart, bodyEnd + 1)
+    .join("\n")
+    .slice(0, 8000)
+    .replace(/[\uD800-\uDBFF]$/u, "");
+  const sites: Site[] = [];
+  if (commentStart < header.headerStart) {
+    const docText = lines
+      .slice(commentStart, header.headerStart)
+      .map((line) =>
+        line
+          .trim()
+          .replace(/^\/\/+\s?|^#\s?|^\/\*+\s?|\*\/$|\*\s?/g, "")
+          .trim(),
+      )
+      .filter(Boolean)
+      .join(" ");
+    if (docText) {
+      sites.push({
+        line: commentStart + 1,
+        end: header.headerStart,
+        column: 1,
+        relation: "documentation",
+        name: docText.slice(0, 600),
+      });
+    }
+  }
+  return {
+    start: commentStart + 1,
+    end: bodyEnd + 1,
+    kind: header.kind,
+    signature: signature.slice(0, 2000),
+    code,
+    parameters: parameters !== null ? parameters.slice(0, 1200) : null,
+    returns: returns ? returns.slice(0, 600) : null,
+    sites,
+  };
+}
+
+export function listFileDeclarations(source: IndexedSource): FileDeclarationSummary[] {
+  const results: FileDeclarationSummary[] = [];
+  if (isTypeScriptFamily(source.language)) {
+    const file = ts.createSourceFile(source.path, source.text, ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node) => {
+      if (results.length >= 120) return;
+      if (
+        (ts.isFunctionDeclaration(node) ||
+          ts.isClassDeclaration(node) ||
+          ts.isInterfaceDeclaration(node) ||
+          ts.isTypeAliasDeclaration(node) ||
+          ts.isEnumDeclaration(node) ||
+          ts.isMethodDeclaration(node)) &&
+        node.name &&
+        ts.isIdentifier(node.name)
+      ) {
+        const startPos = file.getLineAndCharacterOfPosition(node.name.getStart(file));
+        const endPos = file.getLineAndCharacterOfPosition(node.end - 1);
+        const firstLine = source.text.split(/\r\n?|\n/)[startPos.line]?.trim() ?? node.name.text;
+        results.push({
+          name: node.name.text,
+          kind: ts.isFunctionDeclaration(node)
+            ? "function"
+            : ts.isMethodDeclaration(node)
+              ? "method"
+              : ts.isClassDeclaration(node)
+                ? "class"
+                : ts.isInterfaceDeclaration(node)
+                  ? "interface"
+                  : ts.isTypeAliasDeclaration(node)
+                    ? "type"
+                    : "enum",
+          line: startPos.line + 1,
+          column: startPos.character + 1,
+          endLine: endPos.line + 1,
+          signature: firstLine.slice(0, 200),
+        });
+      } else if (ts.isVariableStatement(node)) {
+        for (const decl of node.declarationList.declarations) {
+          if (ts.isIdentifier(decl.name) && results.length < 120) {
+            const startPos = file.getLineAndCharacterOfPosition(decl.name.getStart(file));
+            const endPos = file.getLineAndCharacterOfPosition(decl.end - 1);
+            const firstLine =
+              source.text.split(/\r\n?|\n/)[startPos.line]?.trim() ?? decl.name.text;
+            const callable =
+              decl.initializer &&
+              (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer));
+            results.push({
+              name: decl.name.text,
+              kind: callable ? "function" : "variable",
+              line: startPos.line + 1,
+              column: startPos.character + 1,
+              endLine: endPos.line + 1,
+              signature: firstLine.slice(0, 200),
+            });
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    ts.forEachChild(file, visit);
+    return results;
+  }
+
+  const lines = source.text.split(/\r\n?|\n/);
+  for (let i = 0; i < lines.length && results.length < 120; i += 1) {
+    const header = detectHeaderDecl(lines, i, source.language);
+    if (!header) continue;
+    const endIdx =
+      source.language === "python"
+        ? findPythonBlockEnd(lines, header.headerEnd)
+        : (findBalancedBraceEnd(lines, header.headerEnd) ?? header.headerEnd);
+    results.push({
+      name: header.name,
+      kind: header.kind,
+      line: header.headerEnd + 1,
+      column: header.column,
+      endLine: endIdx + 1,
+      signature: lines[header.headerEnd]!.trim().slice(0, 200),
+    });
+  }
+  return results;
+}
+
 export async function declaration(
   root: string,
   source: IndexedSource,
@@ -222,37 +677,40 @@ export async function declaration(
 ): Promise<Declaration | null | undefined> {
   if (isTypeScriptFamily(source.language)) return typescriptDeclaration(source, at);
   const python = process.env.T3_READER_TREE_SITTER_PYTHON;
-  if (!python || !familyOf(source.language) || !executable(python, root, false)) return;
-  const line = source.text.split(/\r\n?|\n/)[at.line - 1]!;
-  const args = [
-    "-I",
-    "-B",
-    "-c",
-    parseTree,
-    source.language === "csharp" ? "c_sharp" : source.language,
-    String(at.line - 1),
-    String(Buffer.byteLength(line.slice(0, at.column - 1))),
-  ];
-  return new Promise((resolve) => {
-    const child = NodeChildProcess.execFile(
-      python,
-      args,
-      {
-        signal,
-        timeout: 2000,
-        maxBuffer: 256 * 1024,
-        cwd: NodeOS.tmpdir(),
-        env: toolEnvironment(),
-        windowsHide: true,
-      },
-      (error, result) => {
-        try {
-          resolve(error ? undefined : (JSON.parse(result) ?? undefined));
-        } catch {
-          resolve(undefined);
-        }
-      },
-    );
-    child.stdin?.on("error", () => {}).end(source.text);
-  });
+  if (python && familyOf(source.language) && executable(python, root, false)) {
+    const line = source.text.split(/\r\n?|\n/)[at.line - 1]!;
+    const args = [
+      "-I",
+      "-B",
+      "-c",
+      parseTree,
+      source.language === "csharp" ? "c_sharp" : source.language,
+      String(at.line - 1),
+      String(Buffer.byteLength(line.slice(0, at.column - 1))),
+    ];
+    const parsed = await new Promise<Declaration | undefined>((resolve) => {
+      const child = NodeChildProcess.execFile(
+        python,
+        args,
+        {
+          signal,
+          timeout: 2000,
+          maxBuffer: 256 * 1024,
+          cwd: NodeOS.tmpdir(),
+          env: toolEnvironment(),
+          windowsHide: true,
+        },
+        (error, result) => {
+          try {
+            resolve(error ? undefined : (JSON.parse(result) ?? undefined));
+          } catch {
+            resolve(undefined);
+          }
+        },
+      );
+      child.stdin?.on("error", () => {}).end(source.text);
+    });
+    if (parsed) return parsed;
+  }
+  return fallbackDeclaration(source, at);
 }

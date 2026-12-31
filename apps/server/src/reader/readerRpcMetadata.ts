@@ -54,6 +54,7 @@ export const READER_RPC_AGGREGATES = {
   [READER_WS_METHODS.codeIndexStatus]: "reader",
   [READER_WS_METHODS.codeIndexAction]: "reader",
   [READER_WS_METHODS.queryWorkspaceCode]: "reader",
+  [READER_WS_METHODS.generateSymbolWiki]: "reader",
   [READER_WS_METHODS.publishMemory]: "reader",
   [READER_WS_METHODS.getModel]: "reader",
   [READER_WS_METHODS.getModelNode]: "reader",
