@@ -47,15 +47,63 @@ export function ReaderSidebarTabs({
     else setInternalTab(next);
   };
   const [maximized, setMaximized] = useState(false);
-  const tabs: readonly { value: ReaderSidebarTab; label: string; Icon: typeof BookOpenIcon }[] = [
-    { value: "read", label: gt`Reading`, Icon: BookOpenIcon },
-    ...(Codemap ? [{ value: "codemap" as const, label: gt`Code maps`, Icon: MapIcon }] : []),
-    ...(SymbolWiki
-      ? [{ value: "symbol-wiki" as const, label: gt`Symbol Wiki`, Icon: BookMarkedIcon }]
+  const readingLabel = gt`Reading`;
+  const tabs: readonly {
+    value: ReaderSidebarTab;
+    label: string;
+    shortLabel: string;
+    tooltip?: string;
+    group: "explore" | "workspace";
+    Icon: typeof BookOpenIcon;
+  }[] = [
+    {
+      value: "read",
+      label: readingLabel,
+      shortLabel: readingLabel,
+      group: "explore",
+      Icon: BookOpenIcon,
+    },
+    ...(Codemap
+      ? [
+          {
+            value: "codemap" as const,
+            label: gt`Code maps`,
+            shortLabel: gt`Maps`,
+            group: "explore" as const,
+            Icon: MapIcon,
+          },
+        ]
       : []),
-    { value: "git", label: gt`Git`, Icon: GitBranchIcon },
-    { value: "history", label: gt`Threads`, Icon: HistoryIcon },
+    ...(SymbolWiki
+      ? [
+          {
+            value: "symbol-wiki" as const,
+            label: gt`Symbol Wiki`,
+            shortLabel: gt`Wiki`,
+            group: "explore" as const,
+            Icon: BookMarkedIcon,
+          },
+        ]
+      : []),
+    {
+      value: "git",
+      label: gt`Git`,
+      shortLabel: gt`Git`,
+      group: "workspace",
+      Icon: GitBranchIcon,
+    },
+    {
+      value: "history",
+      label: gt`Threads`,
+      shortLabel: gt`Threads`,
+      tooltip: gt`Conversation history`,
+      group: "workspace",
+      Icon: HistoryIcon,
+    },
   ];
+  const visibleTabs = tabs.filter((item) => !(maximized && item.value === "history"));
+  const exploreTabs = visibleTabs.filter((item) => item.group === "explore");
+  const workspaceTabs = visibleTabs.filter((item) => item.group === "workspace");
   const paneProps: ReaderNavigationProps = {
     workspace,
     maximized,
@@ -71,35 +119,42 @@ export function ReaderSidebarTabs({
       shortcutLabel={null}
     />
   );
+  const renderTab = ({ value, label, shortLabel, tooltip, Icon }: (typeof tabs)[number]) => (
+    <SharedTooltipTrigger
+      key={value}
+      label={tooltip ?? label}
+      side="right"
+      render={
+        <Tabs.Tab
+          value={value}
+          aria-label={label}
+          className="flex min-h-9 w-full flex-col items-center justify-center gap-1 rounded-lg px-0.5 py-1.5 text-3xs leading-tight font-medium text-sidebar-muted-foreground transition-colors hover:bg-accent/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:bg-info/12 data-active:text-info-foreground data-active:ring-1 data-active:ring-inset data-active:ring-info/25 @[15rem]:min-h-11"
+        />
+      }
+    >
+      <Icon className="size-4 shrink-0" />
+      <span className="hidden max-w-full truncate @[15rem]:block">{shortLabel}</span>
+    </SharedTooltipTrigger>
+  );
   const views = (
     <>
-      <div className="flex w-10 shrink-0 flex-col items-center justify-between gap-2 overflow-y-auto border-r border-sidebar-border bg-sidebar-control-surface/60 py-2 [scrollbar-width:none] @[15rem]:w-13">
+      <div className="flex w-11 shrink-0 flex-col items-center justify-between gap-2 overflow-y-auto border-r border-sidebar-border bg-sidebar-control-surface/60 px-1.5 py-2 [scrollbar-width:none] @[15rem]:w-15">
         <Tabs.List
           aria-label={gt`Repository navigation`}
           activateOnFocus
           className="flex w-full flex-col gap-1"
         >
-          {tabs.map(({ value, label, Icon }) =>
-            maximized && value === "history" ? null : (
-              <SharedTooltipTrigger
-                key={value}
-                label={value === "history" ? gt`Conversation history` : label}
-                side="right"
-                render={
-                  <Tabs.Tab
-                    value={value}
-                    aria-label={label}
-                    className="relative flex min-h-10 flex-col items-center justify-center gap-1 py-2 text-2xs font-medium text-sidebar-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:bg-info/10 data-active:text-info-foreground data-active:before:absolute data-active:before:inset-y-1.5 data-active:before:left-0 data-active:before:w-0.75 data-active:before:rounded-r-full data-active:before:bg-info"
-                  />
-                }
-              >
-                <Icon className="size-4.5" />
-                <span className="hidden max-w-full truncate @[15rem]:block">{label}</span>
-              </SharedTooltipTrigger>
-            ),
+          {exploreTabs.map(renderTab)}
+          {exploreTabs.length > 0 && workspaceTabs.length > 0 && (
+            <div aria-hidden="true" className="mx-auto my-1 h-px w-6 bg-sidebar-border/80" />
           )}
+          {workspaceTabs.map(renderTab)}
         </Tabs.List>
-        {!maximized && tab !== "history" && maximize}
+        {!maximized && tab !== "history" && (
+          <div className="flex w-full shrink-0 justify-center border-t border-sidebar-border/60 pt-2">
+            {maximize}
+          </div>
+        )}
       </div>
       <Tabs.Panel value="read" keepMounted className={panelClassName}>
         <Read {...paneProps} />
